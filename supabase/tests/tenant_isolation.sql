@@ -126,6 +126,10 @@ begin
   if not ok then raise exception 'T8g audit log is editable'; end if; passed := passed + 1;
   begin delete from public.audit_logs; ok := false; exception when insufficient_privilege then ok := true; end;
   if not ok then raise exception 'T8h audit log is deletable'; end if; passed := passed + 1;
+  begin update public.user_accounts set status = 'active' where id = uc; ok := false; exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'T8j a user can change their own account status'; end if; passed := passed + 1;
+  begin update public.branches set organization_id = org_b where id = br_a1; ok := false; exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'T8k a branch can be moved to another organization'; end if; passed := passed + 1;
   t := public.generate_identifier(scheme_a, br_a1);
   begin perform public.generate_identifier(scheme_a, br_a2); ok := false; exception when others then ok := true; end;
   if not ok then raise exception 'T8i branch manager issued an identifier for another branch'; end if; passed := passed + 1;
@@ -141,6 +145,12 @@ begin
   if not ok then raise exception 'T9 system owner role was edited'; end if; passed := passed + 1;
   begin insert into public.role_permissions (role_id, permission_key) values (role_custom, 'platform.organizations.manage'); ok := false; exception when others then ok := true; end;
   if not ok then raise exception 'T9b platform permission added to an organization role'; end if; passed := passed + 1;
+  begin update public.organizations set status = 'archived' where id = org_a; ok := false; exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'T9f an owner can change the organization status directly'; end if; passed := passed + 1;
+  begin update public.roles set is_system = false where id = role_owner_a; ok := false; exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'T9g a system role can be unlocked'; end if; passed := passed + 1;
+  begin update public.subscriptions set max_branches_override = 999 where organization_id = org_a; ok := false; exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'T9h an owner can raise their own plan limits'; end if; passed := passed + 1;
   begin delete from public.user_roles where membership_id = public.current_membership(org_a) and role_id = role_owner_a; ok := false;
   exception when others then ok := (sqlerrm = 'LAST_OWNER'); end;
   if not ok then raise exception 'T9c last owner removed'; end if; passed := passed + 1;

@@ -8,6 +8,13 @@
       "when": 1797835445791,
       "tag": "0000_madrasti_core_foundation",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797836606761,
+      "tag": "0001_madrasti_least_privilege_grants",
+      "breakpoints": true
     }
   ]
 }
