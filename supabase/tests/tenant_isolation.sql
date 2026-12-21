@@ -1,0 +1,190 @@
+-- Madrasti · Phase 01 database tests.
+-- Runs as one block against the real schema and policies, impersonating signed-in users,
+-- then rolls everything back by raising at the end. Success ends with: TESTS_PASSED <n>.
+do $$
+declare
+  admin_id uuid := gen_random_uuid(); ua uuid := gen_random_uuid(); ub uuid := gen_random_uuid(); uc uuid := gen_random_uuid();
+  org_a uuid; org_b uuid; plan_growth uuid; plan_starter uuid;
+  br_a1 uuid; br_a2 uuid; br_b1 uuid; role_bm uuid; role_owner_a uuid; role_custom uuid; scheme_a uuid;
+  mem_c uuid; n integer; t text; ids text[]; passed integer := 0; ok boolean;
+begin
+  insert into public.user_accounts (id, email) values
+    (admin_id, 'admin@test.madrasti'), (ua, 'owner-a@test.madrasti'), (ub, 'owner-b@test.madrasti'), (uc, 'manager-c@test.madrasti');
+  insert into public.user_roles (user_id, role_id, scope_type) values (admin_id, '00000000-0000-4000-a000-000000000001', 'platform');
+  select id into plan_growth from public.subscription_plans where code = 'growth';
+  select id into plan_starter from public.subscription_plans where code = 'starter';
+
+  -- helper pattern: impersonate a signed-in user
+  -- ===== 1. Authentication: an anonymous caller has no rights
+  perform set_config('request.jwt.claims', '{}', true);
+  execute 'set local role authenticated';
+  begin perform public.accept_invitations(); ok := false; exception when others then ok := true; end;
+  if not ok then raise exception 'T1 unauthenticated accept_invitations must fail'; end if; passed := passed + 1;
+  select count(*) into n from public.organizations; if n <> 0 then raise exception 'T1b anonymous sees organizations'; end if; passed := passed + 1;
+  execute 'reset role';
+
+  -- ===== 2. Organization creation is platform-only
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  begin
+    perform public.create_organization('مدرسة اختبار', 'X', 'x-test-org', 'SD', 'SDG', 'ar', 'Africa/Khartoum', 'X', 'x@test.madrasti', plan_growth, 12);
+    ok := false;
+  exception when others then ok := true; end;
+  if not ok then raise exception 'T2 non-platform user created an organization'; end if; passed := passed + 1;
+  execute 'reset role';
+
+  perform set_config('request.jwt.claims', json_build_object('sub', admin_id, 'email', 'admin@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  org_a := public.create_organization('مدارس النيل', 'Nile Schools', 'test-nile', 'SD', 'SDG', 'ar', 'Africa/Khartoum', 'مالك أ', 'owner-a@test.madrasti', plan_growth, 12);
+  org_b := public.create_organization('مدارس الخرطوم', 'Khartoum Schools', 'test-khartoum', 'SD', 'USD', 'ar', 'Africa/Khartoum', 'مالك ب', 'owner-b@test.madrasti', plan_starter, 12);
+  select count(*) into n from public.organizations where id in (org_a, org_b); if n <> 2 then raise exception 'T2b platform admin cannot see organizations'; end if; passed := passed + 1;
+  -- platform staff cannot read people or memberships inside a tenant
+  select count(*) into n from public.persons where organization_id = org_a; if n <> 0 then raise exception 'T2c platform admin reads tenant persons'; end if; passed := passed + 1;
+  select count(*) into n from public.organization_memberships where organization_id = org_a; if n <> 0 then raise exception 'T2d platform admin reads tenant memberships'; end if; passed := passed + 1;
+  execute 'reset role';
+
+  -- ===== 3. Membership validation: invitations are accepted by verified email only
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  if public.has_permission(org_a, 'branches.create') then raise exception 'T3 invited-but-not-accepted member has permissions'; end if; passed := passed + 1;
+  n := public.accept_invitations(); if n <> 1 then raise exception 'T3b owner A accepted % invitations', n; end if; passed := passed + 1;
+  if not public.has_permission(org_a, 'branches.create') then raise exception 'T3c owner A lacks branches.create'; end if; passed := passed + 1;
+  if public.has_permission(org_b, 'branches.view') then raise exception 'T3d owner A has permission in org B'; end if; passed := passed + 1;
+
+  -- ===== 4. Branches inside own organization
+  insert into public.branches (organization_id, name, code) values (org_a, 'فرع أم درمان', '01') returning id into br_a1;
+  insert into public.branches (organization_id, name, code) values (org_a, 'فرع بحري', '02') returning id into br_a2;
+  begin insert into public.branches (organization_id, name, code) values (org_a, 'مكرر', '01'); ok := false;
+  exception when unique_violation then ok := true; end;
+  if not ok then raise exception 'T4 duplicate branch code allowed'; end if; passed := passed + 1;
+  select id into role_bm from public.roles where organization_id = org_a and key = 'branch_manager';
+  select id into role_owner_a from public.roles where organization_id = org_a and key = 'owner';
+  select id into scheme_a from public.identifier_schemes where organization_id = org_a;
+  mem_c := public.invite_member(org_a, 'مدير الفرع ج', 'manager-c@test.madrasti', role_bm, 'branch', br_a1);
+  execute 'reset role';
+
+  -- ===== 5. Organization isolation: owner B attacks organization A
+  perform set_config('request.jwt.claims', json_build_object('sub', ub, 'email', 'owner-b@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  perform public.accept_invitations();
+  select count(*) into n from public.organizations; if n <> 1 then raise exception 'T5 owner B sees % organizations', n; end if; passed := passed + 1;
+  select count(*) into n from public.branches where organization_id = org_a; if n <> 0 then raise exception 'T5b owner B reads branches of A'; end if; passed := passed + 1;
+  select count(*) into n from public.persons where organization_id = org_a; if n <> 0 then raise exception 'T5c owner B reads persons of A'; end if; passed := passed + 1;
+  select count(*) into n from public.organization_memberships where organization_id = org_a; if n <> 0 then raise exception 'T5d owner B reads memberships of A'; end if; passed := passed + 1;
+  select count(*) into n from public.roles where organization_id = org_a; if n <> 0 then raise exception 'T5e owner B reads roles of A'; end if; passed := passed + 1;
+  select count(*) into n from public.audit_logs where organization_id = org_a; if n <> 0 then raise exception 'T5f owner B reads audit of A'; end if; passed := passed + 1;
+  select count(*) into n from public.identifier_schemes where organization_id = org_a; if n <> 0 then raise exception 'T5g owner B reads schemes of A'; end if; passed := passed + 1;
+  begin insert into public.branches (organization_id, name, code) values (org_a, 'اختراق', '99'); ok := false;
+  exception when others then ok := true; end;
+  if not ok then raise exception 'T5h owner B inserted a branch into A'; end if; passed := passed + 1;
+  update public.branches set name = 'مخترق' where id = br_a1; get diagnostics n = row_count;
+  if n <> 0 then raise exception 'T5i owner B updated a branch of A'; end if; passed := passed + 1;
+  update public.organizations set name = 'مخترق' where id = org_a; get diagnostics n = row_count;
+  if n <> 0 then raise exception 'T5j owner B updated organization A'; end if; passed := passed + 1;
+  begin perform public.generate_identifier(scheme_a); ok := false; exception when others then ok := true; end;
+  if not ok then raise exception 'T5k owner B issued an identifier in A'; end if; passed := passed + 1;
+  begin perform public.invite_member(org_a, 'دخيل', 'intruder@test.madrasti', null); ok := false; exception when others then ok := true; end;
+  if not ok then raise exception 'T5l owner B invited a member into A'; end if; passed := passed + 1;
+  begin insert into public.user_roles (organization_id, membership_id, role_id, scope_type) values (org_a, mem_c, role_owner_a, 'organization'); ok := false;
+  exception when others then ok := true; end;
+  if not ok then raise exception 'T5m owner B assigned a role in A'; end if; passed := passed + 1;
+  select count(*) into n from public.my_permissions(org_a); if n <> 0 then raise exception 'T5n owner B has effective permissions in A'; end if; passed := passed + 1;
+
+  -- ===== 6. Subscription limits (starter plan: one branch)
+  insert into public.branches (organization_id, name, code) values (org_b, 'الفرع الرئيسي', '01') returning id into br_b1;
+  begin insert into public.branches (organization_id, name, code) values (org_b, 'فرع ثان', '02'); ok := false;
+  exception when others then ok := (sqlerrm = 'LIMIT_BRANCHES_REACHED'); end;
+  if not ok then raise exception 'T6 branch limit not enforced'; end if; passed := passed + 1;
+  execute 'reset role';
+
+  -- ===== 7. Cross-tenant relationships are rejected by the database itself
+  begin insert into public.departments (organization_id, branch_id, name, code) values (org_b, br_a1, 'قسم', 'D1'); ok := false;
+  exception when foreign_key_violation then ok := true; end;
+  if not ok then raise exception 'T7 cross-tenant department->branch allowed'; end if; passed := passed + 1;
+  begin insert into public.user_roles (organization_id, membership_id, role_id, scope_type)
+        select org_b, m.id, role_owner_a, 'organization' from public.organization_memberships m where m.organization_id = org_b limit 1; ok := false;
+  exception when others then ok := true; end;
+  if not ok then raise exception 'T7b cross-tenant role assignment allowed'; end if; passed := passed + 1;
+
+  -- ===== 8. Branch scope and privilege escalation: branch manager C (branch A1 only)
+  perform set_config('request.jwt.claims', json_build_object('sub', uc, 'email', 'manager-c@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  perform public.accept_invitations();
+  select count(*) into n from public.branches; if n <> 1 then raise exception 'T8 branch manager sees % branches', n; end if; passed := passed + 1;
+  update public.branches set address = 'شارع النيل' where id = br_a1; get diagnostics n = row_count;
+  if n <> 1 then raise exception 'T8b branch manager cannot edit own branch'; end if; passed := passed + 1;
+  update public.branches set address = 'x' where id = br_a2; get diagnostics n = row_count;
+  if n <> 0 then raise exception 'T8c branch manager edited another branch'; end if; passed := passed + 1;
+  begin insert into public.branches (organization_id, name, code) values (org_a, 'جديد', '03'); ok := false; exception when others then ok := true; end;
+  if not ok then raise exception 'T8d branch manager created a branch'; end if; passed := passed + 1;
+  begin insert into public.user_roles (organization_id, membership_id, role_id, scope_type) values (org_a, mem_c, role_owner_a, 'organization'); ok := false;
+  exception when others then ok := true; end;
+  if not ok then raise exception 'T8e branch manager promoted himself to owner'; end if; passed := passed + 1;
+  begin insert into public.role_permissions (role_id, permission_key) values (role_bm, 'roles.delete'); ok := false; exception when others then ok := true; end;
+  if not ok then raise exception 'T8f branch manager widened his own role'; end if; passed := passed + 1;
+  begin update public.audit_logs set action = 'x'; ok := false; exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'T8g audit log is editable'; end if; passed := passed + 1;
+  begin delete from public.audit_logs; ok := false; exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'T8h audit log is deletable'; end if; passed := passed + 1;
+  t := public.generate_identifier(scheme_a, br_a1);
+  begin perform public.generate_identifier(scheme_a, br_a2); ok := false; exception when others then ok := true; end;
+  if not ok then raise exception 'T8i branch manager issued an identifier for another branch'; end if; passed := passed + 1;
+  execute 'reset role';
+
+  -- ===== 9. Custom roles, permission evaluation, overrides (owner A)
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  insert into public.roles (organization_id, scope, key, name_ar, name_en) values (org_a, 'organization', 'auditor', 'مدقق', 'Auditor') returning id into role_custom;
+  insert into public.role_permissions (role_id, permission_key) values (role_custom, 'audit_logs.view');
+  insert into public.user_roles (organization_id, membership_id, role_id, scope_type) values (org_a, mem_c, role_custom, 'organization');
+  begin insert into public.role_permissions (role_id, permission_key) values (role_owner_a, 'audit_logs.view'); ok := false; exception when others then ok := true; end;
+  if not ok then raise exception 'T9 system owner role was edited'; end if; passed := passed + 1;
+  begin insert into public.role_permissions (role_id, permission_key) values (role_custom, 'platform.organizations.manage'); ok := false; exception when others then ok := true; end;
+  if not ok then raise exception 'T9b platform permission added to an organization role'; end if; passed := passed + 1;
+  begin delete from public.user_roles where membership_id = public.current_membership(org_a) and role_id = role_owner_a; ok := false;
+  exception when others then ok := (sqlerrm = 'LAST_OWNER'); end;
+  if not ok then raise exception 'T9c last owner removed'; end if; passed := passed + 1;
+  insert into public.user_permission_overrides (organization_id, membership_id, permission_key, effect) values (org_a, mem_c, 'branches.view', 'deny');
+  execute 'reset role';
+
+  perform set_config('request.jwt.claims', json_build_object('sub', uc, 'email', 'manager-c@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  if not public.has_permission(org_a, 'audit_logs.view') then raise exception 'T9d custom role permission not effective'; end if; passed := passed + 1;
+  select count(*) into n from public.branches; if n <> 0 then raise exception 'T9e deny override ignored (% branches visible)', n; end if; passed := passed + 1;
+  execute 'reset role';
+
+  -- ===== 10. Identifier sequence: unique, ordered, formatted
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  select array_agg(public.generate_identifier(scheme_a)) into ids from generate_series(1, 25);
+  select count(distinct x) into n from unnest(ids) x; if n <> 25 then raise exception 'T10 duplicate identifiers issued'; end if; passed := passed + 1;
+  if ids[25] !~ '^STD-[0-9]{4}-00026$' then raise exception 'T10b unexpected identifier format %', ids[25]; end if; passed := passed + 1;
+  begin perform public.assign_manual_identifier(scheme_a, ids[1]); ok := false; exception when others then ok := (sqlerrm = 'IDENTIFIER_TAKEN'); end;
+  if not ok then raise exception 'T10c duplicate manual identifier accepted'; end if; passed := passed + 1;
+
+  -- ===== 11. Audit logging
+  select count(*) into n from public.audit_logs where organization_id = org_a and action = 'branches.insert' and actor_user_id = ua;
+  if n <> 2 then raise exception 'T11 expected 2 branch audit events, got %', n; end if; passed := passed + 1;
+  select count(*) into n from public.audit_logs where organization_id = org_a and action in ('roles.insert', 'role_permissions.insert', 'user_roles.insert', 'user_permission_overrides.insert', 'organization_memberships.insert');
+  if n < 5 then raise exception 'T11b role/permission/membership events missing (%)', n; end if; passed := passed + 1;
+  select count(*) into n from public.audit_logs where metadata::text ~* 'password|token|secret';
+  if n <> 0 then raise exception 'T11c secrets found in audit metadata'; end if; passed := passed + 1;
+
+  -- ===== 12. Suspension: membership and organization
+  perform public.set_membership_status(mem_c, 'suspended');
+  execute 'reset role';
+  perform set_config('request.jwt.claims', json_build_object('sub', uc, 'email', 'manager-c@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  if public.has_permission_any(org_a, 'audit_logs.view') then raise exception 'T12 suspended member keeps access'; end if; passed := passed + 1;
+  execute 'reset role';
+  perform set_config('request.jwt.claims', json_build_object('sub', admin_id, 'email', 'admin@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  perform public.platform_set_organization_status(org_a, 'suspended');
+  execute 'reset role';
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  select count(*) into n from public.branches; if n <> 0 then raise exception 'T12b suspended organization still readable'; end if; passed := passed + 1;
+  execute 'reset role';
+
+  raise exception 'TESTS_PASSED % (all changes rolled back)', passed;
+end $$;
