@@ -1,0 +1,22 @@
+// Turns a backend failure into a translation key. Raw backend text is never shown to people.
+const KNOWN = [
+  "ALREADY_CLAIMED", "BRANCH_REQUIRED", "CANNOT_CHANGE_SELF", "DEPARTMENT_REQUIRED", "IDENTIFIER_SPACE_EXHAUSTED",
+  "IDENTIFIER_TAKEN", "INVALID_IDENTIFIER", "INVALID_PERIOD", "LAST_OWNER", "LIMIT_BRANCHES_REACHED",
+  "LIMIT_USERS_REACHED", "MANUAL_NOT_ALLOWED", "MEMBER_EXISTS", "ROLE_EXCEEDS_AUTHORITY", "SCHEME_INACTIVE",
+  "SUBSCRIPTION_REQUIRED", "PERMISSION_SCOPE_MISMATCH", "NOT_FOUND", "FORBIDDEN",
+] as const;
+
+export function errorKey(error: unknown): string {
+  const e = (error ?? {}) as { message?: unknown; code?: unknown };
+  const message = typeof e.message === "string" ? e.message : "";
+  const code = typeof e.code === "string" ? e.code : "";
+  for (const k of KNOWN) if (message.includes(k)) return `errors.${k}`;
+  if (code === "23505") return "errors.duplicate";
+  if (code === "42501" || /row-level security|permission denied/i.test(message)) return "errors.FORBIDDEN";
+  if (code === "23514" || code === "23502") return "errors.invalid";
+  if (/invalid login credentials/i.test(message)) return "errors.badLogin";
+  if (/already registered/i.test(message)) return "errors.emailTaken";
+  if (/email not confirmed/i.test(message)) return "errors.emailNotConfirmed";
+  if (/weak|pwned|password should/i.test(message)) return "errors.weakPassword";
+  return "errors.generic";
+}
