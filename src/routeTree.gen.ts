@@ -14,13 +14,17 @@ import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as OrgIndexRouteImport } from './routes/org/index'
+import { Route as OrgAcademicsRouteImport } from './routes/org/academics'
 import { Route as OrgAuditRouteImport } from './routes/org/audit'
 import { Route as OrgBranchesRouteImport } from './routes/org/branches'
 import { Route as OrgBrandingRouteImport } from './routes/org/branding'
 import { Route as OrgDepartmentsRouteImport } from './routes/org/departments'
+import { Route as OrgEnrollmentsRouteImport } from './routes/org/enrollments'
 import { Route as OrgProfileRouteImport } from './routes/org/profile'
 import { Route as OrgRegistrationRouteImport } from './routes/org/registration'
 import { Route as OrgRolesRouteImport } from './routes/org/roles'
+import { Route as OrgStaffRouteImport } from './routes/org/staff'
+import { Route as OrgStudentsRouteImport } from './routes/org/students'
 import { Route as OrgSubscriptionRouteImport } from './routes/org/subscription'
 import { Route as OrgUsersRouteImport } from './routes/org/users'
 import { Route as PlatformIndexRouteImport } from './routes/platform/index'
@@ -54,6 +58,11 @@ const OrgIndexRoute = OrgIndexRouteImport.update({
   path: '/org/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const OrgAcademicsRoute = OrgAcademicsRouteImport.update({
+  id: '/org/academics',
+  path: '/org/academics',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const OrgAuditRoute = OrgAuditRouteImport.update({
   id: '/org/audit',
   path: '/org/audit',
@@ -74,6 +83,11 @@ const OrgDepartmentsRoute = OrgDepartmentsRouteImport.update({
   path: '/org/departments',
   getParentRoute: () => rootRouteImport,
 } as any)
+const OrgEnrollmentsRoute = OrgEnrollmentsRouteImport.update({
+  id: '/org/enrollments',
+  path: '/org/enrollments',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const OrgProfileRoute = OrgProfileRouteImport.update({
   id: '/org/profile',
   path: '/org/profile',
@@ -87,6 +101,16 @@ const OrgRegistrationRoute = OrgRegistrationRouteImport.update({
 const OrgRolesRoute = OrgRolesRouteImport.update({
   id: '/org/roles',
   path: '/org/roles',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OrgStaffRoute = OrgStaffRouteImport.update({
+  id: '/org/staff',
+  path: '/org/staff',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OrgStudentsRoute = OrgStudentsRouteImport.update({
+  id: '/org/students',
+  path: '/org/students',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OrgSubscriptionRoute = OrgSubscriptionRouteImport.update({
@@ -133,13 +157,17 @@ export interface FileRoutesByFullPath {
   '/dashboard': typeof DashboardRoute
   '/login': typeof LoginRoute
   '/setup': typeof SetupRoute
+  '/org/academics': typeof OrgAcademicsRoute
   '/org/audit': typeof OrgAuditRoute
   '/org/branches': typeof OrgBranchesRoute
   '/org/branding': typeof OrgBrandingRoute
   '/org/departments': typeof OrgDepartmentsRoute
+  '/org/enrollments': typeof OrgEnrollmentsRoute
   '/org/profile': typeof OrgProfileRoute
   '/org/registration': typeof OrgRegistrationRoute
   '/org/roles': typeof OrgRolesRoute
+  '/org/staff': typeof OrgStaffRoute
+  '/org/students': typeof OrgStudentsRoute
   '/org/subscription': typeof OrgSubscriptionRoute
   '/org/users': typeof OrgUsersRoute
   '/org/': typeof OrgIndexRoute
@@ -154,13 +182,17 @@ export interface FileRoutesByTo {
   '/dashboard': typeof DashboardRoute
   '/login': typeof LoginRoute
   '/setup': typeof SetupRoute
+  '/org/academics': typeof OrgAcademicsRoute
   '/org/audit': typeof OrgAuditRoute
   '/org/branches': typeof OrgBranchesRoute
   '/org/branding': typeof OrgBrandingRoute
   '/org/departments': typeof OrgDepartmentsRoute
+  '/org/enrollments': typeof OrgEnrollmentsRoute
   '/org/profile': typeof OrgProfileRoute
   '/org/registration': typeof OrgRegistrationRoute
   '/org/roles': typeof OrgRolesRoute
+  '/org/staff': typeof OrgStaffRoute
+  '/org/students': typeof OrgStudentsRoute
   '/org/subscription': typeof OrgSubscriptionRoute
   '/org/users': typeof OrgUsersRoute
   '/org': typeof OrgIndexRoute
@@ -176,13 +208,17 @@ export interface FileRoutesById {
   '/dashboard': typeof DashboardRoute
   '/login': typeof LoginRoute
   '/setup': typeof SetupRoute
+  '/org/academics': typeof OrgAcademicsRoute
   '/org/audit': typeof OrgAuditRoute
   '/org/branches': typeof OrgBranchesRoute
   '/org/branding': typeof OrgBrandingRoute
   '/org/departments': typeof OrgDepartmentsRoute
+  '/org/enrollments': typeof OrgEnrollmentsRoute
   '/org/profile': typeof OrgProfileRoute
   '/org/registration': typeof OrgRegistrationRoute
   '/org/roles': typeof OrgRolesRoute
+  '/org/staff': typeof OrgStaffRoute
+  '/org/students': typeof OrgStudentsRoute
   '/org/subscription': typeof OrgSubscriptionRoute
   '/org/users': typeof OrgUsersRoute
   '/org/': typeof OrgIndexRoute
@@ -199,13 +235,17 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/login'
     | '/setup'
+    | '/org/academics'
     | '/org/audit'
     | '/org/branches'
     | '/org/branding'
     | '/org/departments'
+    | '/org/enrollments'
     | '/org/profile'
     | '/org/registration'
     | '/org/roles'
+    | '/org/staff'
+    | '/org/students'
     | '/org/subscription'
     | '/org/users'
     | '/org/'
@@ -220,13 +260,17 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/login'
     | '/setup'
+    | '/org/academics'
     | '/org/audit'
     | '/org/branches'
     | '/org/branding'
     | '/org/departments'
+    | '/org/enrollments'
     | '/org/profile'
     | '/org/registration'
     | '/org/roles'
+    | '/org/staff'
+    | '/org/students'
     | '/org/subscription'
     | '/org/users'
     | '/org'
@@ -241,13 +285,17 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/login'
     | '/setup'
+    | '/org/academics'
     | '/org/audit'
     | '/org/branches'
     | '/org/branding'
     | '/org/departments'
+    | '/org/enrollments'
     | '/org/profile'
     | '/org/registration'
     | '/org/roles'
+    | '/org/staff'
+    | '/org/students'
     | '/org/subscription'
     | '/org/users'
     | '/org/'
@@ -263,13 +311,17 @@ export interface RootRouteChildren {
   DashboardRoute: typeof DashboardRoute
   LoginRoute: typeof LoginRoute
   SetupRoute: typeof SetupRoute
+  OrgAcademicsRoute: typeof OrgAcademicsRoute
   OrgAuditRoute: typeof OrgAuditRoute
   OrgBranchesRoute: typeof OrgBranchesRoute
   OrgBrandingRoute: typeof OrgBrandingRoute
   OrgDepartmentsRoute: typeof OrgDepartmentsRoute
+  OrgEnrollmentsRoute: typeof OrgEnrollmentsRoute
   OrgProfileRoute: typeof OrgProfileRoute
   OrgRegistrationRoute: typeof OrgRegistrationRoute
   OrgRolesRoute: typeof OrgRolesRoute
+  OrgStaffRoute: typeof OrgStaffRoute
+  OrgStudentsRoute: typeof OrgStudentsRoute
   OrgSubscriptionRoute: typeof OrgSubscriptionRoute
   OrgUsersRoute: typeof OrgUsersRoute
   OrgIndexRoute: typeof OrgIndexRoute
@@ -317,6 +369,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/org/academics': {
+      id: '/org/academics'
+      path: '/org/academics'
+      fullPath: '/org/academics'
+      preLoaderRoute: typeof OrgAcademicsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/org/audit': {
       id: '/org/audit'
       path: '/org/audit'
@@ -345,6 +404,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgDepartmentsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/org/enrollments': {
+      id: '/org/enrollments'
+      path: '/org/enrollments'
+      fullPath: '/org/enrollments'
+      preLoaderRoute: typeof OrgEnrollmentsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/org/profile': {
       id: '/org/profile'
       path: '/org/profile'
@@ -364,6 +430,20 @@ declare module '@tanstack/react-router' {
       path: '/org/roles'
       fullPath: '/org/roles'
       preLoaderRoute: typeof OrgRolesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/org/staff': {
+      id: '/org/staff'
+      path: '/org/staff'
+      fullPath: '/org/staff'
+      preLoaderRoute: typeof OrgStaffRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/org/students': {
+      id: '/org/students'
+      path: '/org/students'
+      fullPath: '/org/students'
+      preLoaderRoute: typeof OrgStudentsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/org/subscription': {
@@ -423,13 +503,17 @@ const rootRouteChildren: RootRouteChildren = {
   DashboardRoute: DashboardRoute,
   LoginRoute: LoginRoute,
   SetupRoute: SetupRoute,
+  OrgAcademicsRoute: OrgAcademicsRoute,
   OrgAuditRoute: OrgAuditRoute,
   OrgBranchesRoute: OrgBranchesRoute,
   OrgBrandingRoute: OrgBrandingRoute,
   OrgDepartmentsRoute: OrgDepartmentsRoute,
+  OrgEnrollmentsRoute: OrgEnrollmentsRoute,
   OrgProfileRoute: OrgProfileRoute,
   OrgRegistrationRoute: OrgRegistrationRoute,
   OrgRolesRoute: OrgRolesRoute,
+  OrgStaffRoute: OrgStaffRoute,
+  OrgStudentsRoute: OrgStudentsRoute,
   OrgSubscriptionRoute: OrgSubscriptionRoute,
   OrgUsersRoute: OrgUsersRoute,
   OrgIndexRoute: OrgIndexRoute,

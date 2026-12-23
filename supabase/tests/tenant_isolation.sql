@@ -7,6 +7,8 @@ declare
   org_a uuid; org_b uuid; plan_growth uuid; plan_starter uuid;
   br_a1 uuid; br_a2 uuid; br_b1 uuid; role_bm uuid; role_owner_a uuid; role_custom uuid; scheme_a uuid;
   mem_c uuid; n integer; t text; ids text[]; passed integer := 0; ok boolean;
+  yr_a uuid; term_a uuid; stage_a uuid; grade_a uuid; section_a uuid; student_a uuid; student_a2 uuid;
+  staff_a uuid; enroll_a uuid; enroll_a2 uuid; scheme_staff uuid;
 begin
   insert into public.user_accounts (id, email) values
     (admin_id, 'admin@test.madrasti'), (ua, 'owner-a@test.madrasti'), (ub, 'owner-b@test.madrasti'), (uc, 'manager-c@test.madrasti');
@@ -63,7 +65,7 @@ begin
   if not ok then raise exception 'T4 duplicate branch code allowed'; end if; passed := passed + 1;
   select id into role_bm from public.roles where organization_id = org_a and key = 'branch_manager';
   select id into role_owner_a from public.roles where organization_id = org_a and key = 'owner';
-  select id into scheme_a from public.identifier_schemes where organization_id = org_a;
+  select id into scheme_a from public.identifier_schemes where organization_id = org_a and entity_type = 'student';
   mem_c := public.invite_member(org_a, 'مدير الفرع ج', 'manager-c@test.madrasti', role_bm, 'branch', br_a1);
   execute 'reset role';
 
@@ -594,6 +596,175 @@ begin
     if n <> 0 then raise exception 'T14as another tenant read org-assets objects'; end if; passed := passed + 1;
     execute 'reset role';
   end;
+  -- ===== 15. Phase 07 school core (T15)
+  perform set_config('request.jwt.claims', json_build_object('sub', admin_id, 'email', 'admin@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  perform public.platform_set_organization_status(org_a, 'active');
+  execute 'reset role';
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  perform public.set_membership_status(mem_c, 'active');
+  if not public.has_permission(org_a, 'students.manage') then raise exception 'T15 owner lacks students.manage'; end if; passed := passed + 1;
+  select count(*) into n from public.roles where organization_id = org_a and key in ('academic_admin','teacher');
+  if n <> 2 then raise exception 'T15b academic starter roles missing (%)', n; end if; passed := passed + 1;
+  select id into scheme_staff from public.identifier_schemes where organization_id = org_a and entity_type = 'staff';
+  if scheme_staff is null then raise exception 'T15c staff identifier scheme missing'; end if; passed := passed + 1;
+
+  insert into public.academic_years (organization_id, name, code, starts_on, ends_on, status, is_current)
+  values (org_a, 'العام 2026-2027', '2026-2027', '2026-09-01', '2027-06-30', 'active', true) returning id into yr_a;
+  begin
+    insert into public.academic_years (organization_id, name, code, starts_on, ends_on, status, is_current)
+    values (org_a, 'عام آخر', '2027-2028', '2027-09-01', '2028-06-30', 'active', true);
+    ok := false;
+  exception when unique_violation then ok := true; end;
+  if not ok then raise exception 'T15d two current academic years allowed'; end if; passed := passed + 1;
+  insert into public.academic_terms (organization_id, academic_year_id, name, code, starts_on, ends_on, status, sort_order)
+  values (org_a, yr_a, 'الفصل الأول', 'T1', '2026-09-01', '2027-01-15', 'active', 1) returning id into term_a;
+  begin
+    insert into public.academic_terms (organization_id, academic_year_id, name, code, starts_on, ends_on)
+    values (org_a, yr_a, 'خارج العام', 'TX', '2027-07-01', '2027-08-01');
+    ok := false;
+  exception when others then ok := (sqlerrm = 'TERM_OUTSIDE_YEAR'); end;
+  if not ok then raise exception 'T15e term outside its year accepted'; end if; passed := passed + 1;
+
+  insert into public.education_stages (organization_id, name, code, sort_order)
+  values (org_a, 'الابتدائية', 'PRIMARY', 1) returning id into stage_a;
+  insert into public.grade_levels (organization_id, stage_id, name, code, sort_order)
+  values (org_a, stage_a, 'الصف الأول', 'G1', 1) returning id into grade_a;
+  insert into public.subjects (organization_id, stage_id, grade_level_id, name, code, weekly_periods)
+  values (org_a, stage_a, grade_a, 'الرياضيات', 'MATH', 5);
+  insert into public.class_sections (organization_id, branch_id, grade_level_id, academic_year_id, name, code, capacity)
+  values (org_a, br_a1, grade_a, yr_a, 'أ', 'A', 1) returning id into section_a;
+
+  student_a := public.create_student(org_a, br_a1, 'طالب أول', null, 'male', '2019-05-01', null, null, null,
+                                     'ولي أمر أول', '0912345678', null, 'father', scheme_a);
+  select count(*) into n from public.student_guardians sg
+    join public.guardians g on g.id = sg.guardian_id
+   where sg.student_id = student_a and sg.is_primary;
+  if n <> 1 then raise exception 'T15f primary guardian link missing'; end if; passed := passed + 1;
+  select count(*) into n from public.issued_identifiers ii
+    join public.students s on s.person_id = ii.person_id
+   where s.id = student_a and ii.scheme_id = scheme_a;
+  if n <> 1 then raise exception 'T15g student identifier not issued'; end if; passed := passed + 1;
+  staff_a := public.create_staff_member(org_a, br_a1, 'معلمة أولى', null, 'teacher', null, null,
+                                        null, null, 'female', '2026-08-01', 'بكالوريوس', 'رياضيات', scheme_staff);
+  select count(*) into n from public.issued_identifiers ii
+    join public.staff_members m on m.person_id = ii.person_id
+   where m.id = staff_a and ii.scheme_id = scheme_staff;
+  if n <> 1 then raise exception 'T15h staff identifier not issued'; end if; passed := passed + 1;
+  update public.class_sections set homeroom_staff_id = staff_a where id = section_a;
+
+  insert into public.enrollments (organization_id, student_id, academic_year_id, academic_term_id, class_section_id, branch_id, status)
+  values (org_a, student_a, yr_a, term_a, section_a, br_a1, 'applied') returning id into enroll_a;
+  begin update public.enrollments set status = 'enrolled' where id = enroll_a; ok := false;
+  exception when others then ok := (sqlerrm = 'INVALID_ENROLLMENT_TRANSITION'); end;
+  if not ok then raise exception 'T15i applied jumped straight to enrolled'; end if; passed := passed + 1;
+  update public.enrollments set status = 'accepted' where id = enroll_a;
+  update public.enrollments set status = 'enrolled' where id = enroll_a;
+  select count(*) into n from public.students where id = student_a and status = 'enrolled';
+  if n <> 1 then raise exception 'T15j student status not synced to enrolled'; end if; passed := passed + 1;
+
+  student_a2 := public.create_student(org_a, br_a1, 'طالب ثان', null, 'female', '2019-07-01');
+  insert into public.enrollments (organization_id, student_id, academic_year_id, class_section_id, branch_id, status)
+  values (org_a, student_a2, yr_a, section_a, br_a1, 'accepted') returning id into enroll_a2;
+  begin update public.enrollments set status = 'enrolled' where id = enroll_a2; ok := false;
+  exception when others then ok := (sqlerrm = 'SECTION_FULL'); end;
+  if not ok then raise exception 'T15k section capacity not enforced'; end if; passed := passed + 1;
+  begin
+    insert into public.enrollments (organization_id, student_id, academic_year_id, branch_id, status)
+    values (org_a, student_a2, yr_a, br_a1, 'applied');
+    ok := false;
+  exception when unique_violation then ok := true; end;
+  if not ok then raise exception 'T15l second live enrollment allowed'; end if; passed := passed + 1;
+  execute 'reset role';
+
+  -- plan student limit: shrink the growth plan to the one enrolled student
+  update public.subscription_plans set max_students = 1 where code = 'growth';
+  update public.class_sections set capacity = 40 where id = section_a;
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  begin update public.enrollments set status = 'enrolled' where id = enroll_a2; ok := false;
+  exception when others then ok := (sqlerrm = 'LIMIT_STUDENTS_REACHED'); end;
+  if not ok then raise exception 'T15m plan student limit not enforced'; end if; passed := passed + 1;
+  execute 'reset role';
+  update public.subscription_plans set max_students = 2000 where code = 'growth';
+
+  -- cross-tenant: owner B cannot read or write school data of A
+  perform set_config('request.jwt.claims', json_build_object('sub', ub, 'email', 'owner-b@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  select count(*) into n from public.students where organization_id = org_a;
+  if n <> 0 then raise exception 'T15n owner B reads students of A'; end if; passed := passed + 1;
+  select count(*) into n from public.class_sections where organization_id = org_a;
+  if n <> 0 then raise exception 'T15o owner B reads sections of A'; end if; passed := passed + 1;
+  select count(*) into n from public.enrollments where organization_id = org_a;
+  if n <> 0 then raise exception 'T15p owner B reads enrollments of A'; end if; passed := passed + 1;
+  begin perform public.create_student(org_a, br_a1, 'طالب دخيل'); ok := false;
+  exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+  if not ok then raise exception 'T15q owner B created a student in A'; end if; passed := passed + 1;
+  begin
+    insert into public.academic_years (organization_id, name, code, starts_on, ends_on)
+    values (org_a, 'عام دخيل', 'HACK', '2026-09-01', '2027-06-30');
+    ok := false;
+  exception when others then ok := true; end;
+  if not ok then raise exception 'T15r owner B inserted an academic year into A'; end if; passed := passed + 1;
+  execute 'reset role';
+  begin
+    insert into public.class_sections (organization_id, branch_id, grade_level_id, academic_year_id, name, code)
+    values (org_b, br_b1, grade_a, yr_a, 'دخيلة', 'X');
+    ok := false;
+  exception when foreign_key_violation then ok := true; end;
+  if not ok then raise exception 'T15s cross-tenant section links allowed'; end if; passed := passed + 1;
+
+  -- branch scope: manager C (branch A1) manages students there, not in A2
+  perform set_config('request.jwt.claims', json_build_object('sub', uc, 'email', 'manager-c@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  perform public.create_student(org_a, br_a1, 'طالب فرع المدير');
+  begin perform public.create_student(org_a, br_a2, 'طالب فرع آخر'); ok := false;
+  exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+  if not ok then raise exception 'T15t branch manager created a student in another branch'; end if; passed := passed + 1;
+  select count(*) into n from public.students where branch_id = br_a2;
+  if n <> 0 then raise exception 'T15u branch manager reads another branch students'; end if; passed := passed + 1;
+  execute 'reset role';
+
+
+  -- PII reconciliation: school staff see their branch's school persons
+  -- (name/phone columns only); blocked PII columns stay unreadable and
+  -- another branch's student person stays invisible.
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  perform public.create_student(org_a, br_a2, 'طالب فرع ثان', null, 'male', '2019-03-01', 'NID-A2-1');
+  execute 'reset role';
+  perform set_config('request.jwt.claims', json_build_object('sub', uc, 'email', 'manager-c@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  select count(*) into n from public.persons p
+    join public.students s on s.person_id = p.id where s.id = student_a;
+  if n <> 1 then raise exception 'T15v branch manager cannot see own-branch student person'; end if; passed := passed + 1;
+  select count(*) into n from public.persons p
+    join public.guardians g on g.person_id = p.id
+    join public.student_guardians sg on sg.guardian_id = g.id
+   where sg.student_id = student_a and sg.is_primary;
+  if n <> 1 then raise exception 'T15w branch manager cannot see guardian person'; end if; passed := passed + 1;
+  select count(*) into n from public.persons where full_name = 'طالب فرع ثان';
+  if n <> 0 then raise exception 'T15x branch manager sees another branch student person'; end if; passed := passed + 1;
+  begin
+    select count(*) into n from (select email from public.persons) q;
+    ok := false;
+  exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'T15y persons.email readable by school staff'; end if; passed := passed + 1;
+  begin
+    select count(*) into n from (select national_id, date_of_birth, gender from public.persons) q;
+    ok := false;
+  exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'T15z persons PII columns readable by school staff'; end if; passed := passed + 1;
+  begin
+    update public.persons set national_id = 'HACK' where full_name = 'طالب أول';
+    ok := false;
+  exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'T15aa persons.national_id writable by school staff'; end if; passed := passed + 1;
+  update public.persons set phone = '0900000000' where full_name = 'طالب أول';
+  get diagnostics n = row_count;
+  if n <> 1 then raise exception 'T15ab school staff cannot maintain student person phone'; end if; passed := passed + 1;
+  execute 'reset role';
 
   raise exception 'TESTS_PASSED % (all changes rolled back)', passed;
 end $$;
