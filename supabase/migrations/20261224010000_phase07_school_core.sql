@@ -807,7 +807,10 @@ begin
   insert into public.subscriptions (organization_id, plan_id, status, period_start, period_end, created_by)
   values (_org, _plan_id, 'active', current_date, (current_date + make_interval(months => _period_months))::date, auth.uid());
   insert into public.organization_features (organization_id, feature_key, enabled)
-  select _org, f.key, true from public.platform_features f where f.is_available;
+  select _org, f.key, true
+    from public.platform_features f
+    join public.subscription_plans p on p.id = _plan_id
+   where f.is_available and (f.is_core or p.features ? f.key);
 
   for _r in select * from (values
       ('owner', 'مالك المؤسسة', 'Organization owner', true),
