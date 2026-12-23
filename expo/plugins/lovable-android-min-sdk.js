@@ -11,13 +11,9 @@ const KEY = "android.minSdkVersion";
  */
 module.exports = function withAndroidMinSdk(config) {
   return withGradleProperties(config, (config) => {
-    const current = config.modResults.find(
-      (item) => item.type === "property" && item.key === KEY,
-    );
+    const current = config.modResults.find((item) => item.type === "property" && item.key === KEY);
     if (current) {
-      current.value = String(
-        Math.max(parseInt(current.value, 10) || 0, MIN_SDK_VERSION),
-      );
+      current.value = String(Math.max(parseInt(current.value, 10) || 0, MIN_SDK_VERSION));
     } else {
       config.modResults.push({
         type: "property",

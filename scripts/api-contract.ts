@@ -81,8 +81,15 @@ export function phoneAppDir(root: string): string | null {
     const manifest = path.join(root, dir, "package.json");
     if (!existsSync(manifest)) continue;
     try {
-      const pkg = JSON.parse(readFileSync(manifest, "utf8")) as Record<string, Record<string, unknown> | undefined>;
-      if ("expo" in pkg || "expo" in (pkg["dependencies"] ?? {}) || "expo" in (pkg["devDependencies"] ?? {}))
+      const pkg = JSON.parse(readFileSync(manifest, "utf8")) as Record<
+        string,
+        Record<string, unknown> | undefined
+      >;
+      if (
+        "expo" in pkg ||
+        "expo" in (pkg["dependencies"] ?? {}) ||
+        "expo" in (pkg["devDependencies"] ?? {})
+      )
         return dir;
     } catch {
       // Not a manifest the generator can read; the next folder may be the phone app.
@@ -111,7 +118,11 @@ export function routePath(file: string): string {
     .replace(/\.tsx?$/, "")
     .split(/[/.]/)
     .filter(
-      (segment) => segment !== "index" && segment !== "route" && !/^\(.*\)$/.test(segment) && !segment.startsWith("_"),
+      (segment) =>
+        segment !== "index" &&
+        segment !== "route" &&
+        !/^\(.*\)$/.test(segment) &&
+        !segment.startsWith("_"),
     )
     .map((segment) => segment.replace(/_$/, ""));
   return [URL_PREFIX, ...segments].join("/");
@@ -124,7 +135,11 @@ function pathParams(routePathValue: string): string[] {
     .map((segment) => segment.slice(1));
 }
 
-function toJsonSchema(schema: z.ZodType, io: "input" | "output", where: string): Record<string, unknown> {
+function toJsonSchema(
+  schema: z.ZodType,
+  io: "input" | "output",
+  where: string,
+): Record<string, unknown> {
   try {
     return z.toJSONSchema(schema, { io, target: "draft-7" }) as Record<string, unknown>;
   } catch (error) {
@@ -156,7 +171,9 @@ function checkPathParams(
   const shape = (schema as { shape?: Record<string, z.ZodType> } | undefined)?.shape ?? {};
   const missing = params.filter((param) => !(param in properties));
   if (missing.length > 0) {
-    throw new ContractError(`${at}: the input schema must declare the path param(s) ${missing.join(", ")}`);
+    throw new ContractError(
+      `${at}: the input schema must declare the path param(s) ${missing.join(", ")}`,
+    );
   }
   const numeric = params.filter((param) => !acceptsString(shape[param], properties[param]));
   if (numeric.length > 0) {
@@ -214,7 +231,9 @@ function phoneVersionFile(phoneApp: string): string {
 }
 
 // The version the contract states as apiVersion, the file it was read from and the hash of the bytes read.
-function currentApiVersion(root: string): { version: number; file: string; hash: string } | undefined {
+function currentApiVersion(
+  root: string,
+): { version: number; file: string; hash: string } | undefined {
   const phoneApp = phoneAppDir(root);
   for (const file of [...(phoneApp ? [phoneVersionFile(phoneApp)] : []), VERSION_ROUTE]) {
     const absolute = path.join(root, file);
@@ -253,7 +272,9 @@ export async function buildContract(
     try {
       declared = declaredOperations(await load(absolute));
     } catch (error) {
-      problems.push(`${where}: failed to load (${error instanceof Error ? error.message : String(error)})`);
+      problems.push(
+        `${where}: failed to load (${error instanceof Error ? error.message : String(error)})`,
+      );
       continue;
     }
     sourceFiles.add(absolute);
@@ -274,7 +295,9 @@ export async function buildContract(
       const at = `${where} ${method}`;
       try {
         if (!/^[a-z][A-Za-z0-9]*$/.test(operation.name)) {
-          throw new ContractError(`${at}: name "${operation.name}" must be camelCase, e.g. listNotes`);
+          throw new ContractError(
+            `${at}: name "${operation.name}" must be camelCase, e.g. listNotes`,
+          );
         }
         const input = operation.input ? toJsonSchema(operation.input, "input", at) : null;
         const params = pathParams(urlPath);
@@ -298,7 +321,8 @@ export async function buildContract(
   const seen = new Map<string, string>();
   for (const op of operations) {
     const other = seen.get(op.name);
-    if (other) problems.push(`operation name "${op.name}" is declared twice: ${other} and ${op.file}`);
+    if (other)
+      problems.push(`operation name "${op.name}" is declared twice: ${other} and ${op.file}`);
     seen.set(op.name, op.file);
   }
   if (problems.length > 0) throw new ContractError(problems.join("\n"));
@@ -316,7 +340,12 @@ export async function buildContract(
   for (const absolute of [...sourceFiles].sort()) {
     const relative = path.relative(root, absolute).split(path.sep).join("/");
     // Dependencies outside the project (node_modules, a linked package) change only with the lockfile.
-    if (relative.startsWith("../") || relative.split("/").includes("node_modules") || !existsSync(absolute)) continue;
+    if (
+      relative.startsWith("../") ||
+      relative.split("/").includes("node_modules") ||
+      !existsSync(absolute)
+    )
+      continue;
     // A file whose load was not recorded (another plugin loaded it) is hashed from disk.
     sources[relative] = hashes.get(loadedKey(absolute)) ?? bytesHash(readFileSync(absolute));
   }
@@ -355,7 +384,15 @@ function typeName(operationName: string, suffix: string): string {
 }
 
 // Where zod's draft-7 output nests a schema that can hold an array: one schema or a list of them, and schemas by name.
-const SUBSCHEMAS = ["items", "additionalItems", "additionalProperties", "anyOf", "oneOf", "allOf", "not"];
+const SUBSCHEMAS = [
+  "items",
+  "additionalItems",
+  "additionalProperties",
+  "anyOf",
+  "oneOf",
+  "allOf",
+  "not",
+];
 const NAMED_SUBSCHEMAS = ["properties", "patternProperties", "definitions"];
 
 // Takes the length limits off an array of one item type and returns them as the tags json-schema-to-typescript writes
@@ -396,7 +433,9 @@ function withoutArrayLimits(schema: JsonSchema): JsonSchema {
   for (const key of NAMED_SUBSCHEMAS) {
     const named = typed[key];
     if (isSchema(named))
-      typed[key] = Object.fromEntries(Object.entries(named).map(([name, value]) => [name, inner(value)]));
+      typed[key] = Object.fromEntries(
+        Object.entries(named).map(([name, value]) => [name, inner(value)]),
+      );
   }
   return typed;
 }
@@ -435,22 +474,26 @@ function literalValues(schema: JsonSchema): unknown[] | null {
   const anyOf = schema["anyOf"];
   if (Array.isArray(anyOf)) {
     const values = anyOf.map((branch) =>
-      isSchema(branch) && !hasProperties(branch) && !("items" in branch) ? literalValues(branch) : null,
+      isSchema(branch) && !hasProperties(branch) && !("items" in branch)
+        ? literalValues(branch)
+        : null,
     );
-    return values.length > 0 && values.every((branchValues) => branchValues !== null) ? values.flat() : null;
+    return values.length > 0 && values.every((branchValues) => branchValues !== null)
+      ? values.flat()
+      : null;
   }
   const listed: unknown[] = Array.isArray(schema["enum"]) ? schema["enum"] : [];
   const values = "const" in schema ? [...listed, schema["const"]] : listed;
   return values.length > 0 ? values : null;
 }
 
-function jsonTypeOf(value: unknown): string {
-  return value === null ? "null" : Array.isArray(value) ? "array" : typeof value;
-}
-
 function declaredTypes(schema: JsonSchema): string[] | null {
   const declared = schema["type"];
-  return typeof declared === "string" ? [declared] : Array.isArray(declared) ? (declared as string[]) : null;
+  return typeof declared === "string"
+    ? [declared]
+    : Array.isArray(declared)
+      ? (declared as string[])
+      : null;
 }
 
 // The one type the members of a union of literals declare, "" when none declares one, and null when they declare
@@ -459,7 +502,9 @@ function literalUnionType(members: JsonSchema[]): string | null {
   const types = new Set<string>();
   for (const member of members) {
     const nested = member["anyOf"];
-    const declared = Array.isArray(nested) ? literalUnionType(nested.filter(isSchema)) : declaredTypes(member);
+    const declared = Array.isArray(nested)
+      ? literalUnionType(nested.filter(isSchema))
+      : declaredTypes(member);
     if (declared === null && Array.isArray(nested)) return null;
     if (Array.isArray(declared) && declared.length > 1) return null;
     const type = Array.isArray(declared) ? declared[0] : declared;
@@ -472,7 +517,8 @@ function literalUnionType(members: JsonSchema[]): string | null {
 // reads no type from, which makes it keep the whole union strict (unreplaced in api_contract_diff.go).
 function schemaTypes(schema: JsonSchema): string[] | null {
   const anyOf = schema["anyOf"];
-  const folded = Array.isArray(anyOf) && literalValues(schema) ? literalUnionType(anyOf.filter(isSchema)) : null;
+  const folded =
+    Array.isArray(anyOf) && literalValues(schema) ? literalUnionType(anyOf.filter(isSchema)) : null;
   const types = declaredTypes(schema) ?? (folded ? [folded] : null);
   return types && [...new Set(types.map((type) => (type === "integer" ? "number" : type)))];
 }
@@ -491,11 +537,17 @@ function walkEnums(schema: JsonSchema): { schema: JsonSchema; shape: EnumShape |
   const anyOf = schema["anyOf"];
   const known = literalValues(schema);
   if (known && Array.isArray(anyOf)) {
-    return { schema: { ...schema, anyOf: [...anyOf, { const: UNKNOWN_ENUM_VALUE }] }, shape: { enum: known } };
+    return {
+      schema: { ...schema, anyOf: [...anyOf, { const: UNKNOWN_ENUM_VALUE }] },
+      shape: { enum: known },
+    };
   }
   if (known) {
     const { const: _single, ...rest } = schema;
-    return { schema: { ...rest, enum: [...new Set([...known, UNKNOWN_ENUM_VALUE])] }, shape: { enum: known } };
+    return {
+      schema: { ...rest, enum: [...new Set([...known, UNKNOWN_ENUM_VALUE])] },
+      shape: { enum: known },
+    };
   }
   if (Array.isArray(anyOf)) {
     if (!anyOf.every(isSchema)) return { schema, shape: null };
@@ -510,7 +562,10 @@ function walkEnums(schema: JsonSchema): { schema: JsonSchema; shape: EnumShape |
       if (inner.shape) for (const type of types[at] ?? []) byType[type] = inner.shape;
       return inner.schema;
     });
-    return { schema: { ...schema, anyOf: typed }, shape: Object.keys(byType).length > 0 ? { anyOf: byType } : null };
+    return {
+      schema: { ...schema, anyOf: typed },
+      shape: Object.keys(byType).length > 0 ? { anyOf: byType } : null,
+    };
   }
   const typed: JsonSchema = { ...schema };
   const shape: EnumShape = {};
@@ -520,10 +575,15 @@ function walkEnums(schema: JsonSchema): { schema: JsonSchema; shape: EnumShape |
       throw new ContractError('an output field cannot be named "__proto__"; rename it');
     const walked = Object.entries(schema["properties"]).map(
       ([name, property]) =>
-        [name, isSchema(property) ? withUnknownEnumValue(property) : { schema: property, shape: null }] as const,
+        [
+          name,
+          isSchema(property) ? withUnknownEnumValue(property) : { schema: property, shape: null },
+        ] as const,
     );
     typed["properties"] = Object.fromEntries(walked.map(([name, inner]) => [name, inner.schema]));
-    const props = Object.fromEntries(walked.flatMap(([name, inner]) => (inner.shape ? [[name, inner.shape]] : [])));
+    const props = Object.fromEntries(
+      walked.flatMap(([name, inner]) => (inner.shape ? [[name, inner.shape]] : [])),
+    );
     if (Object.keys(props).length > 0) shape.props = props;
   }
   if (isSchema(schema["items"])) {
@@ -591,7 +651,9 @@ export async function renderClient(contract: ApiContract): Promise<string> {
       op.path
         .split("/")
         .map((segment) =>
-          segment.startsWith("$") ? "${encodeURIComponent(String(" + segment.slice(1) + "))}" : segment,
+          segment.startsWith("$")
+            ? "${encodeURIComponent(String(" + segment.slice(1) + "))}"
+            : segment,
         )
         .join("/") +
       "`";
@@ -602,7 +664,11 @@ export async function renderClient(contract: ApiContract): Promise<string> {
         : "input"
       : null;
     const required = (op.input?.["required"] ?? []) as unknown[];
-    const parameter = op.input ? (required.length === 0 ? `input: ${inputType} = {}` : `input: ${inputType}`) : "";
+    const parameter = op.input
+      ? required.length === 0
+        ? `input: ${inputType} = {}`
+        : `input: ${inputType}`
+      : "";
     const call = `api.${op.method.toLowerCase()}<${outputType}>`;
     const known = output.shape
       ? `.then((data) => _knownEnums(data, ${JSON.stringify(output.shape)}) as ${outputType})`
@@ -614,7 +680,12 @@ export async function renderClient(contract: ApiContract): Promise<string> {
       body.push(`  return ${call}(${urlExpr}${payload ? `, ${payload}` : ""})${known};`);
     }
     if (op.summary) lines.push(`/** ${op.summary.replace(/\*\//g, "* /")} */`);
-    lines.push(`export function ${op.name}(${parameter}): Promise<${outputType}> {`, ...body, "}", "");
+    lines.push(
+      `export function ${op.name}(${parameter}): Promise<${outputType}> {`,
+      ...body,
+      "}",
+      "",
+    );
   }
   return lines.join("\n");
 }
@@ -666,9 +737,12 @@ export async function generateApiContract(
 ): Promise<GenerateResult> {
   const phoneApp = phoneAppDir(root);
   if (!phoneApp)
-    throw new ContractError("no phone app: neither expo/package.json nor mobile/package.json declares expo");
+    throw new ContractError(
+      "no phone app: neither expo/package.json nor mobile/package.json declares expo",
+    );
   const contract = await buildContract(root, load, options.sources, options.loaded);
-  if (options.settled && !options.settled(Object.keys(contract.sources))) throw new SourcesChangedError();
+  if (options.settled && !options.settled(Object.keys(contract.sources)))
+    throw new SourcesChangedError();
   const files: Record<string, string> = {
     [`${phoneApp}/lib/api-contract.json`]: JSON.stringify(contract, null, 2) + "\n",
     [`${phoneApp}/lib/api.gen.ts`]: await renderClient(contract),
@@ -704,31 +778,39 @@ export async function generateFromServer(
   options: { check?: boolean } = {},
 ): Promise<GenerateResult> {
   const root = server.config.root;
-  const record = server.config.plugins.find((plugin) => plugin.name === PLUGIN_NAME)?.api as LoadRecord | undefined;
+  const record = server.config.plugins.find((plugin) => plugin.name === PLUGIN_NAME)?.api as
+    LoadRecord | undefined;
   const before = record?.count ?? 0;
   const own: RunLoads = { hashes: new Map(), conflict: false };
-  const createRunner = (vite as { createServerModuleRunner?: CreateModuleRunner }).createServerModuleRunner;
+  const createRunner = (vite as { createServerModuleRunner?: CreateModuleRunner })
+    .createServerModuleRunner;
   const environment = (server as { environments?: Record<string, unknown> }).environments?.["ssr"];
   // Vite before 6 has no module runner; its ssrLoadModule evaluates a changed module again.
   const runner =
-    createRunner && environment ? createRunner(environment, { hmr: false, sourcemapInterceptor: false }) : undefined;
+    createRunner && environment
+      ? createRunner(environment, { hmr: false, sourcemapInterceptor: false })
+      : undefined;
   const generate = () =>
-    generateApiContract(root, (file) => (runner ? runner.import(file) : server.ssrLoadModule(file)), {
-      check: options.check === true,
-      sources: moduleSources(server),
-      loaded: {
-        *[Symbol.iterator]() {
-          yield* record?.hashes ?? [];
-          yield* own.hashes;
+    generateApiContract(
+      root,
+      (file) => (runner ? runner.import(file) : server.ssrLoadModule(file)),
+      {
+        check: options.check === true,
+        sources: moduleSources(server),
+        loaded: {
+          *[Symbol.iterator]() {
+            yield* record?.hashes ?? [];
+            yield* own.hashes;
+          },
         },
+        settled: (sources) =>
+          !own.conflict &&
+          sources.every((relative) => {
+            const file = loadedKey(path.join(root, relative));
+            return own.hashes.has(file) || (record?.reloads.get(file) ?? 0) <= before;
+          }),
       },
-      settled: (sources) =>
-        !own.conflict &&
-        sources.every((relative) => {
-          const file = loadedKey(path.join(root, relative));
-          return own.hashes.has(file) || (record?.reloads.get(file) ?? 0) <= before;
-        }),
-    });
+    );
   try {
     return await (record ? record.run.run(own, generate) : generate());
   } finally {
@@ -794,7 +876,12 @@ export function apiContractPlugin(): Plugin {
   let running = Promise.resolve();
   let root = "";
   let command: "build" | "serve" = "serve";
-  const record: LoadRecord = { hashes: new Map(), reloads: new Map(), count: 0, run: new AsyncLocalStorage() };
+  const record: LoadRecord = {
+    hashes: new Map(),
+    reloads: new Map(),
+    count: 0,
+    run: new AsyncLocalStorage(),
+  };
   const run = () => {
     running = running.then(async () => {
       if (!server) return;
@@ -802,7 +889,9 @@ export function apiContractPlugin(): Plugin {
       try {
         const result = await generateFromServer(server);
         if (result.changed.length > 0) {
-          logger.info(`[api-contract] wrote ${result.changed.join(", ")} (${result.operations} operations)`);
+          logger.info(
+            `[api-contract] wrote ${result.changed.join(", ")} (${result.operations} operations)`,
+          );
         }
       } catch (error) {
         if (error instanceof SourcesChangedError) {
@@ -834,7 +923,8 @@ export function apiContractPlugin(): Plugin {
       const own = record.run.getStore();
       if (own && !own.hashes.has(file)) own.hashes.set(file, hash);
       else if (own && own.hashes.get(file) !== hash) own.conflict = true;
-      if (record.hashes.has(file) && record.hashes.get(file) !== hash) record.reloads.set(file, ++record.count);
+      if (record.hashes.has(file) && record.hashes.get(file) !== hash)
+        record.reloads.set(file, ++record.count);
       record.hashes.set(file, hash);
       return null;
     },
@@ -856,7 +946,9 @@ export function apiContractPlugin(): Plugin {
       const routesDir = path.join(devServer.config.root, ROUTES_DIR) + path.sep;
       const isVersionFile = (file: string): boolean => {
         const phoneApp = phoneAppDir(devServer.config.root);
-        return phoneApp !== null && file === path.join(devServer.config.root, phoneVersionFile(phoneApp));
+        return (
+          phoneApp !== null && file === path.join(devServer.config.root, phoneVersionFile(phoneApp))
+        );
       };
       const feedsARoute = (file: string): boolean => {
         if (file.startsWith(routesDir) || isVersionFile(file)) return true;

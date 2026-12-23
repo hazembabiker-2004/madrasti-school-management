@@ -16,7 +16,11 @@ export const readable: ViewStyle = { width: "100%", maxWidth: READABLE_WIDTH, al
  * How many columns of at least `minWidth` fit the window, for grids that should grow on wide screens
  * (`numColumns={columns}`, `key={columns}` on a FlatList). `width` is each column's width inside the page margins.
  */
-export function useColumns(minWidth: number, gap: number = space.item, margin: number = space.margin) {
+export function useColumns(
+  minWidth: number,
+  gap: number = space.item,
+  margin: number = space.margin,
+) {
   const { width } = useWindowDimensions();
   const inner = width - margin * 2;
   const columns = Math.max(1, Math.floor((inner + gap) / (minWidth + gap)));
