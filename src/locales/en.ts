@@ -61,6 +61,8 @@ export const en = {
     featureTenants: "Full isolation between organizations",
     featureRoles: "Fine-grained, branch-scoped permissions",
     featureAudit: "An audit trail for every action",
+    secureNote:
+      "Encrypted connection and a secure session — your school data is isolated from every other organization.",
   },
   setup: {
     title: "Set up the first platform admin",
@@ -74,6 +76,9 @@ export const en = {
     done: "You are now the platform admin.",
     notNeeded: "Platform setup is already complete.",
     toDashboard: "Go to dashboard",
+    step1: "Sign in with your allowlisted, confirmed email",
+    step2: "Claim the platform admin role once",
+    step3: "Close public sign-up after assignment",
   },
   dashboard: {
     title: "Dashboard",

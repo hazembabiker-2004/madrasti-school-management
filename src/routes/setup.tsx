@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { ShieldCheck, TriangleAlert } from "lucide-react";
+import { CheckCircle2, Loader2, ShieldCheck, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -68,8 +68,24 @@ function SetupPage() {
         </div>
       ) : (
         <div className="max-w-2xl rounded-3xl border bg-card p-6 shadow-[var(--shadow-card)] sm:p-8">
+          <span className="mb-5 grid size-14 place-items-center rounded-2xl bg-primary/10 text-primary">
+            <ShieldCheck className="size-7" aria-hidden />
+          </span>
           <p className="leading-7 text-muted-foreground">{t("setup.body")}</p>
-          <Alert className="mt-5">
+          <ol className="mt-6 space-y-3">
+            {[t("setup.step1"), t("setup.step2"), t("setup.step3")].map((step, i) => (
+              <li
+                key={step}
+                className="flex items-center gap-3 rounded-2xl border bg-muted/40 px-4 py-3 text-sm font-medium"
+              >
+                <span className="grid size-7 shrink-0 place-items-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
+                  {i + 1}
+                </span>
+                {step}
+              </li>
+            ))}
+          </ol>
+          <Alert className="mt-5 border-warning/50 bg-warning/10">
             <TriangleAlert className="size-4" aria-hidden />
             <AlertDescription>{t("setup.warning")}</AlertDescription>
           </Alert>
@@ -80,11 +96,21 @@ function SetupPage() {
           ) : null}
           <Button
             size="lg"
-            className="mt-6 h-11 rounded-xl"
+            className="mt-6 h-12 rounded-2xl px-6 text-base font-semibold shadow-[var(--shadow-card)]"
             disabled={claiming}
             onClick={() => void claim()}
           >
-            {claiming ? t("setup.claiming") : t("setup.claim")}
+            {claiming ? (
+              <>
+                <Loader2 className="size-4 motion-safe:animate-spin" aria-hidden />
+                {t("setup.claiming")}
+              </>
+            ) : (
+              <>
+                <CheckCircle2 className="size-4" aria-hidden />
+                {t("setup.claim")}
+              </>
+            )}
           </Button>
         </div>
       )}
