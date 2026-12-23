@@ -1,21 +1,48 @@
-// @lovable.dev/vite-tanstack-config already includes the following — do NOT add them manually
-// or the app will break with duplicate plugins:
-//   - TanStack devtools (dev-only, first), tanstackStart, viteReact, tailwindcss, tsConfigPaths,
-//     nitro (build-only using cloudflare as a default target), VITE_* env injection, @ path alias,
-//     React/TanStack dedupe, error logger plugins, and sandbox detection (port/host/strictPort).
-// Never set ssr.external or resolve.external: the Worker has no runtime module resolution, so
-// the build fails. Never add compression (compressPublicAssets, vite-plugin-compression):
-// hosting already compresses at the edge.
-// You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
-import { defineConfig } from "@lovable.dev/vite-tanstack-config";
+import { fileURLToPath } from "node:url";
+
+import tailwindcss from "@tailwindcss/vite";
+import { tanstackStart } from "@tanstack/react-start/plugin/vite";
+import viteReact from "@vitejs/plugin-react";
+import { nitro } from "nitro/vite";
+import { defineConfig } from "vite";
 
 import { apiContractPlugin } from "./scripts/api-contract";
 
+// Native Vite/TanStack Start configuration (no Lovable wrapper): the wrapper
+// injected vite-tsconfig-paths (now built into Vite) and Nitro options that
+// produced build warnings. Nitro auto-detects the deploy preset
+// (NITRO_PRESET / Vercel / Netlify / Cloudflare) and defaults to
+// cloudflare-module, matching the previous build output.
 export default defineConfig({
-  vite: { plugins: [apiContractPlugin()] },
-  tanstackStart: {
-    // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
-    // nitro/vite builds from this
-    server: { entry: "server" },
+  resolve: {
+    tsconfigPaths: true,
+    alias: {
+      "@": fileURLToPath(new URL("./src", import.meta.url)),
+    },
   },
+  plugins: [
+    tanstackStart({
+      // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
+      server: { entry: "server" },
+    }),
+    viteReact(),
+    tailwindcss(),
+    nitro({
+      defaultPreset: "cloudflare-module",
+      inlineDynamicImports: false,
+    }),
+    apiContractPlugin(),
+    {
+      // Nitro's cloudflare preset sets inlineDynamicImports on the nitro
+      // environment while Rolldown codeSplitting is also configured, which
+      // Rolldown ignores with a warning. Chunked output is equivalent for
+      // the module worker, so drop the ignored option.
+      name: "madrasti:nitro-output",
+      configEnvironment(name, config) {
+        if (name !== "nitro") return;
+        const output = config.build?.rolldownOptions?.output;
+        if (output && !Array.isArray(output)) delete output.inlineDynamicImports;
+      },
+    },
+  ],
 });

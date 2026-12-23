@@ -110,7 +110,9 @@ async function readPermission(): Promise<PermissionState> {
 export async function askNotificationPermission(): Promise<boolean> {
   if (!native) return false;
   // No badge: badges are for unread counts, which most apps don't have.
-  await Notifications.requestPermissionsAsync({ ios: { allowAlert: true, allowSound: true, allowBadge: false } });
+  await Notifications.requestPermissionsAsync({
+    ios: { allowAlert: true, allowSound: true, allowBadge: false },
+  });
   const state = await readPermission();
   return state === "granted" || state === "provisional";
 }
@@ -154,7 +156,12 @@ function nextOccurrence(hour: number, minute: number, after: Date): Date {
 // A daily reminder that skips today is seven one-off dates, re-planned whenever the schedule syncs.
 const SKIP_DAYS = 7;
 
-type Request = { identifier: string; hash: string; trigger: Notifications.NotificationTriggerInput; next: number | { hour: number; minute: number } };
+type Request = {
+  identifier: string;
+  hash: string;
+  trigger: Notifications.NotificationTriggerInput;
+  next: number | { hour: number; minute: number };
+};
 
 /**
  * Call once per app, with every kind it sends: the system keeps a single while-open handler, so a second set would
@@ -167,12 +174,19 @@ export function defineNotifications<K extends string>(kinds: Record<K, Notificat
   const queues = new Map<string, Promise<void>>();
   const changed = new Set<() => void>();
 
-  const kindOf = (content: { categoryIdentifier?: string | null; data?: Record<string, unknown> | null }) => {
+  const kindOf = (content: {
+    categoryIdentifier?: string | null;
+    data?: Record<string, unknown> | null;
+  }) => {
     const lov = content.data?.lov as { kind?: string } | undefined;
     return lov?.kind ?? content.categoryIdentifier ?? "";
   };
 
-  function contentFor(scope: string, p: Planned<K>, r: Request): Notifications.NotificationContentInput {
+  function contentFor(
+    scope: string,
+    p: Planned<K>,
+    r: Request,
+  ): Notifications.NotificationContentInput {
     const k = kinds[p.kind];
     return {
       title: p.title,
@@ -190,20 +204,51 @@ export function defineNotifications<K extends string>(kinds: Record<K, Notificat
     const base = identifier(scope, p.id);
     const channelId = Platform.OS === "android" ? p.kind : undefined;
     const at = p.at;
-    const hash = JSON.stringify([p.kind, p.title, p.subtitle, p.body, p.data, at instanceof Date ? at.getTime() : at]);
+    const hash = JSON.stringify([
+      p.kind,
+      p.title,
+      p.subtitle,
+      p.body,
+      p.data,
+      at instanceof Date ? at.getTime() : at,
+    ]);
     if (at instanceof Date) {
       // A moment already past is not delivered late.
       if (at.getTime() <= now.getTime() + 1000) return [];
-      return [{ identifier: base, hash, next: at.getTime(), trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: at, channelId } }];
+      return [
+        {
+          identifier: base,
+          hash,
+          next: at.getTime(),
+          trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: at, channelId },
+        },
+      ];
     }
     const { hour, minute } = at.daily;
     if (!at.from || nextOccurrence(hour, minute, now) >= at.from) {
-      return [{ identifier: base, hash, next: { hour, minute }, trigger: { type: Notifications.SchedulableTriggerInputTypes.DAILY, hour, minute, channelId } }];
+      return [
+        {
+          identifier: base,
+          hash,
+          next: { hour, minute },
+          trigger: {
+            type: Notifications.SchedulableTriggerInputTypes.DAILY,
+            hour,
+            minute,
+            channelId,
+          },
+        },
+      ];
     }
     const days: Request[] = [];
     let d = nextOccurrence(hour, minute, at.from);
     for (let i = 0; i < SKIP_DAYS; i++, d = nextOccurrence(hour, minute, d)) {
-      days.push({ identifier: `${base}#${i}`, hash, next: d.getTime(), trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: d, channelId } });
+      days.push({
+        identifier: `${base}#${i}`,
+        hash,
+        next: d.getTime(),
+        trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: d, channelId },
+      });
     }
     return days;
   }
@@ -212,7 +257,8 @@ export function defineNotifications<K extends string>(kinds: Record<K, Notificat
   async function sync(scope: string, list: Planned<K>[]) {
     const now = new Date();
     const wanted = new Map<string, { p: Planned<K>; r: Request }>();
-    for (const p of list) for (const r of requestsFor(scope, p, now)) wanted.set(r.identifier, { p, r });
+    for (const p of list)
+      for (const r of requestsFor(scope, p, now)) wanted.set(r.identifier, { p, r });
     const planned = new Set(list.map((p) => identifier(scope, p.id)));
     const pending = await Notifications.getAllScheduledNotificationsAsync();
     const kept = new Set<string>();
@@ -220,7 +266,8 @@ export function defineNotifications<K extends string>(kinds: Record<K, Notificat
       const id = req.identifier;
       if (id.startsWith(`${SNOOZED}${scope}:`)) {
         // A snooze lives as long as the thing it snoozes.
-        if (!planned.has(MANAGED + id.slice(SNOOZED.length))) await Notifications.cancelScheduledNotificationAsync(id);
+        if (!planned.has(MANAGED + id.slice(SNOOZED.length)))
+          await Notifications.cancelScheduledNotificationAsync(id);
         continue;
       }
       if (!id.startsWith(`${MANAGED}${scope}:`)) continue;
@@ -231,7 +278,11 @@ export function defineNotifications<K extends string>(kinds: Record<K, Notificat
     }
     for (const [id, { p, r }] of wanted) {
       if (kept.has(id)) continue;
-      await Notifications.scheduleNotificationAsync({ identifier: id, content: contentFor(scope, p, r), trigger: r.trigger });
+      await Notifications.scheduleNotificationAsync({
+        identifier: id,
+        content: contentFor(scope, p, r),
+        trigger: r.trigger,
+      });
     }
   }
 
@@ -253,7 +304,8 @@ export function defineNotifications<K extends string>(kinds: Record<K, Notificat
     for (const n of shown) {
       const c = n.request.content;
       const lov = c.data?.lov as { id?: string } | undefined;
-      if ((lov?.id ?? c.data?.id) === id) await Notifications.dismissNotificationAsync(n.request.identifier);
+      if ((lov?.id ?? c.data?.id) === id)
+        await Notifications.dismissNotificationAsync(n.request.identifier);
     }
   }
 
@@ -266,7 +318,11 @@ export function defineNotifications<K extends string>(kinds: Record<K, Notificat
   async function onResponse(r: Notifications.NotificationResponse) {
     const n = r.notification;
     const key = `${n.request.identifier}|${n.date}|${r.actionIdentifier}`;
-    if (handled.has(key) || r.actionIdentifier === "com.apple.UNNotificationDismissActionIdentifier") return;
+    if (
+      handled.has(key) ||
+      r.actionIdentifier === "com.apple.UNNotificationDismissActionIdentifier"
+    )
+      return;
     handled.add(key);
     const c = n.request.content;
     const kind = kindOf(c);
@@ -286,7 +342,17 @@ export function defineNotifications<K extends string>(kinds: Record<K, Notificat
           title: c.title,
           subtitle: c.subtitle,
           body: c.body,
-          data: { ...data, lov: { ...lov, kind, id, scope, next: Date.now() + action.snoozeMinutes * 60_000, snoozed: true } },
+          data: {
+            ...data,
+            lov: {
+              ...lov,
+              kind,
+              id,
+              scope,
+              next: Date.now() + action.snoozeMinutes * 60_000,
+              snoozed: true,
+            },
+          },
           categoryIdentifier: c.categoryIdentifier ?? undefined,
           threadIdentifier: c.threadIdentifier ?? undefined,
           interruptionLevel: "interruptionLevel" in c ? c.interruptionLevel : undefined,
@@ -317,7 +383,12 @@ export function defineNotifications<K extends string>(kinds: Record<K, Notificat
     Notifications.setNotificationHandler({
       handleNotification: async (n) => {
         const silent = kinds[kindOf(n.request.content) as K]?.whileOpen === "silent";
-        return { shouldShowBanner: !silent, shouldShowList: !silent, shouldPlaySound: !silent, shouldSetBadge: false };
+        return {
+          shouldShowBanner: !silent,
+          shouldShowList: !silent,
+          shouldPlaySound: !silent,
+          shouldSetBadge: false,
+        };
       },
     });
     for (const [kind, k] of Object.entries(kinds) as [K, NotificationKind][]) {
@@ -380,22 +451,37 @@ export function defineNotifications<K extends string>(kinds: Record<K, Notificat
     },
     done,
     /** Pending notifications under `scope`, soonest first, for a "next reminder" line. */
-    async upcoming(scope = "app"): Promise<{ id: string; title: string; at: Date; snoozed: boolean }[]> {
+    async upcoming(
+      scope = "app",
+    ): Promise<{ id: string; title: string; at: Date; snoozed: boolean }[]> {
       if (!native) return [];
       const now = new Date();
       const pending = await Notifications.getAllScheduledNotificationsAsync();
       return pending
-        .filter((r) => r.identifier.startsWith(`${MANAGED}${scope}:`) || r.identifier.startsWith(`${SNOOZED}${scope}:`))
+        .filter(
+          (r) =>
+            r.identifier.startsWith(`${MANAGED}${scope}:`) ||
+            r.identifier.startsWith(`${SNOOZED}${scope}:`),
+        )
         .map((r) => {
-          const lov = r.content.data?.lov as { id: string; next: Request["next"]; snoozed?: boolean };
-          const at = typeof lov.next === "number" ? new Date(lov.next) : nextOccurrence(lov.next.hour, lov.next.minute, now);
+          const lov = r.content.data?.lov as {
+            id: string;
+            next: Request["next"];
+            snoozed?: boolean;
+          };
+          const at =
+            typeof lov.next === "number"
+              ? new Date(lov.next)
+              : nextOccurrence(lov.next.hour, lov.next.minute, now);
           return { id: lov.id, title: r.content.title ?? "", at, snoozed: !!lov.snoozed };
         })
         .sort((a, b) => a.at.getTime() - b.at.getTime());
     },
     /** `upcoming(scope)`, refreshed after every change. */
     useUpcoming(scope = "app") {
-      const [list, setList] = useState<{ id: string; title: string; at: Date; snoozed: boolean }[]>([]);
+      const [list, setList] = useState<{ id: string; title: string; at: Date; snoozed: boolean }[]>(
+        [],
+      );
       useEffect(() => {
         const read = () => api.upcoming(scope).then(setList);
         read();
