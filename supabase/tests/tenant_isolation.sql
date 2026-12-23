@@ -10,6 +10,7 @@ declare
   yr_a uuid; term_a uuid; stage_a uuid; grade_a uuid; section_a uuid; student_a uuid; student_a2 uuid;
   staff_a uuid; enroll_a uuid; enroll_a2 uuid; scheme_staff uuid;
   sess_a uuid; rec_a uuid; ud uuid := gen_random_uuid(); mem_d uuid; role_teacher uuid;
+  assess_a uuid; assess_b uuid; subj_a uuid; gscore_a uuid; pct numeric;
 begin
   insert into public.user_accounts (id, email) values
     (admin_id, 'admin@test.madrasti'), (ua, 'owner-a@test.madrasti'), (ub, 'owner-b@test.madrasti'), (uc, 'manager-c@test.madrasti');
@@ -513,6 +514,93 @@ begin
   begin perform public.open_attendance_session(org_a, section_a, current_date, 'period', 2); ok := false;
   exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
   if not ok then raise exception 'T15q owner B opened attendance in A'; end if; passed := passed + 1;
+  execute 'reset role';
+
+
+  -- ===== 16. Phase 09 grades
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  select id into subj_a from public.subjects where organization_id = org_a and code = 'MATH';
+  if not public.has_permission(org_a, 'grades.publish') then raise exception 'T16 owner lacks grades.publish'; end if; passed := passed + 1;
+  assess_a := public.create_grade_assessment(org_a, section_a, subj_a, term_a,
+    'اختبار رياضيات', 'test', 20, 40, current_date, staff_a);
+  select count(*) into n from public.grade_scores where assessment_id = assess_a and status is null;
+  if n <> 1 then raise exception 'T16b roster snapshot wrong (%)', n; end if; passed := passed + 1;
+  begin
+    perform public.save_grade_scores(assess_a, jsonb_build_array(jsonb_build_object(
+      'student_id', student_a, 'status', 'scored', 'score', 25)));
+    ok := false;
+  exception when others then ok := (sqlerrm = 'SCORE_ABOVE_MAX'); end;
+  if not ok then raise exception 'T16c score above max accepted'; end if; passed := passed + 1;
+  begin perform public.close_grade_assessment(assess_a); ok := false;
+  exception when others then ok := (sqlerrm = 'GRADES_INCOMPLETE'); end;
+  if not ok then raise exception 'T16d incomplete assessment closed'; end if; passed := passed + 1;
+  perform public.save_grade_scores(assess_a, jsonb_build_array(jsonb_build_object(
+    'student_id', student_a, 'status', 'scored', 'score', 16)));
+  perform public.close_grade_assessment(assess_a);
+  begin
+    perform public.save_grade_scores(assess_a, jsonb_build_array(jsonb_build_object(
+      'student_id', student_a, 'status', 'scored', 'score', 10)));
+    ok := false;
+  exception when others then ok := (sqlerrm = 'ASSESSMENT_NOT_OPEN'); end;
+  if not ok then raise exception 'T16e closed assessment edited directly'; end if; passed := passed + 1;
+  begin perform public.publish_grade_assessment(assess_a); ok := false;
+  exception when others then ok := (sqlerrm = 'ASSESSMENT_NOT_APPROVED'); end;
+  if not ok then raise exception 'T16f unapproved assessment published'; end if; passed := passed + 1;
+  select id into gscore_a from public.grade_scores where assessment_id = assess_a and student_id = student_a;
+  begin perform public.correct_grade_score(gscore_a, 'scored', '', 18); ok := false;
+  exception when others then ok := (sqlerrm = 'CORRECTION_REASON_REQUIRED'); end;
+  if not ok then raise exception 'T16g correction without reason accepted'; end if; passed := passed + 1;
+  perform public.correct_grade_score(gscore_a, 'scored', 'إعادة تصحيح موثقة', 18);
+  select count(*) into n from public.grade_corrections
+   where score_id = gscore_a and old_score = 16 and new_score = 18;
+  if n <> 1 then raise exception 'T16h correction trail missing'; end if; passed := passed + 1;
+  perform public.approve_grade_assessment(assess_a);
+  begin perform public.reopen_grade_assessment(assess_a); ok := false;
+  exception when others then ok := (sqlerrm = 'ASSESSMENT_APPROVED'); end;
+  if not ok then raise exception 'T16i approved assessment reopened'; end if; passed := passed + 1;
+  select count(*) into n from public.grade_results(org_a, section_a, term_a);
+  if n <> 0 then raise exception 'T16j unpublished results leaked'; end if; passed := passed + 1;
+  perform public.publish_grade_assessment(assess_a);
+  select percent into pct from public.grade_results(org_a, section_a, term_a)
+   where student_id = student_a and subject_id = subj_a;
+  if pct <> 90 then raise exception 'T16k weighted percent wrong (%)', pct; end if; passed := passed + 1;
+  begin
+    insert into public.grade_assessments
+      (organization_id, branch_id, class_section_id, subject_id, academic_year_id, academic_term_id, title, max_score)
+    values (org_a, br_a1, section_a, subj_a, yr_a, term_a, 'دخيل', 10);
+    ok := false;
+  exception when others then ok := true; end;
+  if not ok then raise exception 'T16l direct assessment insert allowed'; end if; passed := passed + 1;
+  execute 'reset role';
+
+  -- subject teacher (role scoped to the other branch): own assessment is
+  -- reachable for record, approval/publish are not.
+  perform set_config('request.jwt.claims', json_build_object('sub', ud, 'email', 'teacher-d@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  if not public.is_assessment_teacher(org_a, assess_a) then
+    raise exception 'T16m subject teacher link not detected'; end if; passed := passed + 1;
+  select count(*) into n from public.grade_assessments where id = assess_a;
+  if n <> 1 then raise exception 'T16n subject teacher cannot read own assessment'; end if; passed := passed + 1;
+  assess_b := public.create_grade_assessment(org_a, section_a, subj_a, term_a,
+    'واجب رياضيات', 'assignment', 10, 10, current_date, staff_a);
+  begin perform public.approve_grade_assessment(assess_a); ok := false;
+  exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+  if not ok then raise exception 'T16o subject teacher approved own assessment'; end if; passed := passed + 1;
+  execute 'reset role';
+
+  -- cross-tenant: owner B sees and creates nothing in A
+  perform set_config('request.jwt.claims', json_build_object('sub', ub, 'email', 'owner-b@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  select count(*) into n from public.grade_assessments where organization_id = org_a;
+  if n <> 0 then raise exception 'T16p owner B reads assessments of A'; end if; passed := passed + 1;
+  select count(*) into n from public.grade_scores where organization_id = org_a;
+  if n <> 0 then raise exception 'T16q owner B reads scores of A'; end if; passed := passed + 1;
+  begin
+    perform public.create_grade_assessment(org_a, section_a, subj_a, term_a, 'دخيل', 'test', 10, 10, current_date, null);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+  if not ok then raise exception 'T16r owner B created assessment in A'; end if; passed := passed + 1;
   execute 'reset role';
 
 

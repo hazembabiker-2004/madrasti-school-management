@@ -44,6 +44,11 @@ export const ORG_PERMS = {
   attendanceRecord: "attendance.record",
   attendanceApprove: "attendance.approve",
   attendanceCorrect: "attendance.correct",
+  gradesView: "grades.view",
+  gradesRecord: "grades.record",
+  gradesApprove: "grades.approve",
+  gradesPublish: "grades.publish",
+  gradesCorrect: "grades.correct",
 } as const;
 
 export type OrgPerm = (typeof ORG_PERMS)[keyof typeof ORG_PERMS];
