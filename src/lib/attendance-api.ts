@@ -1,0 +1,186 @@
+import { queryOptions } from "@tanstack/react-query";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import { supabase } from "@/integrations/supabase/client";
+import type {
+  AttendanceRecord,
+  AttendanceSession,
+  AttendanceStatus,
+  AttendanceSummaryRow,
+  MarkDraft,
+  SessionType,
+} from "@/lib/attendance";
+import { unwrap } from "@/lib/session";
+
+// Generated Database types predate phase 08; shapes live in lib/attendance.ts
+// and the database (RLS + RPC guards) stays the authority.
+const db = supabase as unknown as SupabaseClient;
+
+export function sessionOptions(
+  orgId: string,
+  sectionId: string,
+  date: string,
+  type: SessionType,
+  period: number | null,
+) {
+  return queryOptions({
+    queryKey: ["org", orgId, "attendance", "session", sectionId, date, type, period],
+    queryFn: async () => {
+      let query = db
+        .from("attendance_sessions")
+        .select("*")
+        .eq("organization_id", orgId)
+        .eq("class_section_id", sectionId)
+        .eq("session_date", date)
+        .eq("session_type", type);
+      query = period === null ? query.is("period_number", null) : query.eq("period_number", period);
+      const rows = unwrap(await query) as AttendanceSession[];
+      return rows[0] ?? null;
+    },
+    staleTime: 10_000,
+  });
+}
+
+export function recordsOptions(orgId: string, sessionId: string | null) {
+  return queryOptions({
+    queryKey: ["org", orgId, "attendance", "records", sessionId],
+    queryFn: async () =>
+      unwrap(
+        await db
+          .from("attendance_records")
+          .select("*")
+          .eq("organization_id", orgId)
+          .eq("session_id", sessionId ?? ""),
+      ) as AttendanceRecord[],
+    enabled: Boolean(sessionId),
+    staleTime: 10_000,
+  });
+}
+
+export type ReportFilters = {
+  from: string;
+  to: string;
+  branchId: string;
+  sectionId: string;
+};
+
+export function reportSessionsOptions(orgId: string, filters: ReportFilters) {
+  return queryOptions({
+    queryKey: ["org", orgId, "attendance", "reportSessions", filters],
+    queryFn: async () => {
+      let query = db
+        .from("attendance_sessions")
+        .select("*")
+        .eq("organization_id", orgId)
+        .gte("session_date", filters.from)
+        .lte("session_date", filters.to)
+        .order("session_date", { ascending: false })
+        .limit(500);
+      if (filters.branchId !== "all") query = query.eq("branch_id", filters.branchId);
+      if (filters.sectionId !== "all") query = query.eq("class_section_id", filters.sectionId);
+      return unwrap(await query) as AttendanceSession[];
+    },
+    staleTime: 30_000,
+  });
+}
+
+export function reportRecordsOptions(orgId: string, sessionIds: string[]) {
+  return queryOptions({
+    queryKey: ["org", orgId, "attendance", "reportRecords", sessionIds.join(",")],
+    queryFn: async () =>
+      unwrap(
+        await db
+          .from("attendance_records")
+          .select("*")
+          .eq("organization_id", orgId)
+          .in("session_id", sessionIds)
+          .not("status", "is", null)
+          .limit(5000),
+      ) as AttendanceRecord[],
+    enabled: sessionIds.length > 0,
+    staleTime: 30_000,
+  });
+}
+
+export function summaryOptions(orgId: string, filters: ReportFilters) {
+  return queryOptions({
+    queryKey: ["org", orgId, "attendance", "summary", filters],
+    queryFn: async () =>
+      unwrap(
+        await db.rpc("attendance_summary", {
+          _org: orgId,
+          _from: filters.from,
+          _to: filters.to,
+          _branch: filters.branchId === "all" ? null : filters.branchId,
+          _section: filters.sectionId === "all" ? null : filters.sectionId,
+        }),
+      ) as AttendanceSummaryRow[],
+    staleTime: 30_000,
+  });
+}
+
+export async function openSession(input: {
+  orgId: string;
+  sectionId: string;
+  date: string;
+  type: SessionType;
+  period: number | null;
+  subjectId: string;
+  teacherId: string;
+}): Promise<string> {
+  return unwrap(
+    await db.rpc("open_attendance_session", {
+      _org: input.orgId,
+      _section: input.sectionId,
+      _date: input.date,
+      _type: input.type,
+      _period: input.period,
+      _subject: input.subjectId || null,
+      _teacher: input.teacherId || null,
+    }),
+  ) as string;
+}
+
+export async function saveMarks(sessionId: string, marks: readonly MarkDraft[]): Promise<number> {
+  return unwrap(
+    await db.rpc("save_attendance", {
+      _session: sessionId,
+      _marks: marks.map((mark) => ({
+        student_id: mark.studentId,
+        status: mark.status,
+        minutes_late: mark.status === "late" ? Number(mark.minutesLate) : null,
+        note: mark.note.trim() || null,
+      })),
+    }),
+  ) as number;
+}
+
+export async function closeSession(sessionId: string): Promise<void> {
+  unwrap(await db.rpc("close_attendance_session", { _session: sessionId }));
+}
+
+export async function approveSession(sessionId: string): Promise<void> {
+  unwrap(await db.rpc("approve_attendance_session", { _session: sessionId }));
+}
+
+export async function reopenSession(sessionId: string): Promise<void> {
+  unwrap(await db.rpc("reopen_attendance_session", { _session: sessionId }));
+}
+
+export async function correctRecord(input: {
+  recordId: string;
+  status: AttendanceStatus;
+  reason: string;
+  minutesLate: string;
+  note: string;
+}): Promise<string> {
+  return unwrap(
+    await db.rpc("correct_attendance_record", {
+      _record: input.recordId,
+      _status: input.status,
+      _reason: input.reason.trim(),
+      _minutes: input.status === "late" ? Number(input.minutesLate) : null,
+      _note: input.note.trim() || null,
+    }),
+  ) as string;
+}

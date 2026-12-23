@@ -9,6 +9,7 @@ declare
   mem_c uuid; n integer; t text; ids text[]; passed integer := 0; ok boolean;
   yr_a uuid; term_a uuid; stage_a uuid; grade_a uuid; section_a uuid; student_a uuid; student_a2 uuid;
   staff_a uuid; enroll_a uuid; enroll_a2 uuid; scheme_staff uuid;
+  sess_a uuid; rec_a uuid; ud uuid := gen_random_uuid(); mem_d uuid; role_teacher uuid;
 begin
   insert into public.user_accounts (id, email) values
     (admin_id, 'admin@test.madrasti'), (ua, 'owner-a@test.madrasti'), (ub, 'owner-b@test.madrasti'), (uc, 'manager-c@test.madrasti');
@@ -423,6 +424,97 @@ begin
   select count(*) into n from public.students where branch_id = br_a2;
   if n <> 0 then raise exception 'T14u branch manager reads another branch students'; end if; passed := passed + 1;
   execute 'reset role';
+
+  -- ===== 15. Phase 08 attendance
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  update public.academic_years set starts_on = current_date - 30, ends_on = current_date + 300 where id = yr_a;
+  update public.academic_terms set starts_on = current_date - 30, ends_on = current_date + 120 where id = term_a;
+  if not public.has_permission(org_a, 'attendance.approve') then raise exception 'T15 owner lacks attendance.approve'; end if; passed := passed + 1;
+  sess_a := public.open_attendance_session(org_a, section_a, current_date, 'daily', null, null, staff_a);
+  select count(*) into n from public.attendance_records where session_id = sess_a and status is null;
+  if n <> 1 then raise exception 'T15b roster snapshot wrong (%)', n; end if; passed := passed + 1;
+  if public.open_attendance_session(org_a, section_a, current_date) <> sess_a then
+    raise exception 'T15c reopening same session not idempotent'; end if; passed := passed + 1;
+  begin
+    perform public.save_attendance(sess_a, jsonb_build_array(jsonb_build_object(
+      'student_id', student_a, 'status', 'late')));
+    ok := false;
+  exception when others then ok := (sqlerrm = 'MINUTES_LATE_REQUIRED'); end;
+  if not ok then raise exception 'T15d late without minutes accepted'; end if; passed := passed + 1;
+  begin perform public.close_attendance_session(sess_a); ok := false;
+  exception when others then ok := (sqlerrm = 'ATTENDANCE_INCOMPLETE'); end;
+  if not ok then raise exception 'T15e incomplete sheet closed'; end if; passed := passed + 1;
+  perform public.save_attendance(sess_a, jsonb_build_array(jsonb_build_object(
+    'student_id', student_a, 'status', 'present')));
+  perform public.close_attendance_session(sess_a);
+  begin
+    perform public.save_attendance(sess_a, jsonb_build_array(jsonb_build_object(
+      'student_id', student_a, 'status', 'absent')));
+    ok := false;
+  exception when others then ok := (sqlerrm = 'SESSION_NOT_OPEN'); end;
+  if not ok then raise exception 'T15f closed session edited directly'; end if; passed := passed + 1;
+  select id into rec_a from public.attendance_records where session_id = sess_a and student_id = student_a;
+  begin perform public.correct_attendance_record(rec_a, 'absent', ''); ok := false;
+  exception when others then ok := (sqlerrm = 'CORRECTION_REASON_REQUIRED'); end;
+  if not ok then raise exception 'T15g correction without reason accepted'; end if; passed := passed + 1;
+  perform public.correct_attendance_record(rec_a, 'excused', 'عذر طبي موثق');
+  select count(*) into n from public.attendance_corrections
+   where record_id = rec_a and old_status = 'present' and new_status = 'excused';
+  if n <> 1 then raise exception 'T15h correction trail missing'; end if; passed := passed + 1;
+  perform public.approve_attendance_session(sess_a);
+  begin perform public.reopen_attendance_session(sess_a); ok := false;
+  exception when others then ok := (sqlerrm = 'SESSION_APPROVED'); end;
+  if not ok then raise exception 'T15i approved session reopened'; end if; passed := passed + 1;
+  select excused_count into n from public.attendance_summary(org_a, current_date - 1, current_date + 1)
+   where student_id = student_a;
+  if n <> 1 then raise exception 'T15j summary excused count wrong (%)', n; end if; passed := passed + 1;
+  begin
+    insert into public.attendance_sessions
+      (organization_id, branch_id, class_section_id, academic_year_id, session_date)
+    values (org_a, br_a1, section_a, yr_a, current_date);
+    ok := false;
+  exception when others then ok := true; end;
+  if not ok then raise exception 'T15k direct session insert allowed'; end if; passed := passed + 1;
+  execute 'reset role';
+
+  -- homeroom teacher: teacher role scoped to the other branch, yet her own
+  -- section sheet is reachable; approval is not.
+  insert into public.user_accounts (id, email) values (ud, 'teacher-d@test.madrasti');
+  insert into auth.users (id, email, email_confirmed_at)
+  values (ud, 'teacher-d@test.madrasti', now())
+  on conflict (id) do update set email = excluded.email, email_confirmed_at = excluded.email_confirmed_at;
+  insert into public.organization_memberships (organization_id, person_id, user_id, invite_email, status)
+  select org_a, sm.person_id, ud, 'teacher-d@test.madrasti', 'active'
+    from public.staff_members sm where sm.id = staff_a
+  returning id into mem_d;
+  select id into role_teacher from public.roles where organization_id = org_a and key = 'teacher';
+  insert into public.user_roles (organization_id, membership_id, role_id, scope_type, branch_id)
+  values (org_a, mem_d, role_teacher, 'branch', br_a2);
+  perform set_config('request.jwt.claims', json_build_object('sub', ud, 'email', 'teacher-d@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  if not public.is_homeroom_teacher(org_a, section_a) then
+    raise exception 'T15l homeroom link not detected'; end if; passed := passed + 1;
+  select count(*) into n from public.attendance_sessions where id = sess_a;
+  if n <> 1 then raise exception 'T15m homeroom teacher cannot read own sheet'; end if; passed := passed + 1;
+  perform public.open_attendance_session(org_a, section_a, current_date, 'period', 1);
+  begin perform public.approve_attendance_session(sess_a); ok := false;
+  exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+  if not ok then raise exception 'T15n homeroom teacher approved own sheet'; end if; passed := passed + 1;
+  execute 'reset role';
+
+  -- cross-tenant: owner B sees and opens nothing in A
+  perform set_config('request.jwt.claims', json_build_object('sub', ub, 'email', 'owner-b@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  select count(*) into n from public.attendance_sessions where organization_id = org_a;
+  if n <> 0 then raise exception 'T15o owner B reads attendance of A'; end if; passed := passed + 1;
+  select count(*) into n from public.attendance_records where organization_id = org_a;
+  if n <> 0 then raise exception 'T15p owner B reads attendance records of A'; end if; passed := passed + 1;
+  begin perform public.open_attendance_session(org_a, section_a, current_date, 'period', 2); ok := false;
+  exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+  if not ok then raise exception 'T15q owner B opened attendance in A'; end if; passed := passed + 1;
+  execute 'reset role';
+
 
   raise exception 'TESTS_PASSED % (all changes rolled back)', passed;
 end $$;
