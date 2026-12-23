@@ -748,6 +748,7 @@ export type Database = {
       }
       platform_settings: {
         Row: {
+          bootstrap_admin_email: string | null
           default_language: string
           default_timezone: string
           id: boolean
@@ -755,12 +756,14 @@ export type Database = {
           platform_name_ar: string
           platform_name_en: string
           registration_defaults: NonNullable<Json>
+          setup_completed_at: string | null
           supported_countries: NonNullable<Json>
           supported_currencies: NonNullable<Json>
           updated_at: string
         }
         ComputedFields: never
         Insert: {
+          bootstrap_admin_email?: string | null
           default_language?: string
           default_timezone?: string
           id?: boolean
@@ -768,11 +771,13 @@ export type Database = {
           platform_name_ar?: string
           platform_name_en?: string
           registration_defaults?: NonNullable<Json>
+          setup_completed_at?: string | null
           supported_countries?: NonNullable<Json>
           supported_currencies?: NonNullable<Json>
           updated_at?: string
         }
         Update: {
+          bootstrap_admin_email?: string | null
           default_language?: string
           default_timezone?: string
           id?: boolean
@@ -780,6 +785,7 @@ export type Database = {
           platform_name_ar?: string
           platform_name_en?: string
           registration_defaults?: NonNullable<Json>
+          setup_completed_at?: string | null
           supported_countries?: NonNullable<Json>
           supported_currencies?: NonNullable<Json>
           updated_at?: string

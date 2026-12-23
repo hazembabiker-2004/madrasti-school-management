@@ -14,6 +14,7 @@
     "test:watch": "vitest",
     "gen:api": "bun scripts/gen-api.ts",
     "typecheck": "tsc --noEmit",
+    "check:sql": "node scripts/check-sql-source.mjs",
     "format:check": "prettier --check .",
     "lint:expo": "cd expo && bun run lint",
     "typecheck:expo": "cd expo && bun run typecheck",
