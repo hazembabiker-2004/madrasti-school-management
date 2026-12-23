@@ -3,13 +3,17 @@ import {
   Bell,
   Building2,
   CircleHelp,
+  CreditCard,
   GitBranch,
+  Hash,
   KeyRound,
   LayoutDashboard,
   LogOut,
   Moon,
   Network,
+  Palette,
   Plus,
+  ScrollText,
   Search,
   Settings2,
   ShieldCheck,
@@ -75,6 +79,10 @@ export function AppShell({
         { to: "/org/departments", key: "nav.departments", icon: Network },
         { to: "/org/users", key: "nav.users", icon: Users },
         { to: "/org/roles", key: "nav.roles", icon: KeyRound },
+        { to: "/org/registration", key: "nav.registration", icon: Hash },
+        { to: "/org/subscription", key: "nav.subscription", icon: CreditCard },
+        { to: "/org/audit", key: "nav.audit", icon: ScrollText },
+        { to: "/org/branding", key: "nav.branding", icon: Palette },
       ]
     : [];
 

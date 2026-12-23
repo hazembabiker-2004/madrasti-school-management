@@ -1,0 +1,202 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  daysUntil,
+  effectiveLimit,
+  filterSchemes,
+  latestUsage,
+  limitState,
+  logoPath,
+  parseScopeKey,
+  previewIdentifier,
+  readBranding,
+  registrationCodeStatus,
+  shortId,
+  splitAuditAction,
+  validateBranding,
+  validateLogoFile,
+  validateManualIdentifier,
+  validateScheme,
+  type SchemeInput,
+} from "@/lib/phase5";
+
+const validScheme: SchemeInput = {
+  name: "أرقام الطلاب",
+  entityType: "student",
+  prefix: "STD",
+  suffix: "",
+  separator: "-",
+  includeYear: true,
+  academicYear: "",
+  includeBranchCode: false,
+  includeDepartmentCode: false,
+  sequenceLength: 5,
+  startNumber: 1,
+  resetPolicy: "yearly",
+  allowManual: true,
+  isActive: true,
+};
+
+describe("identifier schemes", () => {
+  it("accepts a scheme that satisfies the SQL checks", () => {
+    expect(validateScheme(validScheme)).toEqual({});
+  });
+
+  it("rejects values the database checks would refuse", () => {
+    const errors = validateScheme({
+      ...validScheme,
+      name: "x",
+      entityType: "Student!",
+      prefix: "TOO-LONG-PREFIX",
+      separator: ":",
+      academicYear: "20261",
+      sequenceLength: 13,
+      startNumber: -1,
+      resetPolicy: "monthly",
+    });
+    expect(Object.keys(errors).sort()).toEqual([
+      "academicYear",
+      "entityType",
+      "name",
+      "prefix",
+      "resetPolicy",
+      "separator",
+      "sequenceLength",
+      "startNumber",
+    ]);
+  });
+
+  it("previews identifiers in the same part order as generate_identifier", () => {
+    const scheme = {
+      prefix: "STD",
+      suffix: "A",
+      separator: "-",
+      include_year: true,
+      academic_year: "2026",
+      include_branch_code: true,
+      include_department_code: true,
+      sequence_length: 5,
+      start_number: 1,
+    };
+    expect(previewIdentifier(scheme, 42, { branchCode: "KH", departmentCode: "SCI" })).toBe(
+      "STD-2026-KH-SCI-00042-A",
+    );
+    expect(previewIdentifier({ ...scheme, separator: "", include_year: false }, 123456)).toBe(
+      "STDBRDEP123456A",
+    );
+  });
+
+  it("validates manual identifiers with the RPC pattern", () => {
+    expect(validateManualIdentifier(" STD/2026-001 ")).toBe(true);
+    expect(validateManualIdentifier("رقم عربي")).toBe(false);
+    expect(validateManualIdentifier("")).toBe(false);
+    expect(validateManualIdentifier("a".repeat(61))).toBe(false);
+  });
+
+  it("filters schemes by search, entity and state", () => {
+    const schemes = [
+      { name: "طلاب", entity_type: "student", prefix: "STD", is_active: true },
+      { name: "موظفون", entity_type: "employee", prefix: "EMP", is_active: false },
+    ];
+    expect(filterSchemes(schemes, "std", "all", "all")).toHaveLength(1);
+    expect(filterSchemes(schemes, "", "employee", "inactive")).toHaveLength(1);
+    expect(filterSchemes(schemes, "", "all", "active")).toHaveLength(1);
+  });
+
+  it("parses sequence scope keys", () => {
+    expect(parseScopeKey("")).toEqual({ year: null, branchId: null });
+    expect(parseScopeKey("y:2026")).toEqual({ year: "2026", branchId: null });
+    expect(parseScopeKey("y:2026|b:abc")).toEqual({ year: "2026", branchId: "abc" });
+    expect(parseScopeKey("|b:abc")).toEqual({ year: null, branchId: "abc" });
+  });
+
+  it("derives registration code status", () => {
+    const now = new Date("2026-12-23T00:00:00Z");
+    expect(registrationCodeStatus({ expires_at: "2026-12-30T00:00:00Z", used_at: null }, now)).toBe(
+      "open",
+    );
+    expect(registrationCodeStatus({ expires_at: "2026-12-01T00:00:00Z", used_at: null }, now)).toBe(
+      "expired",
+    );
+    expect(
+      registrationCodeStatus(
+        { expires_at: "2026-12-01T00:00:00Z", used_at: "2026-11-01T00:00:00Z" },
+        now,
+      ),
+    ).toBe("used");
+  });
+});
+
+describe("audit helpers", () => {
+  it("splits audit actions into entity and operation", () => {
+    expect(splitAuditAction("branches.insert")).toEqual({ entity: "branches", op: "insert" });
+    expect(splitAuditAction("user_permission_overrides.delete")).toEqual({
+      entity: "user_permission_overrides",
+      op: "delete",
+    });
+    expect(splitAuditAction("plain")).toEqual({ entity: "plain", op: "" });
+  });
+
+  it("shortens uuids for display", () => {
+    expect(shortId("12345678-1234-1234-1234-123456789abc")).toBe("12345678…9abc");
+    expect(shortId(null)).toBe("—");
+  });
+});
+
+describe("subscription limits", () => {
+  it("prefers the subscription override over the plan value", () => {
+    expect(effectiveLimit(3, 5)).toBe(3);
+    expect(effectiveLimit(null, 5)).toBe(5);
+    expect(effectiveLimit(null, null)).toBeNull();
+  });
+
+  it("reports reached and near states", () => {
+    expect(limitState(5, 5)).toMatchObject({ percent: 100, reached: true, near: false });
+    expect(limitState(4, 5)).toMatchObject({ percent: 80, reached: false, near: true });
+    expect(limitState(1, 5)).toMatchObject({ percent: 20, reached: false, near: false });
+    expect(limitState(999, null)).toMatchObject({ percent: null, reached: false });
+  });
+
+  it("counts whole days until period end", () => {
+    const today = new Date("2026-12-23T15:00:00Z");
+    expect(daysUntil("2026-12-23", today)).toBe(0);
+    expect(daysUntil("2026-12-30", today)).toBe(7);
+    expect(daysUntil("2026-12-20", today)).toBe(-3);
+  });
+
+  it("keeps only the latest usage measurement per metric", () => {
+    const rows = [
+      { metric: "students", value: 10, measured_on: "2026-12-01" },
+      { metric: "students", value: 12, measured_on: "2026-12-20" },
+      { metric: "storage_mb", value: 50, measured_on: "2026-12-10" },
+    ];
+    expect(latestUsage(rows).map((r) => [r.metric, r.value])).toEqual([
+      ["storage_mb", 50],
+      ["students", 12],
+    ]);
+  });
+});
+
+describe("branding", () => {
+  it("validates logo type and size", () => {
+    expect(validateLogoFile({ type: "image/png", size: 1024 })).toBeNull();
+    expect(validateLogoFile({ type: "image/svg+xml", size: 1024 })).toBe("logoType");
+    expect(validateLogoFile({ type: "image/png", size: 3 * 1024 * 1024 })).toBe("logoSize");
+  });
+
+  it("builds the storage path the org-assets policies expect", () => {
+    expect(logoPath("org-1", "image/jpeg", 123)).toBe("org-1/logo-123.jpg");
+    expect(logoPath("org-1", "image/webp", 123)).toBe("org-1/logo-123.webp");
+  });
+
+  it("reads only valid branding colors from free-form jsonb", () => {
+    expect(readBranding({ primaryColor: "#AABBCC", accentColor: "red", extra: 1 })).toEqual({
+      primaryColor: "#aabbcc",
+      accentColor: "#7c3aed",
+    });
+    expect(readBranding(null)).toEqual({ primaryColor: "#1d4ed8", accentColor: "#7c3aed" });
+    expect(validateBranding({ primaryColor: "#123456", accentColor: "blue" })).toEqual({
+      accentColor: "color",
+    });
+  });
+});

@@ -25,6 +25,13 @@ export const ORG_PERMS = {
   rolesAssignPermissions: "roles.assign_permissions",
   permissionsView: "permissions.view",
   permissionsManage: "permissions.manage",
+  registrationView: "registration.view",
+  registrationConfigure: "registration.configure",
+  registrationGenerate: "registration.generate",
+  registrationImport: "registration.import",
+  subscriptionsView: "subscriptions.view",
+  subscriptionsManage: "subscriptions.manage",
+  auditView: "audit_logs.view",
 } as const;
 
 export type OrgPerm = (typeof ORG_PERMS)[keyof typeof ORG_PERMS];
