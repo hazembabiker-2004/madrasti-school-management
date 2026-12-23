@@ -100,7 +100,10 @@ export function AppShell({
 
   return (
     <div className="min-h-screen bg-background text-foreground lg:grid lg:grid-cols-[17rem_1fr]">
-      <aside className="bg-sidebar text-sidebar-foreground lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col">
+      <aside
+        data-print-hidden
+        className="bg-sidebar text-sidebar-foreground lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col"
+      >
         <div className="flex items-center justify-between gap-3 px-5 py-5">
           <Brand />
         </div>
@@ -143,7 +146,10 @@ export function AppShell({
       </aside>
 
       <div className="min-w-0">
-        <header className="sticky top-0 z-20 flex items-center gap-2 border-b bg-background/85 px-4 py-3 backdrop-blur sm:px-6">
+        <header
+          data-print-hidden
+          className="sticky top-0 z-20 flex items-center gap-2 border-b bg-background/85 px-4 py-3 backdrop-blur sm:px-6"
+        >
           <button
             type="button"
             disabled
@@ -193,8 +199,8 @@ export function AppShell({
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
-          <div className="mb-6">
+        <main data-print-main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
+          <div data-print-hidden className="mb-6">
             <h1 className="text-2xl font-bold leading-tight sm:text-3xl">{title}</h1>
             {subtitle ? (
               <p className="mt-1 text-sm leading-6 text-muted-foreground">{subtitle}</p>

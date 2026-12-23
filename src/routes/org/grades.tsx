@@ -417,7 +417,7 @@ function Entry({ orgId, sectionId, setSectionId, termId, setTermId }: PickerProp
                 size="sm"
                 variant={item.id === assessmentId ? "default" : "outline"}
                 aria-pressed={item.id === assessmentId}
-                className="h-10 rounded-full px-4 shadow-none transition-transform hover:-translate-y-px motion-reduce:transform-none"
+                className="min-h-11 rounded-full px-4 shadow-none transition-transform hover:-translate-y-px motion-reduce:transform-none"
                 onClick={() => setAssessmentId(item.id)}
               >
                 {names.subjectById.get(item.subject_id)?.name ?? "—"} · {item.title} ·{" "}
@@ -505,7 +505,7 @@ function Entry({ orgId, sectionId, setSectionId, termId, setTermId }: PickerProp
                     className={cn(
                       "rounded-2xl border bg-card px-3 py-3 text-center shadow-[var(--shadow-card)]",
                       key === "unmarked" && value > 0 && "border-warning/60 bg-warning/10",
-                      key === "passing" && "border-success/40 bg-success/10",
+                      key === "passing" && value > 0 && "border-success/40 bg-success/10",
                       key === "absent" && value > 0 && "border-destructive/40 bg-destructive/5",
                     )}
                   >
@@ -523,7 +523,9 @@ function Entry({ orgId, sectionId, setSectionId, termId, setTermId }: PickerProp
                     role="progressbar"
                     aria-valuemin={0}
                     aria-valuemax={100}
-                    aria-valuenow={totals.averagePercent ?? 0}
+                    {...(totals.averagePercent === null
+                      ? {}
+                      : { "aria-valuenow": totals.averagePercent })}
                     aria-label={t("grades.average")}
                   >
                     <div
@@ -601,7 +603,7 @@ function Entry({ orgId, sectionId, setSectionId, termId, setTermId }: PickerProp
                               disabled={!editable}
                               aria-label={`${t("grades.score")} — ${names.studentName(draft.studentId)}`}
                               aria-invalid={Boolean(rowError)}
-                              className="h-10 w-32 rounded-xl text-center text-base font-semibold tabular-nums focus-visible:ring-2"
+                              className="h-11 w-32 rounded-xl text-center text-base font-semibold tabular-nums focus-visible:ring-2"
                               onChange={(event) =>
                                 setDraft(draft.studentId, {
                                   status: event.target.value === "" ? null : "scored",
@@ -651,7 +653,7 @@ function Entry({ orgId, sectionId, setSectionId, termId, setTermId }: PickerProp
                                   disabled={!editable}
                                   aria-pressed={draft.status === status}
                                   className={cn(
-                                    "h-9 rounded-full px-3 text-xs",
+                                    "min-h-11 rounded-full px-3 text-xs",
                                     draft.status === status &&
                                       status === "absent" &&
                                       "bg-destructive hover:bg-destructive/90",
@@ -676,7 +678,7 @@ function Entry({ orgId, sectionId, setSectionId, termId, setTermId }: PickerProp
                               value={draft.note}
                               disabled={!editable}
                               aria-label={t("grades.note")}
-                              className="h-10 min-w-32 rounded-xl"
+                              className="h-11 min-w-32 rounded-xl"
                               onChange={(event) =>
                                 setDraft(draft.studentId, { note: event.target.value })
                               }
@@ -1049,7 +1051,7 @@ function Results({ orgId, sectionId, setSectionId, termId, setTermId }: PickerPr
               <p>{term?.name ?? "—"}</p>
               <p className="mt-2 flex items-center gap-2">
                 {t("grades.rank")}:
-                <span className="inline-flex size-9 items-center justify-center rounded-full bg-primary/10 text-base font-bold tabular-nums text-primary print:border print:border-foreground/30 print:bg-transparent print:text-foreground">
+                <span className="inline-flex size-9 items-center justify-center rounded-full bg-primary/10 text-base font-bold tabular-nums text-primary dark:text-foreground print:border print:border-foreground/30 print:bg-transparent print:text-foreground">
                   {selected.rank ?? "—"}
                 </span>
               </p>
@@ -1129,7 +1131,7 @@ function Results({ orgId, sectionId, setSectionId, termId, setTermId }: PickerPr
                         className={cn(
                           "inline-flex size-9 items-center justify-center rounded-full font-bold tabular-nums",
                           result.rank !== null && result.rank <= 3
-                            ? "bg-warning/25 text-warning-foreground ring-1 ring-warning/50"
+                            ? "bg-warning/25 text-warning-foreground ring-1 ring-warning/50 dark:bg-warning dark:ring-warning print:ring-foreground/40"
                             : "bg-muted text-muted-foreground",
                         )}
                       >

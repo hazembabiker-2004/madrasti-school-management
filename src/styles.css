@@ -274,29 +274,78 @@ body {
   }
 }
 
-/* Printable report cards: content only, clean paper output. */
+/* Printable report cards: content only, clean paper output.
+   Print always uses the light scheme, even when the app is in dark mode:
+   the light tokens below override both :root and .dark. Shell chrome and
+   the page title (h1) opt out via [data-print-hidden] in AppShell instead
+   of generic element selectors, so content asides/headers still print. */
 @media print {
   @page {
     margin: 14mm;
   }
-  aside,
-  header {
+  :root,
+  .dark {
+    color-scheme: light;
+    --background: oklch(0.982 0.005 250);
+    --foreground: oklch(0.21 0.045 262);
+    --card: oklch(1 0 0);
+    --card-foreground: oklch(0.21 0.045 262);
+    --popover: oklch(1 0 0);
+    --popover-foreground: oklch(0.21 0.045 262);
+    --primary: oklch(0.5 0.19 258);
+    --primary-foreground: oklch(0.99 0.003 250);
+    --secondary: oklch(0.955 0.012 252);
+    --secondary-foreground: oklch(0.25 0.05 262);
+    --muted: oklch(0.96 0.008 252);
+    --muted-foreground: oklch(0.48 0.035 258);
+    --accent: oklch(0.945 0.022 255);
+    --accent-foreground: oklch(0.25 0.06 262);
+    --destructive: oklch(0.56 0.22 27);
+    --destructive-foreground: oklch(0.984 0.003 247.858);
+    --border: oklch(0.915 0.012 255);
+    --input: oklch(0.9 0.014 255);
+    --ring: oklch(0.5 0.19 258);
+    --success: oklch(0.56 0.13 155);
+    --success-foreground: oklch(0.99 0.003 250);
+    --warning: oklch(0.72 0.15 75);
+    --warning-foreground: oklch(0.25 0.05 70);
+    --chart-1: oklch(0.5 0.19 258);
+    --chart-2: oklch(0.6 0.118 184.704);
+    --chart-3: oklch(0.398 0.07 227.392);
+    --chart-4: oklch(0.828 0.189 84.429);
+    --chart-5: oklch(0.769 0.188 70.08);
+    --sidebar: oklch(0.23 0.055 262);
+    --sidebar-foreground: oklch(0.93 0.015 255);
+    --sidebar-primary: oklch(0.6 0.17 258);
+    --sidebar-primary-foreground: oklch(0.99 0.003 250);
+    --sidebar-accent: oklch(0.31 0.065 262);
+    --sidebar-accent-foreground: oklch(0.99 0.003 250);
+    --sidebar-border: oklch(0.32 0.05 262);
+    --shadow-card: none;
+    --shadow-pop: none;
+  }
+  [data-print-hidden] {
     display: none !important;
   }
   body {
     background: #fff !important;
+    color: var(--foreground);
     line-height: 1.5;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
-  main {
+  [data-print-main] {
     padding: 0 !important;
+    margin: 0 !important;
+    max-width: none !important;
   }
-  table {
+  [data-print-main] table {
     break-inside: auto;
   }
-  tr {
+  [data-print-main] tr {
     break-inside: avoid;
   }
-  thead {
+  [data-print-main] thead {
     display: table-header-group;
   }
 }
