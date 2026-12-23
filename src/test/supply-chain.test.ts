@@ -39,8 +39,8 @@ describe("supply-chain and secrets invariants", () => {
     expect(read(".env.example")).toContain("FORBIDDEN");
   });
 
-  it("pins CI actions to SHAs with read-only permissions", () => {
-    const ci = read(".github/workflows/ci.yml");
+  it("pins CI template actions to SHAs with read-only permissions", () => {
+    const ci = read("docs/github-actions-ci.yml");
     expect(ci).toContain("permissions:\n  contents: read");
     expect(ci).not.toContain("pull_request_target");
     const uses = [...ci.matchAll(/uses:\s*(\S+)/g)].map((match) => match[1]);

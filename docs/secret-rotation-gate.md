@@ -44,7 +44,9 @@ were ever used in production.
   are git-ignored at the root and inside `expo/`.
 - The dead service-role client was removed; `SUPABASE_SERVICE_ROLE_KEY` is
   documented as forbidden in `.env.example`.
-- CI runs with `permissions: contents: read`, SHA-pinned actions,
-  frozen lockfiles, and `bun audit` for both the web and Expo trees.
+- A least-privilege CI workflow (`permissions: contents: read`, SHA-pinned
+  actions, frozen lockfiles, `bun audit` for web and Expo) is prepared in
+  `docs/github-actions-ci.yml`; it activates once an operator moves it to
+  `.github/workflows/ci.yml` (the agent GitHub App cannot write workflows).
 - `bunfig.toml` keeps the 24-hour `minimumReleaseAge` supply-chain guard with
   no per-package bypass list.

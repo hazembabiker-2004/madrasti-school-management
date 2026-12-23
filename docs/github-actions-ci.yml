@@ -1,0 +1,75 @@
+# TEMPLATE — not yet active.
+# The Muse GitHub App installation for this repository cannot write under
+# .github/workflows/ (GitHub returns 403 "Resource not accessible by
+# integration"), so this workflow could not be pushed by an agent.
+# Operator action: grant the app the Workflows permission (or add the file
+# manually), then move this file to .github/workflows/ci.yml unchanged.
+# Until then the repository has NO CI; run `bun run quality`, `bun run audit`
+# and `bash scripts/ci-db.sh` locally before merging.
+#
+name: CI
+
+on:
+  push:
+    branches: ["main", "muse/**"]
+  pull_request:
+
+# Least privilege: CI only reads the repository. No job may write contents,
+# packages, or pull requests.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # Actions are pinned to full commit SHAs; bump via Dependabot PRs.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.4.4"
+      - run: bun install --frozen-lockfile
+      - run: bun install --frozen-lockfile --cwd expo
+      - run: bun run audit
+      - run: bun run check:sql
+      - run: bun run lint
+      - run: bun run format:check
+      - run: bun run typecheck
+      - run: bun run test
+      - run: bun run build
+      - run: bun run lint:expo
+      - run: bun run typecheck:expo
+
+  database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        # Ephemeral CI-only database; the password below is a throwaway
+        # value for this container, not a real credential.
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: ci-only-throwaway
+          POSTGRES_DB: madrasti_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:ci-only-throwaway@localhost:5432/madrasti_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Apply schema and run tenant-isolation tests
+        run: bash scripts/ci-db.sh
