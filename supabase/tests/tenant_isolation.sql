@@ -12,6 +12,7 @@ declare
   sess_a uuid; rec_a uuid; ud uuid := gen_random_uuid(); mem_d uuid; role_teacher uuid;
   assess_a uuid; assess_b uuid; subj_a uuid; gscore_a uuid; pct numeric;
   room_a uuid; entry_a uuid; section_b2 uuid;
+  fee_a uuid; disc_a uuid; inv_a uuid; inv_b uuid; pay_a uuid; amt numeric;
 begin
   insert into public.user_accounts (id, email) values
     (admin_id, 'admin@test.madrasti'), (ua, 'owner-a@test.madrasti'), (ub, 'owner-b@test.madrasti'), (uc, 'manager-c@test.madrasti');
@@ -676,6 +677,84 @@ begin
     ok := false;
   exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
   if not ok then raise exception 'T17n owner B created entry in A'; end if; passed := passed + 1;
+  execute 'reset role';
+
+
+  -- ===== 18. Phase 11 fees and finance
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  if not public.has_permission(org_a, 'finance.manage') then raise exception 'T18 owner lacks finance.manage'; end if; passed := passed + 1;
+  fee_a := public.save_fee_item(org_a, null, null, null, yr_a, 'رسوم دراسية', 'TUITION', 'tuition', 1000);
+  begin
+    perform public.save_fee_item(org_a, null, null, null, yr_a, 'مكرر', 'TUITION', 'tuition', 5);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'FEE_CODE_TAKEN'); end;
+  if not ok then raise exception 'T18b duplicate fee code accepted'; end if; passed := passed + 1;
+  disc_a := public.save_student_discount(org_a, null, student_a, yr_a, 'percent', 10, 'منحة تفوق');
+  inv_a := public.create_student_invoice(org_a, student_a, yr_a, term_a,
+    jsonb_build_array(jsonb_build_object('fee_item_id', fee_a, 'quantity', 1)),
+    3, current_date - 40, 1, true, null);
+  select total into amt from public.student_invoices where id = inv_a;
+  if amt <> 900 then raise exception 'T18c discount total wrong (%)', amt; end if; passed := passed + 1;
+  select count(*) into n from public.invoice_installments where invoice_id = inv_a;
+  if n <> 3 then raise exception 'T18d installments missing'; end if; passed := passed + 1;
+  select (finance_summary(org_a, yr_a) ->> 'overdue_total')::numeric into amt;
+  if amt <> 600 then raise exception 'T18e overdue total wrong (%)', amt; end if; passed := passed + 1;
+  begin
+    perform public.record_student_payment(inv_a, 901, 'cash', null, current_date);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'PAYMENT_EXCEEDS_BALANCE'); end;
+  if not ok then raise exception 'T18f overpayment accepted'; end if; passed := passed + 1;
+  pay_a := public.record_student_payment(inv_a, 300, 'cash', null, current_date);
+  select balance into amt from public.student_invoices where id = inv_a;
+  if amt <> 600 then raise exception 'T18g balance after payment wrong (%)', amt; end if; passed := passed + 1;
+  select count(*) into n from public.invoice_installments
+   where invoice_id = inv_a and seq = 1 and status = 'paid';
+  if n <> 1 then raise exception 'T18h FIFO allocation failed'; end if; passed := passed + 1;
+  begin
+    perform public.cancel_student_invoice(inv_a, 'خطأ');
+    ok := false;
+  exception when others then ok := (sqlerrm = 'INVOICE_HAS_PAYMENTS'); end;
+  if not ok then raise exception 'T18i cancel with payments accepted'; end if; passed := passed + 1;
+  begin perform public.void_student_payment(pay_a, ''); ok := false;
+  exception when others then ok := (sqlerrm = 'CORRECTION_REASON_REQUIRED'); end;
+  if not ok then raise exception 'T18j void without reason accepted'; end if; passed := passed + 1;
+  perform public.void_student_payment(pay_a, 'إيصال مكرر');
+  select balance into amt from public.student_invoices where id = inv_a;
+  if amt <> 900 then raise exception 'T18k balance after void wrong (%)', amt; end if; passed := passed + 1;
+  select count(*) into n from public.finance_corrections
+   where entity_id = pay_a and action = 'void';
+  if n <> 1 then raise exception 'T18l void audit missing'; end if; passed := passed + 1;
+  pay_a := public.record_student_payment(inv_a, 900, 'bank_transfer', 'REF-1', current_date);
+  select count(*) into n from public.student_invoices where id = inv_a and status = 'paid' and balance = 0;
+  if n <> 1 then raise exception 'T18m full payment did not settle invoice'; end if; passed := passed + 1;
+  inv_b := public.create_student_invoice(org_a, student_a, yr_a, term_a,
+    jsonb_build_array(jsonb_build_object('description', 'نشاط', 'quantity', 1, 'unit_amount', 50)),
+    1, current_date, 1, true, null);
+  perform public.cancel_student_invoice(inv_b, 'أُلغي النشاط');
+  select count(*) into n from public.student_invoices where id = inv_b and status = 'cancelled';
+  if n <> 1 then raise exception 'T18n cancel failed'; end if; passed := passed + 1;
+  begin
+    insert into public.student_invoices (organization_id, branch_id, student_id, academic_year_id,
+      invoice_number, currency_code, subtotal, total, balance)
+    values (org_a, br_a1, student_a, yr_a, 'INV-FAKE', 'SDG', 1, 1, 1);
+    ok := false;
+  exception when others then ok := true; end;
+  if not ok then raise exception 'T18o direct invoice insert allowed'; end if; passed := passed + 1;
+  execute 'reset role';
+
+  -- cross-tenant: owner B sees and creates nothing in A
+  perform set_config('request.jwt.claims', json_build_object('sub', ub, 'email', 'owner-b@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  select count(*) into n from public.student_invoices where organization_id = org_a;
+  if n <> 0 then raise exception 'T18p owner B reads invoices of A'; end if; passed := passed + 1;
+  select count(*) into n from public.student_payments where organization_id = org_a;
+  if n <> 0 then raise exception 'T18q owner B reads payments of A'; end if; passed := passed + 1;
+  begin
+    perform public.record_student_payment(inv_a, 1, 'cash', null, current_date);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+  if not ok then raise exception 'T18r owner B collected on invoice of A'; end if; passed := passed + 1;
   execute 'reset role';
 
 

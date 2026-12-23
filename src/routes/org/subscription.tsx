@@ -348,6 +348,7 @@ function Subscription({ orgId }: { orgId: string }) {
                     !canManageFeatures ||
                     feature.is_core ||
                     !feature.is_available ||
+                    (!inPlan && !enabled) ||
                     featureMutation.isPending
                   }
                   aria-label={i18n.language === "ar" ? feature.name_ar : feature.name_en}

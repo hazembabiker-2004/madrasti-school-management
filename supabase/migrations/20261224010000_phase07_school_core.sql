@@ -21,11 +21,16 @@ insert into public.permissions (key, module, scope, name_ar, name_en, sort_order
   ('enrollments.manage','enrollments','organization','إدارة التسجيل والقبول','Manage enrollment and admission',141)
 on conflict (key) do nothing;
 
--- The academics module becomes available; existing tenants get it enabled
--- (owners can toggle it off in subscription/module settings).
+-- The academics module becomes available; existing tenants whose plan
+-- includes it get it enabled (owners can toggle it off in
+-- subscription/module settings, and cannot toggle on out-of-plan
+-- modules: phase-06 plan gate).
 update public.platform_features set is_available = true where key = 'academics';
+-- Plan gate: existing organizations get the module only when their
+-- current plan includes it (phase-06 entitlement rule).
 insert into public.organization_features (organization_id, feature_key, enabled)
 select o.id, 'academics', true from public.organizations o
+ where public.feature_entitled(o.id, 'academics')
 on conflict (organization_id, feature_key) do nothing;
 
 -- ---------------------------------------------------------------- academic calendar
@@ -809,8 +814,7 @@ begin
   insert into public.organization_features (organization_id, feature_key, enabled)
   select _org, f.key, true
     from public.platform_features f
-    join public.subscription_plans p on p.id = _plan_id
-   where f.is_available and (f.is_core or p.features ? f.key);
+   where public.feature_entitled(_org, f.key);
 
   for _r in select * from (values
       ('owner', 'مالك المؤسسة', 'Organization owner', true),

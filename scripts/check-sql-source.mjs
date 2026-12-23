@@ -29,6 +29,45 @@ for (const file of readdirSync("supabase/migrations")) {
     problems.push(`migration name must be <14-digit timestamp>_<snake_case>.sql: ${file}`);
   }
 }
+
+// Plan feature gate (phase 06): every create_organization definition in
+// the canonical migrations must start only entitled features, and every
+// module backfill into organization_features must be plan-gated. The
+// frozen phase-01 definition in docs/sql is exempt: phase 06 replaces it
+// before any organization is created in the rollout order, and the
+// hardening migration asserts the gate trigger/policies exist.
+for (const file of readdirSync("supabase/migrations")) {
+  const sql = readFileSync(`supabase/migrations/${file}`, "utf8");
+  if (
+    sql.includes("create or replace function public.create_organization") &&
+    !sql.includes("feature_entitled(_org, f.key)")
+  ) {
+    problems.push(`plan gate missing in create_organization: supabase/migrations/${file}`);
+  }
+  if (
+    /insert into public\.organization_features[\s\S]{0,200}?select o\.id/.test(sql) &&
+    !sql.includes("feature_entitled(o.id,")
+  ) {
+    problems.push(
+      `plan gate missing in organization_features backfill: supabase/migrations/${file}`,
+    );
+  }
+}
+const phase06 = readFileSync("supabase/migrations/20261223233800_phase06_db_security.sql", "utf8");
+for (const needle of [
+  "organization_features_guard",
+  "sync_organization_features(_org)",
+  "subscription_plans_features_sync",
+  "revoke execute on function public.rls_auto_enable()",
+]) {
+  if (!phase06.includes(needle)) {
+    problems.push(`plan gate piece missing in phase 06: ${needle}`);
+  }
+}
+const hardening = readFileSync("supabase/migrations/20261224043000_pre_live_hardening.sql", "utf8");
+if (!hardening.includes("revoke execute on function public.rls_auto_enable()")) {
+  problems.push("rls_auto_enable revocation missing in pre-live hardening");
+}
 if (problems.length > 0) {
   console.error(problems.join("\n"));
   process.exit(1);

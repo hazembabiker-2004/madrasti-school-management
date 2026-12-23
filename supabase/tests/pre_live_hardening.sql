@@ -1,4 +1,5 @@
--- Madrasti · Pre-live hardening tests (plan feature gate, F2, F4, F3 storage).
+-- Madrasti · Pre-live hardening tests (plan feature gate H1/H5, F2, F4,
+-- F3 storage, F5 rls_auto_enable, plan seeds and sync on plan change).
 -- Self-contained: seeds its own platform admin, organizations and invitees,
 -- impersonates signed-in users like tenant_isolation.sql, then rolls
 -- everything back by raising at the end. Success ends with: TESTS_PASSED <n>.
@@ -62,8 +63,15 @@ begin
   if keys is distinct from expected then
     raise exception 'H1 starter organization features % <> plan gate %', keys, expected;
   end if; passed := passed + 1;
+  -- Seeded starter includes the school basics (academics, attendance)
+  -- and excludes the growth modules (grades, timetable, finance, audit).
   select count(*) into n from public.organization_features
-   where organization_id = org_a and feature_key in ('academics', 'attendance', 'grades', 'timetable');
+   where organization_id = org_a and enabled
+     and feature_key in ('academics', 'attendance');
+  if n <> 2 then raise exception 'H1b starter organization missing school basics (%)', n; end if;
+  select count(*) into n from public.organization_features
+   where organization_id = org_a and enabled
+     and feature_key in ('grades', 'timetable', 'finance', 'audit');
   if n <> 0 then raise exception 'H1b starter organization got % out-of-plan module features', n; end if;
   passed := passed + 1;
 
@@ -323,6 +331,190 @@ begin
     ok := (n = 0);
   exception when insufficient_privilege then ok := true; end;
   if not ok then raise exception 'H4p anon resolves organization ids'; end if;
+  passed := passed + 1;
+  execute 'reset role';
+
+
+  -- ===== H5. Plan gate: self-bypass, sync on plan change, seeds, advisors
+  -- Seeded plan contents (phase-06 decision, union-merged in hardening).
+  select count(*) into n from public.subscription_plans
+   where code = 'starter' and features ? 'academics' and features ? 'attendance'
+     and not (features ? 'grades') and not (features ? 'timetable')
+     and not (features ? 'finance') and not (features ? 'audit');
+  if n <> 1 then raise exception 'H5 starter plan seed is wrong'; end if;
+  passed := passed + 1;
+  select count(*) into n from public.subscription_plans
+   where code in ('growth', 'enterprise')
+     and features ? 'academics' and features ? 'attendance' and features ? 'grades'
+     and features ? 'timetable' and features ? 'finance' and features ? 'audit';
+  if n <> 2 then raise exception 'H5b growth/enterprise plan seeds are wrong (%)', n; end if;
+  passed := passed + 1;
+
+  -- rls_auto_enable (stubbed in ci_bootstrap as on a fresh live project)
+  -- is no longer executable by public/anon/authenticated.
+  if has_function_privilege('anon', 'public.rls_auto_enable()', 'execute')
+     or has_function_privilege('authenticated', 'public.rls_auto_enable()', 'execute')
+     or has_function_privilege('public', 'public.rls_auto_enable()', 'execute') then
+    raise exception 'H5c rls_auto_enable still executable by anon/authenticated/public';
+  end if;
+  passed := passed + 1;
+
+  -- Owner A (starter, organizations.manage) cannot switch on grades.
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', email_a)::text, true);
+  execute 'set local role authenticated';
+  begin
+    insert into public.organization_features (organization_id, feature_key, enabled, updated_by)
+    values (org_a, 'grades', true, ua);
+    ok := false;
+  exception when others then ok := true; end;
+  if not ok then raise exception 'H5d owner enabled out-of-plan grades by insert'; end if;
+  passed := passed + 1;
+  -- A disabled row may be created, but flipping it on is refused.
+  insert into public.organization_features (organization_id, feature_key, enabled, updated_by)
+  values (org_a, 'grades', false, ua);
+  passed := passed + 1;
+  begin
+    update public.organization_features set enabled = true, updated_by = ua
+     where organization_id = org_a and feature_key = 'grades';
+    ok := false;
+  exception when others then ok := true; end;
+  if not ok then raise exception 'H5e owner enabled out-of-plan grades by update'; end if;
+  passed := passed + 1;
+  -- updated_by cannot be forged.
+  begin
+    insert into public.organization_features (organization_id, feature_key, enabled, updated_by)
+    values (org_a, 'timetable', false, ub);
+    ok := false;
+  exception when others then ok := true; end;
+  if not ok then raise exception 'H5f owner forged updated_by'; end if;
+  passed := passed + 1;
+  -- Core features cannot be switched off.
+  begin
+    update public.organization_features set enabled = false, updated_by = ua
+     where organization_id = org_a and feature_key = 'core';
+    ok := false;
+  exception when others then ok := true; end;
+  if not ok then raise exception 'H5g owner disabled a core feature'; end if;
+  passed := passed + 1;
+  -- Unavailable modules cannot be switched on either.
+  begin
+    insert into public.organization_features (organization_id, feature_key, enabled, updated_by)
+    values (org_a, 'hr', true, ua);
+    ok := false;
+  exception when others then ok := true; end;
+  if not ok then raise exception 'H5h owner enabled unavailable hr'; end if;
+  passed := passed + 1;
+  -- In-plan toggling still works both ways.
+  update public.organization_features set enabled = false, updated_by = ua
+   where organization_id = org_a and feature_key = 'attendance';
+  get diagnostics n = row_count;
+  if n <> 1 then raise exception 'H5i owner cannot disable in-plan attendance'; end if;
+  passed := passed + 1;
+  update public.organization_features set enabled = true, updated_by = ua
+   where organization_id = org_a and feature_key = 'attendance';
+  get diagnostics n = row_count;
+  if n <> 1 then raise exception 'H5j owner cannot re-enable in-plan attendance'; end if;
+  passed := passed + 1;
+  -- Owner choice to leave attendance off must survive the upgrade below.
+  update public.organization_features set enabled = false, updated_by = ua
+   where organization_id = org_a and feature_key = 'attendance';
+  passed := passed + 1;
+  execute 'reset role';
+
+  -- Upgrade starter -> growth: missing in-plan modules switch on;
+  -- pre-existing disabled rows (grades, attendance) stay off.
+  perform set_config('request.jwt.claims', json_build_object('sub', admin_id, 'email', admin_email)::text, true);
+  execute 'set local role authenticated';
+  perform public.platform_assign_subscription(org_a, plan_growth, 'active', current_date + 365);
+  execute 'reset role';
+  select count(*) into n from public.organization_features
+   where organization_id = org_a and enabled
+     and feature_key in ('timetable', 'finance', 'audit');
+  if n <> 3 then raise exception 'H5k upgrade did not enable growth modules (%)', n; end if;
+  passed := passed + 1;
+  select count(*) into n from public.organization_features
+   where organization_id = org_a and not enabled
+     and feature_key in ('grades', 'attendance');
+  if n <> 2 then raise exception 'H5l upgrade overrode owner-disabled rows (%)', n; end if;
+  passed := passed + 1;
+  -- Now in plan, the owner can switch both on.
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', email_a)::text, true);
+  execute 'set local role authenticated';
+  update public.organization_features set enabled = true, updated_by = ua
+   where organization_id = org_a and feature_key in ('grades', 'attendance');
+  get diagnostics n = row_count;
+  if n <> 2 then raise exception 'H5m owner cannot enable newly in-plan modules (%)', n; end if;
+  passed := passed + 1;
+  execute 'reset role';
+
+  -- Downgrade growth -> starter: out-of-plan modules switch off,
+  -- starter modules stay on.
+  perform set_config('request.jwt.claims', json_build_object('sub', admin_id, 'email', admin_email)::text, true);
+  execute 'set local role authenticated';
+  perform public.platform_assign_subscription(org_a, plan_starter, 'active', current_date + 365);
+  execute 'reset role';
+  select count(*) into n from public.organization_features
+   where organization_id = org_a and enabled
+     and feature_key in ('grades', 'timetable', 'finance', 'audit');
+  if n <> 0 then raise exception 'H5n downgrade left % out-of-plan modules on', n; end if;
+  passed := passed + 1;
+  select count(*) into n from public.organization_features
+   where organization_id = org_a and enabled
+     and feature_key in ('academics', 'attendance', 'registration');
+  if n <> 3 then raise exception 'H5o downgrade switched off starter modules (%)', n; end if;
+  passed := passed + 1;
+  -- Neither the owner nor platform staff can bypass after downgrade.
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', email_a)::text, true);
+  execute 'set local role authenticated';
+  begin
+    update public.organization_features set enabled = true, updated_by = ua
+     where organization_id = org_a and feature_key = 'finance';
+    ok := false;
+  exception when others then ok := true; end;
+  if not ok then raise exception 'H5p owner re-enabled finance after downgrade'; end if;
+  passed := passed + 1;
+  execute 'reset role';
+  perform set_config('request.jwt.claims', json_build_object('sub', admin_id, 'email', admin_email)::text, true);
+  execute 'set local role authenticated';
+  begin
+    update public.organization_features set enabled = true, updated_by = admin_id
+     where organization_id = org_a and feature_key = 'finance';
+    ok := false;
+  exception when others then ok := true; end;
+  if not ok then raise exception 'H5q platform staff bypassed the plan gate'; end if;
+  passed := passed + 1;
+  execute 'reset role';
+
+  -- Editing a plan's feature list syncs organizations on that plan:
+  -- custom plan attendance -> grades switches org C accordingly.
+  update public.subscription_plans set features = '["grades"]'::jsonb where id = plan_custom;
+  select count(*) into n from public.organization_features
+   where organization_id = org_c and enabled and feature_key = 'grades';
+  if n <> 1 then raise exception 'H5r plan edit did not enable grades for org C'; end if;
+  select count(*) into n from public.organization_features
+   where organization_id = org_c and enabled and feature_key = 'attendance';
+  if n <> 0 then raise exception 'H5r plan edit left attendance on for org C'; end if;
+  passed := passed + 1;
+  update public.subscription_plans set features = '["attendance"]'::jsonb where id = plan_custom;
+  select count(*) into n from public.organization_features
+   where organization_id = org_c and enabled and feature_key = 'grades';
+  if n <> 0 then raise exception 'H5s plan edit restore left grades on for org C'; end if;
+  passed := passed + 1;
+
+  -- No current subscription, no non-core entitlement: cancel org B,
+  -- owner B can switch audit off but not back on.
+  update public.subscriptions set status = 'canceled'
+   where organization_id = org_b and status in ('trialing', 'active', 'past_due');
+  perform set_config('request.jwt.claims', json_build_object('sub', ub, 'email', email_b)::text, true);
+  execute 'set local role authenticated';
+  update public.organization_features set enabled = false, updated_by = ub
+   where organization_id = org_b and feature_key = 'audit';
+  begin
+    update public.organization_features set enabled = true, updated_by = ub
+     where organization_id = org_b and feature_key = 'audit';
+    ok := false;
+  exception when others then ok := true; end;
+  if not ok then raise exception 'H5t owner enabled audit with no current subscription'; end if;
   passed := passed + 1;
   execute 'reset role';
 

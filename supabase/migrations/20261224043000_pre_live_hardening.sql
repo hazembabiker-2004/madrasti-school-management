@@ -2,14 +2,23 @@
 -- MADRASTI · Pre-live hardening (between phase 10 timetable and phase 11 fees)
 -- Canonical migration source: supabase/migrations/ (see docs/database-security.md).
 --
--- Closes three findings from the 2026-12-24 Supabase review before any live
--- application. Nothing here creates tables or changes grants:
+-- Closes findings from the 2026-12-24 Supabase review before any live
+-- application. Nothing here creates tables:
 --   F3  storage policies for the private org-assets bucket are re-asserted
 --       by migration instead of assumed to survive from phase 01;
 --   F2  my_org_ids() now requires an active organization and an active
 --       account, matching current_membership();
 --   F4  accept_invitations() now refuses invitations older than 30 days
---       and invitations into a non-active organization.
+--       and invitations into a non-active organization;
+--   F5  rls_auto_enable() execute is revoked from public/anon/
+--       authenticated (security advisors WARN x2 on a fresh project);
+--   F6  seeded plans are union-merged with the school modules and every
+--       organization is re-synced to its current plan, closing any
+--       out-of-plan feature rows created before the phase-06 plan gate.
+-- The plan gate itself (feature_entitled, guard trigger, tightened
+-- organization_features policies, sync on plan assignment/edit) lives in
+-- phase 06; the assertion at the end fails this migration loudly if that
+-- gate is missing, so the stack can never apply ungated by accident.
 -- Every statement is safe to re-run (drop policy if exists + create policy,
 -- create or replace function, bucket upsert), so a partially applied run can
 -- be completed by applying this file again.
@@ -108,3 +117,64 @@ begin
 end $$;
 revoke execute on function public.accept_invitations() from public, anon;
 grant execute on function public.accept_invitations() to authenticated, service_role;
+
+-- ---------------------------------------------------------------- F5 advisors
+-- Re-assert the phase-06 revocation in case the platform function was
+-- (re)created or re-granted after phase 06. Guarded for CI stand-ins.
+do $$
+begin
+  if exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+              where n.nspname = 'public' and p.proname = 'rls_auto_enable') then
+    revoke execute on function public.rls_auto_enable() from public, anon, authenticated;
+  end if;
+end $$;
+
+-- ---------------------------------------------------------------- F6 plan seeds + resync
+-- Union-merge (never remove keys a platform admin added) the school
+-- modules into the seeded plans, matching the phase-06 seed decision:
+-- starter = academics + attendance; growth/enterprise add grades,
+-- timetable, finance and audit. The plan-features sync trigger from
+-- phase 06 reconciles organizations on a changed plan; the explicit
+-- loop then reconciles every organization, including any whose rows
+-- predate the gate or whose plan did not change.
+update public.subscription_plans p
+   set features = (
+     select coalesce(jsonb_agg(distinct k order by k), '[]'::jsonb)
+       from jsonb_array_elements_text(
+              p.features || '["core","branches","identity","registration","academics","attendance"]'::jsonb) as k)
+ where p.code = 'starter';
+update public.subscription_plans p
+   set features = (
+     select coalesce(jsonb_agg(distinct k order by k), '[]'::jsonb)
+       from jsonb_array_elements_text(
+              p.features || '["core","branches","identity","registration","audit","academics","attendance","grades","timetable","finance"]'::jsonb) as k)
+ where p.code in ('growth', 'enterprise');
+
+do $$
+declare _org uuid;
+begin
+  for _org in select id from public.organizations loop
+    perform public.sync_organization_features(_org);
+  end loop;
+end $$;
+
+-- ---------------------------------------------------------------- gate assertion
+-- Fail closed: without the phase-06 plan gate this hardening must not
+-- report success. Checks the guard trigger, both write policies and the
+-- entitlement/sync functions the rest of the stack relies on.
+do $$
+begin
+  if not exists (select 1 from pg_trigger
+                  where tgname = 'organization_features_guard' and not tgisinternal) then
+    raise exception 'PLAN_GATE_MISSING: organization_features_guard trigger';
+  end if;
+  if (select count(*) from pg_policies
+       where schemaname = 'public' and tablename = 'organization_features'
+         and policyname in ('organization_features_insert', 'organization_features_update')) <> 2 then
+    raise exception 'PLAN_GATE_MISSING: organization_features write policies';
+  end if;
+  if to_regprocedure('public.feature_entitled(uuid,text)') is null
+     or to_regprocedure('public.sync_organization_features(uuid)') is null then
+    raise exception 'PLAN_GATE_MISSING: entitlement/sync functions';
+  end if;
+end $$;

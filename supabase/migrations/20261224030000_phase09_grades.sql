@@ -28,8 +28,11 @@ on conflict (key) do nothing;
 insert into public.platform_features (key, name_ar, name_en, is_core, is_available, sort_order)
 values ('grades','الدرجات والنتائج','Grades and results',false,true,14)
 on conflict (key) do update set is_available = true;
+-- Plan gate: existing organizations get the module only when their
+-- current plan includes it (phase-06 entitlement rule).
 insert into public.organization_features (organization_id, feature_key, enabled)
 select o.id, 'grades', true from public.organizations o
+ where public.feature_entitled(o.id, 'grades')
 on conflict (organization_id, feature_key) do nothing;
 
 -- ---------------------------------------------------------------- tables
@@ -578,8 +581,7 @@ begin
   insert into public.organization_features (organization_id, feature_key, enabled)
   select _org, f.key, true
     from public.platform_features f
-    join public.subscription_plans p on p.id = _plan_id
-   where f.is_available and (f.is_core or p.features ? f.key);
+   where public.feature_entitled(_org, f.key);
 
   for _r in select * from (values
       ('owner', 'مالك المؤسسة', 'Organization owner', true),

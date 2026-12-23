@@ -93,6 +93,198 @@ end $$;
 revoke execute on function public.accept_invitations() from public, anon;
 grant execute on function public.accept_invitations() to authenticated, service_role;
 
+
+-- ---------------------------------------------------------------- plan feature gate
+-- A feature may be enabled for an organization only when it is available
+-- and either core or included in the organization's current subscription
+-- plan (trialing/active/past_due, period not ended). This is the single
+-- entitlement rule: create_organization (every phase definition from 06
+-- on), the module backfills in phases 07-11, the guard trigger and the
+-- organization_features policies below all enforce exactly it, so an
+-- organization owner holding organizations.manage cannot switch on a
+-- module outside the plan they pay for. Disabling an in-plan non-core
+-- feature stays allowed (owner choice); core features cannot be disabled.
+-- Platform staff get no bypass either: an exception is granted by adding
+-- the key to the plan's features, which then syncs (see trigger below).
+create or replace function public.feature_entitled(_org uuid, _key text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from public.platform_features f
+    where f.key = _key and f.is_available
+      and (f.is_core or exists (
+        select 1 from public.subscriptions s
+        join public.subscription_plans p on p.id = s.plan_id
+        where s.organization_id = _org
+          and s.status in ('trialing', 'active', 'past_due')
+          and s.period_end >= current_date
+          and p.features ? f.key))
+  )
+$$;
+revoke execute on function public.feature_entitled(uuid, text) from public, anon, authenticated;
+grant execute on function public.feature_entitled(uuid, text) to service_role;
+
+-- Reconcile one organization with its current plan: insert missing
+-- entitled features enabled, disable enabled features that left the plan
+-- (or became unavailable), and force core features on. An existing
+-- disabled in-plan row is left disabled: that is the owner's toggle, and
+-- a plan change must not silently undo it (the owner can re-enable it,
+-- now that it is in plan). Called by platform_assign_subscription, by
+-- the plan-features trigger below, and by the pre-live hardening sync.
+create or replace function public.sync_organization_features(_org uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.organization_features (organization_id, feature_key, enabled)
+  select _org, f.key, true from public.platform_features f
+   where public.feature_entitled(_org, f.key)
+  on conflict (organization_id, feature_key) do nothing;
+  update public.organization_features ofeat
+     set enabled = false, updated_at = now()
+    from public.platform_features f
+   where ofeat.organization_id = _org and ofeat.enabled
+     and f.key = ofeat.feature_key and not f.is_core
+     and not public.feature_entitled(_org, ofeat.feature_key);
+  update public.organization_features ofeat
+     set enabled = true, updated_at = now()
+    from public.platform_features f
+   where ofeat.organization_id = _org and not ofeat.enabled
+     and f.key = ofeat.feature_key and f.is_core and f.is_available;
+end $$;
+revoke execute on function public.sync_organization_features(uuid) from public, anon, authenticated;
+grant execute on function public.sync_organization_features(uuid) to service_role;
+
+-- Database-level guard for every writer (app policies, RPCs, service
+-- role): enabling requires entitlement, disabling a core feature is
+-- refused. The policies below mirror this for the app API so the common
+-- case fails as RLS, but the trigger is the authority.
+create or replace function public.organization_feature_guard() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare _core boolean; _available boolean;
+begin
+  select is_core, is_available into _core, _available
+    from public.platform_features where key = new.feature_key;
+  if new.enabled then
+    if _available is not true then
+      raise exception 'FEATURE_UNAVAILABLE' using errcode = '42501';
+    end if;
+    if not _core and not public.feature_entitled(new.organization_id, new.feature_key) then
+      raise exception 'FEATURE_NOT_IN_PLAN' using errcode = '42501';
+    end if;
+  elsif _core then
+    raise exception 'FEATURE_CORE_LOCKED' using errcode = '42501';
+  end if;
+  return new;
+end $$;
+revoke execute on function public.organization_feature_guard() from public, anon, authenticated;
+create trigger organization_features_guard
+  before insert or update of enabled, feature_key, organization_id
+  on public.organization_features
+  for each row execute function public.organization_feature_guard();
+
+-- Tightened write policies: organizations.manage (or platform
+-- organizations.manage) may toggle only entitled features, may not
+-- disable a core feature, and may not forge updated_by. The entitlement
+-- subquery is inlined (not feature_entitled) so the helper stays
+-- unexecutable by authenticated; it reads subscriptions/plans/features
+-- under the caller's RLS, which owners and platform viewers satisfy and
+-- everyone else fails closed.
+drop policy if exists organization_features_insert on public.organization_features;
+create policy organization_features_insert on public.organization_features for insert to authenticated
+  with check (
+    (public.has_permission(organization_id, 'organizations.manage')
+     or (select public.has_platform_permission('platform.organizations.manage')))
+    and (updated_by is null or updated_by = (select auth.uid()))
+    and (case when enabled then exists (
+           select 1 from public.platform_features f
+           where f.key = feature_key and f.is_available
+             and (f.is_core or exists (
+               select 1 from public.subscriptions s
+               join public.subscription_plans p on p.id = s.plan_id
+               where s.organization_id = organization_features.organization_id
+                 and s.status in ('trialing', 'active', 'past_due')
+                 and s.period_end >= current_date
+                 and p.features ? f.key)))
+         else not exists (
+           select 1 from public.platform_features f
+           where f.key = feature_key and f.is_core)
+         end));
+drop policy if exists organization_features_update on public.organization_features;
+create policy organization_features_update on public.organization_features for update to authenticated
+  using (public.has_permission(organization_id, 'organizations.manage')
+         or (select public.has_platform_permission('platform.organizations.manage')))
+  with check (
+    (public.has_permission(organization_id, 'organizations.manage')
+     or (select public.has_platform_permission('platform.organizations.manage')))
+    and (updated_by is null or updated_by = (select auth.uid()))
+    and (case when enabled then exists (
+           select 1 from public.platform_features f
+           where f.key = feature_key and f.is_available
+             and (f.is_core or exists (
+               select 1 from public.subscriptions s
+               join public.subscription_plans p on p.id = s.plan_id
+               where s.organization_id = organization_features.organization_id
+                 and s.status in ('trialing', 'active', 'past_due')
+                 and s.period_end >= current_date
+                 and p.features ? f.key)))
+         else not exists (
+           select 1 from public.platform_features f
+           where f.key = feature_key and f.is_core)
+         end));
+
+-- Editing a plan's feature list syncs every organization currently on
+-- that plan (upgrade enables newly included modules that have no row
+-- yet, downgrade disables modules that left the plan).
+create or replace function public.subscription_plan_features_sync() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare _org uuid;
+begin
+  if new.features is distinct from old.features then
+    for _org in
+      select s.organization_id from public.subscriptions s
+       where s.plan_id = new.id
+         and s.status in ('trialing', 'active', 'past_due')
+         and s.period_end >= current_date
+    loop
+      perform public.sync_organization_features(_org);
+    end loop;
+  end if;
+  return new;
+end $$;
+revoke execute on function public.subscription_plan_features_sync() from public, anon, authenticated;
+create trigger subscription_plans_features_sync
+  after update of features on public.subscription_plans
+  for each row execute function public.subscription_plan_features_sync();
+
+-- Seeded plans carry the school modules, so a new organization is not
+-- created without academics/attendance (the phase-01 seeds listed no
+-- school module and the plan gate would have stripped them all).
+-- Decision (2026-12-24, Tech Lead to confirm pricing): starter =
+-- academics + attendance; growth/enterprise add grades, timetable,
+-- finance and audit (enterprise differentiates on limits, not modules);
+-- hr stays out of every plan until the module exists. Keys for modules
+-- that are not available yet are inert: entitlement also requires
+-- is_available, and each phase backfill enables its module only for
+-- entitled organizations. Custom plans are untouched. Running this after
+-- the sync trigger reconciles organizations created before phase 06.
+update public.subscription_plans set features =
+  '["core","branches","identity","registration","academics","attendance"]'::jsonb
+ where code = 'starter';
+update public.subscription_plans set features =
+  '["core","branches","identity","registration","audit","academics","attendance","grades","timetable","finance"]'::jsonb
+ where code in ('growth', 'enterprise');
+
+-- Supabase platform event-trigger function: executable by
+-- anon/authenticated/PUBLIC on a fresh project (security advisors WARN
+-- x2). The ensure_rls event trigger runs as its owner, not the caller,
+-- so revoking execute closes the RPC surface without disabling it.
+-- Guarded: CI stand-ins and projects without the function still apply.
+do $$
+begin
+  if exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+              where n.nspname = 'public' and p.proname = 'rls_auto_enable') then
+    revoke execute on function public.rls_auto_enable() from public, anon, authenticated;
+  end if;
+end $$;
+
 -- ---------------------------------------------------------------- platform RPC coherence
 -- Partial platform grants must compose safely: acting on organizations
 -- requires seeing them, creating a tenant (which also creates a subscription
@@ -129,8 +321,10 @@ begin
   insert into public.organization_settings (organization_id) values (_org);
   insert into public.subscriptions (organization_id, plan_id, status, period_start, period_end, created_by)
   values (_org, _plan_id, 'active', current_date, (current_date + make_interval(months => _period_months))::date, auth.uid());
+  -- Plan gate: only core or in-plan available features start enabled.
   insert into public.organization_features (organization_id, feature_key, enabled)
-  select _org, f.key, true from public.platform_features f where f.is_available;
+  select _org, f.key, true from public.platform_features f
+   where public.feature_entitled(_org, f.key);
 
   -- Starter roles, copied into the organization so each tenant can reshape them.
   for _r in select * from (values
@@ -212,6 +406,9 @@ begin
   insert into public.subscriptions (organization_id, plan_id, status, period_start, period_end, max_branches_override, max_users_override, created_by)
   values (_org, _plan_id, _status, current_date, _period_end, _max_branches, _max_users, auth.uid())
   returning id into _id;
+  -- Plan change sync: newly included modules switch on, modules that
+  -- left the plan switch off (owner-disabled in-plan rows stay off).
+  perform public.sync_organization_features(_org);
   return _id;
 end $$;
 revoke execute on function public.platform_assign_subscription(uuid,uuid,text,date,integer,integer) from public, anon;

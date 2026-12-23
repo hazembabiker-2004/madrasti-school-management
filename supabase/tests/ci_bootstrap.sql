@@ -57,6 +57,17 @@ language sql immutable as $$
   end
 $$;
 
+-- Simulate the Supabase platform event-trigger function as it exists on
+-- a fresh live project (security definer, executable by
+-- public/anon/authenticated, advisors WARN x2) so phase 06 + hardening
+-- revocations are actually exercised and asserted by the test suites.
+create or replace function public.rls_auto_enable() returns event_trigger
+language plpgsql security definer set search_path = pg_catalog as $$
+begin
+  -- CI stand-in: the real function enables RLS on new public tables.
+end $$;
+grant execute on function public.rls_auto_enable() to public, anon, authenticated;
+
 grant usage on schema public, auth, storage to anon, authenticated, service_role;
 grant select, insert, update, delete on storage.objects to authenticated;
 grant select on storage.buckets to authenticated;
