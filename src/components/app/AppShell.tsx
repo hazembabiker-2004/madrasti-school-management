@@ -6,8 +6,10 @@ import {
   LayoutDashboard,
   LogOut,
   Moon,
+  Plus,
   Search,
   Settings2,
+  ShieldCheck,
   Sun,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -16,13 +18,11 @@ import { useTranslation } from "react-i18next";
 import { Brand } from "@/components/app/Brand";
 import { Button } from "@/components/ui/button";
 import { usePrefs } from "@/lib/prefs";
-import { useSignOut } from "@/lib/session";
+import { hasPlatformPerm, isPlatformUser, PLATFORM_PERMS } from "@/lib/platform";
+import { useCtx, useSignOut } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
-const NAV = [
-  { to: "/dashboard", key: "nav.dashboard", icon: LayoutDashboard },
-  { to: "/setup", key: "nav.setup", icon: Settings2 },
-] as const;
+type NavItem = { to: string; key: string; icon: typeof LayoutDashboard };
 
 /**
  * Original Madrasti shell: grouped sidebar (right in RTL), command-search
@@ -42,6 +42,25 @@ export function AppShell({
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const { lang, theme, setLang, setTheme } = usePrefs();
   const signOut = useSignOut();
+  const ctx = useCtx();
+  const perms = ctx.data?.platform_permissions;
+  const overviewNav: NavItem[] = [
+    { to: "/dashboard", key: "nav.dashboard", icon: LayoutDashboard },
+  ];
+  if (ctx.data?.needs_setup) overviewNav.push({ to: "/setup", key: "nav.setup", icon: Settings2 });
+  const platformNav: NavItem[] = [];
+  if (hasPlatformPerm(perms, PLATFORM_PERMS.view)) {
+    platformNav.push(
+      { to: "/platform", key: "nav.platformHome", icon: ShieldCheck },
+      { to: "/platform/organizations", key: "nav.organizations", icon: Building2 },
+    );
+  }
+  if (hasPlatformPerm(perms, PLATFORM_PERMS.manage))
+    platformNav.push({
+      to: "/platform/organizations/new",
+      key: "nav.newOrganization",
+      icon: Plus,
+    });
 
   return (
     <div className="min-h-screen bg-background text-foreground lg:grid lg:grid-cols-[17rem_1fr]">
@@ -54,28 +73,22 @@ export function AppShell({
             {t("nav.overview")}
           </p>
           <ul className="flex gap-1 lg:flex-col">
-            {NAV.map((item) => {
-              const active = pathname === item.to;
-              const Icon = item.icon;
-              return (
-                <li key={item.to}>
-                  <Link
-                    to={item.to}
-                    aria-current={active ? "page" : undefined}
-                    className={cn(
-                      "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
-                      active
-                        ? "bg-sidebar-accent text-sidebar-accent-foreground"
-                        : "opacity-80 hover:bg-sidebar-accent/60 hover:opacity-100",
-                    )}
-                  >
-                    <Icon className="size-4 shrink-0" aria-hidden />
-                    {t(item.key)}
-                  </Link>
-                </li>
-              );
-            })}
+            {overviewNav.map((item) => (
+              <NavLink key={item.to} item={item} pathname={pathname} label={t(item.key)} />
+            ))}
           </ul>
+          {isPlatformUser(perms) ? (
+            <>
+              <p className="px-2 pb-2 pt-6 text-xs font-semibold uppercase tracking-wide opacity-60">
+                {t("nav.platform")}
+              </p>
+              <ul className="flex gap-1 lg:flex-col">
+                {platformNav.map((item) => (
+                  <NavLink key={item.to} item={item} pathname={pathname} label={t(item.key)} />
+                ))}
+              </ul>
+            </>
+          ) : null}
           <p className="px-2 pb-2 pt-6 text-xs font-semibold uppercase tracking-wide opacity-60">
             {t("nav.organization")}
           </p>
@@ -149,5 +162,33 @@ export function AppShell({
         </main>
       </div>
     </div>
+  );
+}
+
+function NavLink({ item, pathname, label }: { item: NavItem; pathname: string; label: string }) {
+  const active =
+    item.to === "/platform"
+      ? pathname === "/platform"
+      : pathname === item.to ||
+        (item.to === "/platform/organizations" &&
+          pathname.startsWith("/platform/organizations/") &&
+          pathname !== "/platform/organizations/new");
+  const Icon = item.icon;
+  return (
+    <li>
+      <Link
+        to={item.to}
+        aria-current={active ? "page" : undefined}
+        className={cn(
+          "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
+          active
+            ? "bg-sidebar-accent text-sidebar-accent-foreground"
+            : "opacity-80 hover:bg-sidebar-accent/60 hover:opacity-100",
+        )}
+      >
+        <Icon className="size-4 shrink-0" aria-hidden />
+        {label}
+      </Link>
+    </li>
   );
 }

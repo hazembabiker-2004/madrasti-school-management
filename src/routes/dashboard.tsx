@@ -8,6 +8,7 @@ import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { orgName, usePrefs } from "@/lib/prefs";
+import { hasPlatformPerm, PLATFORM_PERMS } from "@/lib/platform";
 import { useCtx } from "@/lib/session";
 
 export const Route = createFileRoute("/dashboard")({
@@ -148,6 +149,21 @@ function DashboardPage() {
               {data.needs_setup ? (
                 <Button asChild>
                   <Link to="/setup">{t("dashboard.openSetup")}</Link>
+                </Button>
+              ) : null}
+              {hasPlatformPerm(data.platform_permissions, PLATFORM_PERMS.view) ? (
+                <>
+                  <Button asChild variant="outline">
+                    <Link to="/platform">{t("nav.platformHome")}</Link>
+                  </Button>
+                  <Button asChild variant="outline">
+                    <Link to="/platform/organizations">{t("nav.organizations")}</Link>
+                  </Button>
+                </>
+              ) : null}
+              {hasPlatformPerm(data.platform_permissions, PLATFORM_PERMS.manage) ? (
+                <Button asChild>
+                  <Link to="/platform/organizations/new">{t("nav.newOrganization")}</Link>
                 </Button>
               ) : null}
               <Button variant="outline" disabled>
