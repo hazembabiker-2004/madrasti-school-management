@@ -1,3 +1,4 @@
+import { CircleHelp, LoaderCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -44,20 +45,36 @@ export function ConfirmAction({
   const { t } = useTranslation();
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
+      <AlertDialogContent className="max-w-md">
         <AlertDialogHeader>
+          <span
+            className="mb-1 grid size-11 place-items-center rounded-2xl bg-accent text-accent-foreground"
+            aria-hidden
+          >
+            <CircleHelp className="size-5" />
+          </span>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{body}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={pending}>{t("org.cancel")}</AlertDialogCancel>
+          <AlertDialogCancel disabled={pending} className="min-w-28">
+            {t("org.cancel")}
+          </AlertDialogCancel>
           <AlertDialogAction
             disabled={pending}
+            aria-busy={pending || undefined}
+            className="min-w-28"
             onClick={(event) => {
               event.preventDefault();
               onConfirm();
             }}
           >
+            {pending ? (
+              <LoaderCircle
+                className="size-4 animate-spin motion-reduce:animate-none"
+                aria-hidden
+              />
+            ) : null}
             {confirmLabel}
           </AlertDialogAction>
         </AlertDialogFooter>

@@ -126,7 +126,7 @@ export function TextField({
   hint?: string;
 }) {
   return (
-    <div className="space-y-2">
+    <div className="grid gap-1.5">
       <Label htmlFor={id}>{label}</Label>
       <Input
         id={id}
@@ -136,7 +136,7 @@ export function TextField({
         onChange={(e) => onChange(e.target.value)}
         aria-invalid={Boolean(error)}
       />
-      {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
+      {hint ? <p className="text-[0.8125rem] leading-5 text-muted-foreground">{hint}</p> : null}
       <FieldError message={error} />
     </div>
   );
@@ -160,7 +160,7 @@ export function SelectField({
   hint?: string;
 }) {
   return (
-    <div className="space-y-2">
+    <div className="grid gap-1.5">
       <Label htmlFor={id}>{label}</Label>
       <Select value={value || NONE} onValueChange={(v) => onChange(v === NONE ? "" : v)}>
         <SelectTrigger id={id} className="w-full" aria-invalid={Boolean(error)}>
@@ -174,7 +174,7 @@ export function SelectField({
           ))}
         </SelectContent>
       </Select>
-      {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
+      {hint ? <p className="text-[0.8125rem] leading-5 text-muted-foreground">{hint}</p> : null}
       <FieldError message={error} />
     </div>
   );

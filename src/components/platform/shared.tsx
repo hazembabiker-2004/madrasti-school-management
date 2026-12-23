@@ -1,4 +1,4 @@
-import type { LucideIcon } from "lucide-react";
+import { CircleAlert, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { Badge } from "@/components/ui/badge";
@@ -65,8 +65,12 @@ export function StatCard({
 export function FieldError({ message }: { message?: string | undefined }) {
   if (!message) return null;
   return (
-    <p role="alert" className="text-sm text-destructive">
-      {message}
+    <p
+      role="alert"
+      className="flex items-start gap-1.5 text-[0.8125rem] font-medium leading-5 text-destructive"
+    >
+      <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+      <span>{message}</span>
     </p>
   );
 }
