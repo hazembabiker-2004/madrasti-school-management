@@ -3,6 +3,7 @@ export const en = {
   common: {
     appName: "Madrasti",
     tagline: "School management platform",
+    skipToContent: "Skip to content",
     loading: "Loading…",
     retry: "Try again",
     goHome: "Go home",

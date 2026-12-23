@@ -33,11 +33,11 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed bg-card px-6 py-10 text-center">
-      <span className="grid size-11 place-items-center rounded-full bg-accent text-accent-foreground">
+    <div className="flex flex-col items-center gap-2 rounded-3xl border border-dashed border-primary/25 bg-card/80 px-6 py-12 shadow-[var(--shadow-card)] text-center">
+      <span className="grid size-14 place-items-center rounded-2xl bg-accent text-accent-foreground ring-8 ring-accent/40">
         <Inbox className="size-5" aria-hidden />
       </span>
-      <p className="font-semibold">{title}</p>
+      <p className="text-base font-bold">{title}</p>
       {hint ? <p className="max-w-md text-sm leading-6 text-muted-foreground">{hint}</p> : null}
       {action}
     </div>
@@ -49,12 +49,12 @@ export function ErrorState({ title, onRetry }: { title: string; onRetry?: () => 
   return (
     <div
       role="alert"
-      className="flex flex-col items-center gap-3 rounded-2xl border border-destructive/30 bg-card px-6 py-10 text-center"
+      className="flex flex-col items-center gap-3 rounded-3xl border border-destructive/30 bg-card px-6 py-12 shadow-[var(--shadow-card)] text-center"
     >
-      <span className="grid size-11 place-items-center rounded-full bg-destructive/10 text-destructive">
+      <span className="grid size-14 place-items-center rounded-2xl bg-destructive/10 text-destructive ring-8 ring-destructive/5">
         <AlertTriangle className="size-5" aria-hidden />
       </span>
-      <p className="font-semibold">{title}</p>
+      <p className="text-base font-bold">{title}</p>
       {onRetry ? (
         <Button variant="outline" onClick={onRetry}>
           {t("common.retry")}

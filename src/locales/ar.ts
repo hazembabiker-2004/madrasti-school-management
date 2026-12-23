@@ -3,6 +3,7 @@ export const ar = {
   common: {
     appName: "مدرستي",
     tagline: "منصة إدارة المدارس",
+    skipToContent: "تخطَّ إلى المحتوى",
     loading: "جارٍ التحميل…",
     retry: "حاول مرة أخرى",
     goHome: "العودة إلى الرئيسية",

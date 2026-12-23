@@ -97,27 +97,36 @@ export function AppShell({
     : [];
 
   return (
-    <div className="min-h-screen bg-background text-foreground lg:grid lg:grid-cols-[17rem_1fr]">
-      <aside className="bg-sidebar text-sidebar-foreground lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col">
+    <div className="min-h-screen text-foreground lg:grid lg:grid-cols-[17.5rem_minmax(0,1fr)]">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:absolute focus:start-4 focus:top-4 focus:z-50 focus:rounded-xl focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-primary-foreground"
+      >
+        {t("common.skipToContent")}
+      </a>
+      <aside className="bg-gradient-to-b from-sidebar via-sidebar to-[oklch(0.19_0.06_262)] text-sidebar-foreground shadow-[var(--shadow-pop)] lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col">
         <div className="flex items-center justify-between gap-3 px-5 py-5">
           <Brand />
         </div>
         <OrgSwitcher />
-        <nav aria-label={t("nav.overview")} className="px-3 pb-5 lg:flex-1">
-          <p className="px-2 pb-2 text-xs font-semibold uppercase tracking-wide opacity-60">
+        <nav
+          aria-label={t("nav.overview")}
+          className="overflow-x-auto px-3 pb-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:flex-1 lg:overflow-y-auto"
+        >
+          <p className="px-2 pb-2 text-[11px] font-bold uppercase tracking-[0.14em] opacity-55">
             {t("nav.overview")}
           </p>
-          <ul className="flex gap-1 lg:flex-col">
+          <ul className="flex gap-1.5 lg:flex-col">
             {overviewNav.map((item) => (
               <NavLink key={item.to} item={item} pathname={pathname} label={t(item.key)} />
             ))}
           </ul>
           {isPlatformUser(perms) ? (
             <>
-              <p className="px-2 pb-2 pt-6 text-xs font-semibold uppercase tracking-wide opacity-60">
+              <p className="px-2 pb-2 pt-6 text-[11px] font-bold uppercase tracking-[0.14em] opacity-55">
                 {t("nav.platform")}
               </p>
-              <ul className="flex gap-1 lg:flex-col">
+              <ul className="flex gap-1.5 lg:flex-col">
                 {platformNav.map((item) => (
                   <NavLink key={item.to} item={item} pathname={pathname} label={t(item.key)} />
                 ))}
@@ -126,10 +135,10 @@ export function AppShell({
           ) : null}
           {hasMembership ? (
             <>
-              <p className="px-2 pb-2 pt-6 text-xs font-semibold uppercase tracking-wide opacity-60">
+              <p className="px-2 pb-2 pt-6 text-[11px] font-bold uppercase tracking-[0.14em] opacity-55">
                 {t("nav.organization")}
               </p>
-              <ul className="flex gap-1 lg:flex-col">
+              <ul className="flex gap-1.5 lg:flex-col">
                 {orgNav.map((item) => (
                   <NavLink key={item.to} item={item} pathname={pathname} label={t(item.key)} />
                 ))}
@@ -141,12 +150,12 @@ export function AppShell({
       </aside>
 
       <div className="min-w-0">
-        <header className="sticky top-0 z-20 flex items-center gap-2 border-b bg-background/85 px-4 py-3 backdrop-blur sm:px-6">
+        <header className="sticky top-0 z-20 flex items-center gap-2 border-b bg-background/80 px-4 py-3 shadow-[0_1px_12px_oklch(0.21_0.045_262/0.05)] backdrop-blur-xl sm:px-6">
           <button
             type="button"
             disabled
             title={`${t("common.search")} · ${t("common.soon")}`}
-            className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-xl border bg-card px-3 text-sm text-muted-foreground sm:max-w-md"
+            className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-2xl border bg-card/90 px-3.5 text-sm text-muted-foreground shadow-sm transition hover:border-primary/40 sm:max-w-md"
           >
             <Search className="size-4 shrink-0" aria-hidden />
             <span className="truncate">{t("common.search")}</span>
@@ -191,9 +200,14 @@ export function AppShell({
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
+        <main
+          id="main-content"
+          className="animate-rise mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8"
+        >
           <div className="mb-6">
-            <h1 className="text-2xl font-bold leading-tight sm:text-3xl">{title}</h1>
+            <h1 className="text-2xl font-extrabold leading-tight tracking-tight sm:text-[2rem]">
+              {title}
+            </h1>
             {subtitle ? (
               <p className="mt-1 text-sm leading-6 text-muted-foreground">{subtitle}</p>
             ) : null}
@@ -220,10 +234,10 @@ function NavLink({ item, pathname, label }: { item: NavItem; pathname: string; l
         to={item.to}
         aria-current={active ? "page" : undefined}
         className={cn(
-          "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
+          "relative flex min-h-11 items-center gap-3 whitespace-nowrap rounded-2xl px-3.5 py-2.5 text-sm font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring lg:whitespace-normal",
           active
-            ? "bg-sidebar-accent text-sidebar-accent-foreground"
-            : "opacity-80 hover:bg-sidebar-accent/60 hover:opacity-100",
+            ? "bg-sidebar-accent font-semibold text-sidebar-accent-foreground shadow-[inset_0_1px_0_oklch(1_0_0/0.08)] before:absolute before:inset-y-2.5 before:start-0 before:w-1 before:rounded-full before:bg-sidebar-primary"
+            : "opacity-75 hover:translate-x-0 hover:bg-sidebar-accent/50 hover:opacity-100 rtl:hover:-translate-x-0.5 ltr:hover:translate-x-0.5",
         )}
       >
         <Icon className="size-4 shrink-0" aria-hidden />
