@@ -8,7 +8,7 @@
 --   migration) or restore from a verified backup. See supabase/rollback/
 --   README.md. This script is for pre-live / staging / clone use, or a
 --   consciously approved data-loss rollback.
--- * Run phases in strict REVERSE order (10, then 09, then 08, then 07,
+-- * Run in strict REVERSE order (11, hardening 043000, 10, 09, 08, 07,
 --   then 06). The preflight below refuses if a later migration is recorded
 --   as applied, because create_organization is redefined by every phase and
 --   reverting out of order silently regresses it.
@@ -118,7 +118,8 @@ delete from public.organization_features where feature_key = 'attendance';
 update public.platform_features set is_available = false where key = 'attendance';
 
 -- ---------------------------------------------------------------- create_organization
--- Restore the exact phase 07 definition (verbatim from its migration), so
+-- Restore the exact phase 07 definition (verbatim from its migration,
+-- including the #27 plan-features gate `p.features ? f.key`), so
 -- new tenants get the starter roles/permissions of phase 07, not this phase.
 create or replace function public.create_organization(
   _name text, _name_en text, _slug text, _country text, _currency text, _locale text, _timezone text,
@@ -150,7 +151,10 @@ begin
   insert into public.subscriptions (organization_id, plan_id, status, period_start, period_end, created_by)
   values (_org, _plan_id, 'active', current_date, (current_date + make_interval(months => _period_months))::date, auth.uid());
   insert into public.organization_features (organization_id, feature_key, enabled)
-  select _org, f.key, true from public.platform_features f where f.is_available;
+  select _org, f.key, true
+    from public.platform_features f
+    join public.subscription_plans p on p.id = _plan_id
+   where f.is_available and (f.is_core or p.features ? f.key);
 
   for _r in select * from (values
       ('owner', 'مالك المؤسسة', 'Organization owner', true),
@@ -228,6 +232,11 @@ begin
   end if;
   if to_regprocedure('public.create_organization(text,text,text,text,text,text,text,text,text,uuid,integer)') is null then
     raise exception 'ROLLBACK_VERIFY_FAILED: create_organization missing after restore';
+  end if;
+
+  if pg_get_functiondef('public.create_organization(text,text,text,text,text,text,text,text,text,uuid,integer)'::regprocedure)
+       not like '%p.features ? f.key%' then
+    raise exception 'ROLLBACK_VERIFY_FAILED: restored create_organization lost the plan-features gate (#27)';
   end if;
   raise notice 'ROLLBACK_PHASE08_OK';
 end $$;

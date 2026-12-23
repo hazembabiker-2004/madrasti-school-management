@@ -12,7 +12,7 @@
 -- This script therefore requires an EXTRA explicit flag (below) and is
 -- intended for pre-live/staging/clone teardown only.
 --
--- * Run LAST, after phases 10/09/08/07 are rolled back. Preflight refuses
+-- * Run LAST, after 11/hardening/10/09/08/07 are rolled back. Preflight refuses
 --   while a later migration is recorded as applied.
 -- * One transaction: any failure rolls everything back.
 -- * Required in the same session BEFORE running this file:
@@ -134,8 +134,14 @@ begin
   insert into public.organization_settings (organization_id) values (_org);
   insert into public.subscriptions (organization_id, plan_id, status, period_start, period_end, created_by)
   values (_org, _plan_id, 'active', current_date, (current_date + make_interval(months => _period_months))::date, auth.uid());
+  -- Plan-features gate (#27) kept even in this phase-01 restore: the one
+  -- deliberate deviation from the verbatim phase-01 body, so no rollback
+  -- path reopens every feature to every plan.
   insert into public.organization_features (organization_id, feature_key, enabled)
-  select _org, f.key, true from public.platform_features f where f.is_available;
+  select _org, f.key, true
+    from public.platform_features f
+    join public.subscription_plans p on p.id = _plan_id
+   where f.is_available and (f.is_core or p.features ? f.key);
 
   -- Starter roles, copied into the organization so each tenant can reshape them.
   for _r in select * from (values
@@ -251,6 +257,11 @@ begin
   end if;
   if exists (select 1 from storage.buckets where id = 'org-assets') then
     raise exception 'ROLLBACK_VERIFY_FAILED: org-assets bucket still present';
+  end if;
+
+  if pg_get_functiondef('public.create_organization(text,text,text,text,text,text,text,text,text,uuid,integer)'::regprocedure)
+       not like '%p.features ? f.key%' then
+    raise exception 'ROLLBACK_VERIFY_FAILED: restored create_organization lost the plan-features gate (#27)';
   end if;
   raise notice 'ROLLBACK_PHASE06_OK — WARNING: phase-01 security posture restored; do not expose to users';
 end $$;

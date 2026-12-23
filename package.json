@@ -14,7 +14,8 @@
     "test:watch": "vitest",
     "gen:api": "bun scripts/gen-api.ts",
     "typecheck": "tsc --noEmit",
-    "check:sql": "node scripts/check-sql-source.mjs"
+    "check:sql": "node scripts/check-sql-source.mjs",
+    "test:rollback": "bash scripts/ci-rollback.sh"
   },
   "overrides": {
     "rolldown": "1.2.1",
