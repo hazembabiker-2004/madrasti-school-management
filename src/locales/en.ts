@@ -482,6 +482,11 @@ export const en = {
     matrixHint:
       "You cannot grant a permission you do not hold organization-wide, and system roles cannot be edited.",
     permissionHeldHint: "You do not hold this permission, so you cannot grant it.",
+    matrixLegend: "Permission matrix legend",
+    matrixGranted: "Granted",
+    matrixNotGranted: "Not granted",
+    matrixLocked: "Locked — you do not hold it",
+    unnamedMember: "Unnamed member",
     roleSaved: "Role saved.",
     roleDeleted: "Role deleted.",
     deleteRole: "Delete role",

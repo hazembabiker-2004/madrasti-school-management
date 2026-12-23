@@ -144,7 +144,7 @@ function Roles({ orgId }: { orgId: string }) {
           />
         </div>
         {canCreateRole(perms.rows) ? (
-          <Button className="ms-auto" onClick={() => setCreating(true)}>
+          <Button className="ms-auto min-h-11" onClick={() => setCreating(true)}>
             <Plus className="size-4" aria-hidden />
             {t("users.newRole")}
           </Button>
@@ -164,7 +164,9 @@ function Roles({ orgId }: { orgId: string }) {
             hint={t("users.emptyRolesHint")}
             action={
               canCreateRole(perms.rows) ? (
-                <Button onClick={() => setCreating(true)}>{t("users.newRole")}</Button>
+                <Button className="min-h-11" onClick={() => setCreating(true)}>
+                  {t("users.newRole")}
+                </Button>
               ) : undefined
             }
           />
@@ -178,7 +180,7 @@ function Roles({ orgId }: { orgId: string }) {
               return (
                 <article
                   key={role.id}
-                  className="space-y-3 rounded-3xl border border-t-4 border-t-primary/60 bg-card p-5 shadow-[var(--shadow-card)] transition hover:-translate-y-0.5 hover:shadow-lg motion-reduce:transition-none motion-reduce:hover:translate-y-0"
+                  className="space-y-3 rounded-3xl border border-t-4 border-t-primary/60 bg-card p-5 shadow-[var(--shadow-card)]"
                 >
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="text-lg font-bold">{roleName(role)}</h2>
@@ -197,11 +199,21 @@ function Roles({ orgId }: { orgId: string }) {
                     {t("users.assignmentsCount", { count: assignments })}
                   </p>
                   <div className="flex flex-wrap gap-1">
-                    <Button variant="outline" size="sm" onClick={() => setMatrixRole(role)}>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="min-h-11 min-w-11"
+                      onClick={() => setMatrixRole(role)}
+                    >
                       {t("users.matrix")}
                     </Button>
                     {canEditRole(perms.rows, role) ? (
-                      <Button variant="ghost" size="sm" onClick={() => setEditing(role)}>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="min-h-11 min-w-11"
+                        onClick={() => setEditing(role)}
+                      >
                         <Pencil className="size-4" aria-hidden />
                         {t("users.editRole")}
                       </Button>
@@ -210,6 +222,7 @@ function Roles({ orgId }: { orgId: string }) {
                       <Button
                         variant="ghost"
                         size="sm"
+                        className="min-h-11 min-w-11"
                         disabled={pending}
                         onClick={() => setConfirmDelete(role)}
                       >
@@ -227,6 +240,7 @@ function Roles({ orgId }: { orgId: string }) {
               <Button
                 variant="outline"
                 size="sm"
+                className="min-h-11 min-w-11"
                 disabled={safePage <= 1}
                 onClick={() => setPage(safePage - 1)}
               >
@@ -238,6 +252,7 @@ function Roles({ orgId }: { orgId: string }) {
               <Button
                 variant="outline"
                 size="sm"
+                className="min-h-11 min-w-11"
                 disabled={safePage >= pages}
                 onClick={() => setPage(safePage + 1)}
               >
@@ -388,6 +403,7 @@ function RoleDialog({
               <Label htmlFor="role-name-ar">{t("users.roleNameAr")}</Label>
               <Input
                 id="role-name-ar"
+                className="h-11"
                 value={input.nameAr}
                 onChange={(e) => set("nameAr", e.target.value)}
                 aria-invalid={Boolean(errors.nameAr)}
@@ -398,6 +414,7 @@ function RoleDialog({
               <Label htmlFor="role-name-en">{t("users.roleNameEn")}</Label>
               <Input
                 id="role-name-en"
+                className="h-11"
                 dir="ltr"
                 value={input.nameEn}
                 onChange={(e) => {
@@ -413,6 +430,7 @@ function RoleDialog({
             <Label htmlFor="role-key">{t("users.roleKey")}</Label>
             <Input
               id="role-key"
+              className="h-11"
               dir="ltr"
               value={input.key}
               disabled={role !== null}
@@ -434,10 +452,16 @@ function RoleDialog({
             <FieldError message={fieldError("description")} />
           </div>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose} disabled={pending}>
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11"
+              onClick={onClose}
+              disabled={pending}
+            >
               {t("users.cancel")}
             </Button>
-            <Button type="submit" disabled={pending}>
+            <Button type="submit" className="min-h-11" disabled={pending}>
               {pending ? t("users.saving") : t("users.save")}
             </Button>
           </DialogFooter>
@@ -486,6 +510,23 @@ function MatrixDialog({
           </DialogTitle>
           <DialogDescription>{t("users.matrixHint")}</DialogDescription>
         </DialogHeader>
+        <ul
+          aria-label={t("users.matrixLegend")}
+          className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground"
+        >
+          <li className="flex items-center gap-1.5">
+            <span aria-hidden className="size-3.5 rounded border border-primary bg-primary/10" />
+            {t("users.matrixGranted")}
+          </li>
+          <li className="flex items-center gap-1.5">
+            <span aria-hidden className="size-3.5 rounded border bg-card" />
+            {t("users.matrixNotGranted")}
+          </li>
+          <li className="flex items-center gap-1.5">
+            <span aria-hidden className="size-3.5 rounded border bg-muted opacity-60" />
+            {t("users.matrixLocked")}
+          </li>
+        </ul>
         <div className="space-y-5">
           {groups.map((group) => (
             <fieldset key={group.module} className="space-y-2 rounded-2xl border bg-muted/30 p-3">
@@ -501,11 +542,14 @@ function MatrixDialog({
                   return (
                     <label
                       key={permission.key}
-                      className="flex min-h-11 cursor-pointer items-start gap-2 rounded-xl border bg-card px-3 py-2 text-sm transition hover:border-primary/50 has-[:checked]:border-primary has-[:checked]:bg-primary/5 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60"
+                      className="flex min-h-11 cursor-pointer items-start gap-2 rounded-xl border bg-card px-3 py-2 text-sm transition hover:has-[:enabled]:border-primary/50 focus-within:border-primary focus-within:ring-2 focus-within:ring-ring/40 has-[[data-state=checked]]:border-primary has-[[data-state=checked]]:bg-primary/5 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60"
                       title={!isGranted && !allowed ? t("users.permissionHeldHint") : undefined}
                     >
                       <Checkbox
                         className="mt-0.5 size-4 accent-primary"
+                        aria-describedby={
+                          !isGranted && !allowed ? `permission-held-${permission.key}` : undefined
+                        }
                         checked={isGranted}
                         disabled={pending || !allowed}
                         onCheckedChange={(checked) => onToggle(permission.key, checked === true)}
@@ -518,6 +562,11 @@ function MatrixDialog({
                         >
                           {permission.key}
                         </span>
+                        {!isGranted && !allowed ? (
+                          <span id={`permission-held-${permission.key}`} className="sr-only">
+                            {t("users.permissionHeldHint")}
+                          </span>
+                        ) : null}
                       </span>
                     </label>
                   );
@@ -527,7 +576,7 @@ function MatrixDialog({
           ))}
         </div>
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={onClose}>
+          <Button type="button" variant="outline" className="min-h-11" onClick={onClose}>
             {t("users.cancel")}
           </Button>
         </DialogFooter>

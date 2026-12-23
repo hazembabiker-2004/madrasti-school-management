@@ -226,7 +226,7 @@ function Users({ orgId, membership }: { orgId: string; membership: Membership })
           </SelectContent>
         </Select>
         {canInvite(perms.rows) ? (
-          <Button className="ms-auto" onClick={() => setInviting(true)}>
+          <Button className="ms-auto min-h-11" onClick={() => setInviting(true)}>
             <Plus className="size-4" aria-hidden />
             {t("users.invite")}
           </Button>
@@ -252,7 +252,9 @@ function Users({ orgId, membership }: { orgId: string; membership: Membership })
             hint={t("users.emptyMembersHint")}
             action={
               canInvite(perms.rows) ? (
-                <Button onClick={() => setInviting(true)}>{t("users.invite")}</Button>
+                <Button className="min-h-11" onClick={() => setInviting(true)}>
+                  {t("users.invite")}
+                </Button>
               ) : undefined
             }
           />
@@ -262,9 +264,10 @@ function Users({ orgId, membership }: { orgId: string; membership: Membership })
           <p className="text-sm text-muted-foreground">
             {t("users.resultsCount", { count: filtered.length })}
           </p>
-          <div className="max-h-[70dvh] overflow-auto rounded-3xl border bg-card shadow-[var(--shadow-card)]">
+          {/* Cap the Table wrapper (the actual scroll container) so the sticky header sticks. */}
+          <div className="overflow-hidden rounded-3xl border bg-card shadow-[var(--shadow-card)] [&>div]:max-h-[70dvh]">
             <Table>
-              <TableHeader>
+              <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_0_var(--border)]">
                 <TableRow>
                   <TableHead>{t("users.colMember")}</TableHead>
                   <TableHead>{t("users.colStatus")}</TableHead>
@@ -288,9 +291,11 @@ function Users({ orgId, membership }: { orgId: string; membership: Membership })
                             aria-hidden
                             className="grid size-9 shrink-0 place-items-center rounded-full bg-primary/10 text-sm font-bold text-primary"
                           >
-                            {member.name.trim().charAt(0)}
+                            {Array.from(member.name.trim())[0] ?? "؟"}
                           </span>
-                          <span className="font-semibold">{member.name}</span>
+                          <span className="font-semibold">
+                            {member.name.trim() || t("users.unnamedMember")}
+                          </span>
                         </span>
                         <span className="block text-xs text-muted-foreground" dir="ltr">
                           {member.invite_email}
@@ -340,7 +345,12 @@ function Users({ orgId, membership }: { orgId: string; membership: Membership })
                       </TableCell>
                       <TableCell>
                         <div className="flex flex-wrap gap-1">
-                          <Button variant="ghost" size="sm" onClick={() => setManaging(member)}>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="min-h-11 min-w-11"
+                            onClick={() => setManaging(member)}
+                          >
                             <Pencil className="size-4" aria-hidden />
                             {t("users.manage")}
                           </Button>
@@ -348,7 +358,15 @@ function Users({ orgId, membership }: { orgId: string; membership: Membership })
                             <Button
                               variant="ghost"
                               size="sm"
+                              className="min-h-11 min-w-11"
                               disabled={!canStatus(member, "suspended")}
+                              aria-label={
+                                self
+                                  ? `${t("users.suspend")} — ${t("users.selfHint")}`
+                                  : lastOwner
+                                    ? `${t("users.suspend")} — ${t("users.lastOwnerHint")}`
+                                    : undefined
+                              }
                               title={
                                 self
                                   ? t("users.selfHint")
@@ -366,7 +384,13 @@ function Users({ orgId, membership }: { orgId: string; membership: Membership })
                             <Button
                               variant="ghost"
                               size="sm"
+                              className="min-h-11 min-w-11"
                               disabled={!canStatus(member, "active")}
+                              aria-label={
+                                self
+                                  ? `${t("users.reactivate")} — ${t("users.selfHint")}`
+                                  : undefined
+                              }
                               title={self ? t("users.selfHint") : undefined}
                               onClick={() => setConfirm({ member, next: "active" })}
                             >
@@ -378,7 +402,15 @@ function Users({ orgId, membership }: { orgId: string; membership: Membership })
                             <Button
                               variant="ghost"
                               size="sm"
+                              className="min-h-11 min-w-11"
                               disabled={!canStatus(member, "archived")}
+                              aria-label={
+                                self
+                                  ? `${t("users.archive")} — ${t("users.selfHint")}`
+                                  : lastOwner
+                                    ? `${t("users.archive")} — ${t("users.lastOwnerHint")}`
+                                    : undefined
+                              }
                               title={
                                 self
                                   ? t("users.selfHint")
@@ -405,6 +437,7 @@ function Users({ orgId, membership }: { orgId: string; membership: Membership })
               <Button
                 variant="outline"
                 size="sm"
+                className="min-h-11 min-w-11"
                 disabled={safePage <= 1}
                 onClick={() => setPage(safePage - 1)}
               >
@@ -416,6 +449,7 @@ function Users({ orgId, membership }: { orgId: string; membership: Membership })
               <Button
                 variant="outline"
                 size="sm"
+                className="min-h-11 min-w-11"
                 disabled={safePage >= pages}
                 onClick={() => setPage(safePage + 1)}
               >
@@ -583,6 +617,7 @@ function InviteDialog({
             <Label htmlFor="invite-name">{t("users.fullName")}</Label>
             <Input
               id="invite-name"
+              className="h-11"
               value={input.fullName}
               onChange={(e) => set("fullName", e.target.value)}
               aria-invalid={Boolean(errors.fullName)}
@@ -593,6 +628,7 @@ function InviteDialog({
             <Label htmlFor="invite-email">{t("users.email")}</Label>
             <Input
               id="invite-email"
+              className="h-11"
               type="email"
               dir="ltr"
               value={input.email}
@@ -608,7 +644,7 @@ function InviteDialog({
                 value={input.roleId || "none"}
                 onValueChange={(v) => set("roleId", v === "none" ? "" : v)}
               >
-                <SelectTrigger id="invite-role" className="w-full">
+                <SelectTrigger id="invite-role" className="h-11 w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -633,7 +669,7 @@ function InviteDialog({
                   }))
                 }
               >
-                <SelectTrigger id="invite-scope" className="w-full">
+                <SelectTrigger id="invite-scope" className="h-11 w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -648,7 +684,7 @@ function InviteDialog({
             <div className="space-y-2">
               <Label htmlFor="invite-branch">{t("users.branch")}</Label>
               <Select value={input.branchId} onValueChange={(v) => set("branchId", v)}>
-                <SelectTrigger id="invite-branch" className="w-full">
+                <SelectTrigger id="invite-branch" className="h-11 w-full">
                   <SelectValue placeholder={t("users.chooseBranch")} />
                 </SelectTrigger>
                 <SelectContent>
@@ -670,10 +706,16 @@ function InviteDialog({
             </Alert>
           ) : null}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose} disabled={pending}>
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11"
+              onClick={onClose}
+              disabled={pending}
+            >
               {t("users.cancel")}
             </Button>
-            <Button type="submit" disabled={pending || !roleAllowed}>
+            <Button type="submit" className="min-h-11" disabled={pending || !roleAllowed}>
               {pending ? t("users.creating") : t("users.create")}
             </Button>
           </DialogFooter>
@@ -816,8 +858,13 @@ function ManageDialog({
                       <Button
                         variant="ghost"
                         size="sm"
-                        className="ms-auto"
+                        className="ms-auto min-h-11 min-w-11"
                         disabled={pending || !removable}
+                        aria-label={
+                          ownerRoleIds.has(assignment.role_id) && ownerAssignmentCount <= 1
+                            ? `${t("users.removeRole")} — ${t("users.lastOwnerHint")}`
+                            : undefined
+                        }
                         title={
                           ownerRoleIds.has(assignment.role_id) && ownerAssignmentCount <= 1
                             ? t("users.lastOwnerHint")
@@ -841,7 +888,7 @@ function ManageDialog({
               <div className="space-y-2">
                 <Label htmlFor="assign-role">{t("users.role")}</Label>
                 <Select value={roleId} onValueChange={setRoleId}>
-                  <SelectTrigger id="assign-role" className="w-full">
+                  <SelectTrigger id="assign-role" className="h-11 w-full">
                     <SelectValue placeholder={t("users.role")} />
                   </SelectTrigger>
                   <SelectContent>
@@ -856,7 +903,7 @@ function ManageDialog({
               <div className="space-y-2">
                 <Label htmlFor="assign-scope">{t("users.scope")}</Label>
                 <Select value={scope} onValueChange={(v) => setScope(v as RoleScope)}>
-                  <SelectTrigger id="assign-scope" className="w-full">
+                  <SelectTrigger id="assign-scope" className="h-11 w-full">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -870,7 +917,7 @@ function ManageDialog({
                 <div className="space-y-2">
                   <Label htmlFor="assign-branch">{t("users.branch")}</Label>
                   <Select value={branchId} onValueChange={setBranchId}>
-                    <SelectTrigger id="assign-branch" className="w-full">
+                    <SelectTrigger id="assign-branch" className="h-11 w-full">
                       <SelectValue placeholder={t("users.chooseBranch")} />
                     </SelectTrigger>
                     <SelectContent>
@@ -889,7 +936,7 @@ function ManageDialog({
                 <div className="space-y-2">
                   <Label htmlFor="assign-department">{t("users.department")}</Label>
                   <Select value={departmentId} onValueChange={setDepartmentId}>
-                    <SelectTrigger id="assign-department" className="w-full">
+                    <SelectTrigger id="assign-department" className="h-11 w-full">
                       <SelectValue placeholder={t("users.chooseDepartment")} />
                     </SelectTrigger>
                     <SelectContent>
@@ -910,6 +957,7 @@ function ManageDialog({
               <p className="text-sm text-destructive">{t("users.roleExceeds")}</p>
             ) : null}
             <Button
+              className="min-h-11"
               disabled={pending || !assignAllowed}
               onClick={() =>
                 void run(
@@ -941,7 +989,7 @@ function ManageDialog({
                   .map((b) => (
                     <label
                       key={b.id}
-                      className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border bg-card px-3 py-2 text-sm transition hover:border-primary/50 has-[:checked]:border-primary has-[:checked]:bg-primary/5"
+                      className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border bg-card px-3 py-2 text-sm transition hover:has-[:enabled]:border-primary/50 focus-within:border-primary focus-within:ring-2 focus-within:ring-ring/40 has-[[data-state=checked]]:border-primary has-[[data-state=checked]]:bg-primary/5 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60"
                     >
                       <Checkbox
                         checked={member.branchAccess.includes(b.id)}
@@ -970,7 +1018,7 @@ function ManageDialog({
                   .map((d) => (
                     <label
                       key={d.id}
-                      className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border bg-card px-3 py-2 text-sm transition hover:border-primary/50 has-[:checked]:border-primary has-[:checked]:bg-primary/5"
+                      className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border bg-card px-3 py-2 text-sm transition hover:has-[:enabled]:border-primary/50 focus-within:border-primary focus-within:ring-2 focus-within:ring-ring/40 has-[[data-state=checked]]:border-primary has-[[data-state=checked]]:bg-primary/5 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60"
                     >
                       <Checkbox
                         checked={member.departmentAccess.includes(d.id)}
@@ -1023,7 +1071,7 @@ function ManageDialog({
                       <Button
                         variant="ghost"
                         size="sm"
-                        className="ms-auto"
+                        className="ms-auto min-h-11 min-w-11"
                         disabled={
                           pending ||
                           !canManageOverride({
@@ -1050,7 +1098,7 @@ function ManageDialog({
               <div className="space-y-2">
                 <Label htmlFor="override-permission">{t("users.overridePermission")}</Label>
                 <Select value={overrideKey} onValueChange={setOverrideKey}>
-                  <SelectTrigger id="override-permission" className="w-full">
+                  <SelectTrigger id="override-permission" className="h-11 w-full">
                     <SelectValue placeholder={t("users.overridePermission")} />
                   </SelectTrigger>
                   <SelectContent>
@@ -1065,7 +1113,7 @@ function ManageDialog({
               <div className="space-y-2">
                 <Label htmlFor="override-effect">{t("users.overrideEffect")}</Label>
                 <Select value={overrideEffect} onValueChange={setOverrideEffect}>
-                  <SelectTrigger id="override-effect" className="w-full">
+                  <SelectTrigger id="override-effect" className="h-11 w-full">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -1080,7 +1128,7 @@ function ManageDialog({
                   value={overrideBranch || "none"}
                   onValueChange={(v) => setOverrideBranch(v === "none" ? "" : v)}
                 >
-                  <SelectTrigger id="override-branch" className="w-full">
+                  <SelectTrigger id="override-branch" className="h-11 w-full">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -1098,6 +1146,7 @@ function ManageDialog({
             </div>
             <Button
               variant="outline"
+              className="min-h-11"
               disabled={pending || !overrideAllowed}
               onClick={() =>
                 void run(
@@ -1120,7 +1169,13 @@ function ManageDialog({
         </div>
 
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={onClose} disabled={pending}>
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-11"
+            onClick={onClose}
+            disabled={pending}
+          >
             {t("users.cancel")}
           </Button>
         </DialogFooter>
