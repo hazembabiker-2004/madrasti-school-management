@@ -24,6 +24,12 @@ on conflict (key) do nothing;
 -- The academics module becomes available; existing tenants get it enabled
 -- (owners can toggle it off in subscription/module settings).
 update public.platform_features set is_available = true where key = 'academics';
+-- The module ships in every seeded plan (existing tenants are enabled below);
+-- narrowing a plan later re-gates through sync_organization_features. Without
+-- this, plan-gated create_organization would starve new tenants of the module.
+update public.subscription_plans
+   set features = features || '["academics"]'::jsonb
+ where not (features ? 'academics');
 insert into public.organization_features (organization_id, feature_key, enabled)
 select o.id, 'academics', true from public.organizations o
 on conflict (organization_id, feature_key) do nothing;
@@ -584,6 +590,17 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------- grants (least privilege)
+-- Supabase default privileges grant all on new public tables to anon and
+-- authenticated; revoke them (and PUBLIC) first so only the intended grants
+-- below apply. service_role keeps full access explicitly.
+revoke all on public.academic_years, public.academic_terms, public.education_stages,
+  public.grade_levels, public.subjects, public.guardians, public.students,
+  public.student_guardians, public.staff_members, public.class_sections,
+  public.enrollments from public, anon, authenticated;
+grant all on public.academic_years, public.academic_terms, public.education_stages,
+  public.grade_levels, public.subjects, public.guardians, public.students,
+  public.student_guardians, public.staff_members, public.class_sections,
+  public.enrollments to service_role;
 grant select on public.academic_years, public.academic_terms, public.education_stages,
   public.grade_levels, public.subjects, public.guardians, public.students,
   public.student_guardians, public.staff_members, public.class_sections,
@@ -806,8 +823,7 @@ begin
   insert into public.organization_settings (organization_id) values (_org);
   insert into public.subscriptions (organization_id, plan_id, status, period_start, period_end, created_by)
   values (_org, _plan_id, 'active', current_date, (current_date + make_interval(months => _period_months))::date, auth.uid());
-  insert into public.organization_features (organization_id, feature_key, enabled)
-  select _org, f.key, true from public.platform_features f where f.is_available;
+  perform public.sync_organization_features(_org, _plan_id);
 
   for _r in select * from (values
       ('owner', 'مالك المؤسسة', 'Organization owner', true),

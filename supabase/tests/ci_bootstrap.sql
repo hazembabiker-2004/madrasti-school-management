@@ -61,3 +61,25 @@ grant usage on schema public, auth, storage to anon, authenticated, service_role
 grant select, insert, update, delete on storage.objects to authenticated;
 grant select on storage.buckets to authenticated;
 grant all on all tables in schema auth, storage to service_role;
+
+-- Mirror Supabase default privileges: new public tables/sequences are granted
+-- in full to anon, authenticated and service_role, and new functions are
+-- executable by anon/authenticated, unless the creating migration revokes
+-- them (phase01_grants, phases 07-11, and the pre-live hardening default-
+-- privilege revoke). Without this, CI on vanilla Postgres cannot see
+-- least-privilege grant regressions.
+alter default privileges in schema public
+  grant all on tables to anon, authenticated, service_role;
+alter default privileges in schema public
+  grant all on sequences to anon, authenticated, service_role;
+alter default privileges in schema public
+  grant execute on functions to anon, authenticated, service_role;
+
+-- Stand-in for the Supabase-shipped security-definer helper the advisors
+-- flag: executable by anon/authenticated until pre-live hardening revokes it.
+create or replace function public.rls_auto_enable() returns event_trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  -- CI stub: the real function enables RLS on newly created public tables.
+end $$;
+grant execute on function public.rls_auto_enable() to anon, authenticated;

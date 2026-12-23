@@ -758,5 +758,123 @@ begin
   execute 'reset role';
 
 
+  -- ===== 20. Least-privilege grants (phases 07-11) + plan-gated features
+  -- ci_bootstrap mirrors Supabase default privileges, so these fail if any
+  -- phase migration forgets its revoke. has_table_privilege sees PUBLIC
+  -- grants too (information_schema grantee rows do not), closing the blind
+  -- spot the pre-live review found in the first grants test.
+  select count(*) into n from unnest(array[
+      'academic_years','academic_terms','education_stages','grade_levels','subjects',
+      'guardians','students','student_guardians','staff_members','class_sections','enrollments',
+      'attendance_sessions','attendance_records','attendance_corrections',
+      'grade_assessments','grade_scores','grade_corrections',
+      'timetable_rooms','timetable_entries',
+      'fee_items','student_discounts','student_invoices','invoice_lines',
+      'invoice_installments','student_payments','payment_allocations','finance_corrections']) as u(tbl_name)
+   where has_table_privilege('anon', 'public.' || u.tbl_name, 'select')
+      or has_table_privilege('anon', 'public.' || u.tbl_name, 'insert')
+      or has_table_privilege('anon', 'public.' || u.tbl_name, 'update')
+      or has_table_privilege('anon', 'public.' || u.tbl_name, 'delete');
+  if n <> 0 then raise exception 'T20 anon (incl. PUBLIC) holds privileges on % phase07-11 tables', n; end if; passed := passed + 1;
+  select count(*) into n from pg_class c
+    join pg_namespace ns on ns.oid = c.relnamespace
+    cross join lateral aclexplode(coalesce(c.relacl, '{}'::aclitem[])) a
+   where ns.nspname = 'public' and a.grantee = 0
+     and c.relname in ('academic_years','academic_terms','education_stages','grade_levels','subjects',
+      'guardians','students','student_guardians','staff_members','class_sections','enrollments',
+      'attendance_sessions','attendance_records','attendance_corrections',
+      'grade_assessments','grade_scores','grade_corrections',
+      'timetable_rooms','timetable_entries',
+      'fee_items','student_discounts','student_invoices','invoice_lines',
+      'invoice_installments','student_payments','payment_allocations','finance_corrections');
+  if n <> 0 then raise exception 'T20b PUBLIC holds % grants on phase07-11 tables', n; end if; passed := passed + 1;
+  select count(*) into n from information_schema.role_table_grants
+   where table_schema = 'public' and grantee = 'authenticated'
+     and table_name in ('attendance_sessions','attendance_records','attendance_corrections',
+       'grade_assessments','grade_scores','grade_corrections',
+       'timetable_rooms','timetable_entries',
+       'fee_items','student_discounts','student_invoices','invoice_lines',
+       'invoice_installments','student_payments','payment_allocations','finance_corrections')
+     and privilege_type <> 'SELECT';
+  if n <> 0 then raise exception 'T20c authenticated holds % excess grants on RPC-only tables', n; end if; passed := passed + 1;
+  select count(distinct table_name) into n from information_schema.role_table_grants
+   where table_schema = 'public' and grantee = 'service_role'
+     and table_name in ('academic_years','academic_terms','education_stages','grade_levels','subjects',
+      'guardians','students','student_guardians','staff_members','class_sections','enrollments',
+      'attendance_sessions','attendance_records','attendance_corrections',
+      'grade_assessments','grade_scores','grade_corrections',
+      'timetable_rooms','timetable_entries',
+      'fee_items','student_discounts','student_invoices','invoice_lines',
+      'invoice_installments','student_payments','payment_allocations','finance_corrections');
+  if n <> 27 then raise exception 'T20d service_role grants cover % of 27 phase07-11 tables', n; end if; passed := passed + 1;
+  if has_function_privilege('anon', 'public.guard_grade_score()', 'execute')
+     or has_function_privilege('authenticated', 'public.guard_grade_score()', 'execute')
+     or has_function_privilege('authenticated', 'public.sync_organization_features(uuid,uuid)', 'execute')
+     or has_function_privilege('anon', 'public.rls_auto_enable()', 'execute')
+     or has_function_privilege('authenticated', 'public.rls_auto_enable()', 'execute') then
+    raise exception 'T20e internal/platform function execute not revoked';
+  end if; passed := passed + 1;
+  -- default privileges after hardening: a brand-new public table/function
+  -- inherits nothing for anon/authenticated/PUBLIC.
+  execute 'create table public.t20_default_privilege_probe (id integer)';
+  execute 'create function public.t20_default_privilege_probe_fn() returns integer language sql as $f$ select 1 $f$';
+  -- (new functions still get built-in PUBLIC execute from PostgreSQL itself;
+  -- that is revoked per function in each migration, enforced by check:sql)
+  select count(*) into n from pg_proc pr
+    cross join lateral aclexplode(coalesce(pr.proacl, '{}'::aclitem[])) a
+   where pr.proname = 't20_default_privilege_probe_fn'
+     and a.grantee in (select oid from pg_roles where rolname in ('anon', 'authenticated'));
+  if has_table_privilege('anon', 'public.t20_default_privilege_probe', 'select')
+     or has_table_privilege('authenticated', 'public.t20_default_privilege_probe', 'insert')
+     or n <> 0 then
+    raise exception 'T20f default privileges still auto-grant new public objects';
+  end if; passed := passed + 1;
+  execute 'drop function public.t20_default_privilege_probe_fn()';
+  execute 'drop table public.t20_default_privilege_probe';
+
+  -- plan gate: starter org B has school modules (seeded in every plan) but
+  -- not audit; growth org A has audit. create_organization must not enable
+  -- out-of-plan features, and the owner cannot unlock them directly.
+  select count(*) into n from public.organization_features
+   where organization_id = org_b and enabled
+     and feature_key in ('academics','attendance','grades','timetable','finance');
+  if n <> 5 then raise exception 'T20g starter org school modules enabled = %', n; end if; passed := passed + 1;
+  select count(*) into n from public.organization_features
+   where organization_id = org_b and feature_key = 'audit' and enabled;
+  if n <> 0 then raise exception 'T20h starter org got audit outside its plan'; end if; passed := passed + 1;
+  select count(*) into n from public.organization_features
+   where organization_id = org_a and feature_key = 'audit' and enabled;
+  if n <> 1 then raise exception 'T20i growth org missing in-plan audit'; end if; passed := passed + 1;
+  perform set_config('request.jwt.claims', json_build_object('sub', ub, 'email', 'owner-b@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  begin
+    insert into public.organization_features (organization_id, feature_key, enabled)
+    values (org_b, 'audit', true)
+    on conflict (organization_id, feature_key) do update set enabled = true;
+    ok := false;
+  exception when others then ok := true; end;
+  if not ok then raise exception 'T20j owner unlocked out-of-plan feature directly'; end if; passed := passed + 1;
+  execute 'reset role';
+  -- plan change re-gates: downgrading A to starter disables audit, keeps
+  -- school modules, and preserves an in-plan owner toggle (registration off
+  -- stays off after re-assigning the same plan).
+  update public.organization_features set enabled = false
+   where organization_id = org_a and feature_key = 'registration';
+  perform set_config('request.jwt.claims', json_build_object('sub', admin_id, 'email', 'admin@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  perform public.platform_assign_subscription(org_a, plan_starter, 'active', current_date + 365, null, null);
+  execute 'reset role';
+  select count(*) into n from public.organization_features
+   where organization_id = org_a and enabled and feature_key = 'audit';
+  if n <> 0 then raise exception 'T20k downgrade left audit enabled'; end if; passed := passed + 1;
+  select count(*) into n from public.organization_features
+   where organization_id = org_a and enabled
+     and feature_key in ('academics','attendance','grades','timetable','finance');
+  if n <> 5 then raise exception 'T20l downgrade school modules enabled = %', n; end if; passed := passed + 1;
+  select count(*) into n from public.organization_features
+   where organization_id = org_a and feature_key = 'registration' and enabled;
+  if n <> 0 then raise exception 'T20m plan sync overwrote owner toggle'; end if; passed := passed + 1;
+
+
   raise exception 'TESTS_PASSED % (all changes rolled back)', passed;
 end $$;

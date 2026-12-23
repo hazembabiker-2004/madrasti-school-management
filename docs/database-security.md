@@ -9,10 +9,21 @@
   `bun run check:sql` (run in CI) fails on drift or on new SQL added to the
   legacy locations.
 - Apply order on a fresh database: phase-01 core, phase-01 grants, then
-  `supabase/migrations/*.sql` in filename order. CI does exactly this against
-  a throwaway Postgres (with `supabase/tests/ci_bootstrap.sql` standing in for
-  the Supabase-managed `auth`/`storage` schemas) and runs
-  `supabase/tests/tenant_isolation.sql`.
+  `supabase/migrations/*.sql` in filename order (06, 07, 08, 09, 10,
+  pre-live hardening `20261224043000`, 11). CI does exactly this against a
+  throwaway Postgres (`scripts/ci-db.sh`, with
+  `supabase/tests/ci_bootstrap.sql` standing in for the Supabase-managed
+  `auth`/`storage` schemas and mirroring Supabase default privileges) and
+  runs `tenant_isolation.sql` (167 assertions) plus
+  `pre_live_hardening.sql` (40), both with pinned counts.
+- When the phase-01 baseline lands inside `supabase/migrations/`
+  (`20261223233700`/`233701`), it is applied by the same filename order and
+  `docs/sql` is never applied again; `ci-db.sh` detects this automatically.
+  On the current live project (verified empty: no tables/migrations) the
+  baseline is **executed**, not marked with `migration repair` — repair is
+  only for a project where phase 01 already exists. The baseline package's
+  hash manifest must be regenerated on the final migration hashes after
+  this integration merges, before it is pushed.
 
 ## إعداد أول مدير للمنصة — First platform admin (secure bootstrap)
 
@@ -65,3 +76,34 @@ re-opened bootstrap.
 - Verify live Supabase Auth settings (email confirmation on, public sign-up
   restricted after setup) and that migrations were applied to the live
   project; CI proves the SQL on a throwaway database, not on production.
+
+## بوابة الباقة والمنح — Plan gate & grants (pre-live integration)
+
+- `sync_organization_features(org, plan)` (phase 06) is the single definition
+  of plan-gated modules: core features always on, non-core only when the
+  plan lists them. Every `create_organization` redefinition (06–11) and
+  `platform_assign_subscription` call it, so a phase copying
+  `create_organization` forward cannot silently drop the gate;
+  `check:sql` fails any redefinition that does not. Plan changes disable
+  out-of-plan features immediately and preserve owner toggles inside the
+  plan. School modules (academics/attendance/grades/timetable/finance) are
+  seeded into every plan by their phase migrations; narrowing a plan later
+  re-gates through the same sync.
+- Owners cannot unlock out-of-plan features directly:
+  `organization_features` insert/update policies require
+  `feature_in_current_plan()` for `enabled = true` (platform organization
+  managers keep an explicit override; disabling always works).
+- Every phase table (07–11, 27 tables) revokes Supabase default grants from
+  `public, anon, authenticated` before its intended grants and grants
+  `service_role` explicitly. Pre-live hardening additionally revokes
+  default privileges for future tables/sequences and explicit function
+  execute; PostgreSQL's built-in PUBLIC execute on new functions cannot be
+  removed by default privileges, so each function still revokes execute in
+  its own migration (`check:sql` enforces table/function revokes and pinned
+  `search_path` on security-definer functions).
+- `public.rls_auto_enable()` execute is revoked from anon/authenticated by
+  hardening when present (security-advisor warnings).
+- Rollback/compensation scripts for 06–11 and hardening live in
+  `supabase/rollback/` (strict reverse order, confirm flags, forward-fix
+  preferred after real data); `scripts/test-rollback.sh` rehearses
+  apply → suites → reverse rollback → re-apply → suites on a throwaway DB.

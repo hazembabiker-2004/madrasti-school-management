@@ -93,6 +93,80 @@ end $$;
 revoke execute on function public.accept_invitations() from public, anon;
 grant execute on function public.accept_invitations() to authenticated, service_role;
 
+
+-- ---------------------------------------------------------------- plan-gated features
+-- One definition of "which modules a plan unlocks", shared by every later
+-- create_organization redefinition and by platform_assign_subscription, so
+-- the gate cannot be silently dropped when a phase copies create_organization
+-- forward (the pre-live review found exactly that in phases 06 and 11).
+-- Core features are always on; non-core features require the plan to list
+-- them. Sync inserts missing in-plan features enabled, disables enabled
+-- out-of-plan features, and preserves owner toggles inside the plan.
+create or replace function public.sync_organization_features(_org uuid, _plan_id uuid)
+returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.organization_features (organization_id, feature_key, enabled)
+  select _org, f.key, true
+    from public.platform_features f
+    join public.subscription_plans p on p.id = _plan_id
+   where f.is_available and (f.is_core or p.features ? f.key)
+  on conflict (organization_id, feature_key) do nothing;
+  update public.organization_features ofeat
+     set enabled = false, updated_at = now()
+    from public.platform_features f, public.subscription_plans p
+   where ofeat.organization_id = _org and ofeat.feature_key = f.key
+     and p.id = _plan_id and ofeat.enabled
+     and not f.is_core and not (p.features ? f.key);
+end $$;
+revoke execute on function public.sync_organization_features(uuid, uuid)
+  from public, anon, authenticated;
+grant execute on function public.sync_organization_features(uuid, uuid) to service_role;
+
+-- Policy helper: may this organization enable this feature under its current
+-- (trialing/active/past_due, latest period_end) subscription? Core features
+-- always may; with no current subscription only core features may.
+create or replace function public.feature_in_current_plan(_org uuid, _feature_key text)
+returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from public.platform_features f
+     where f.key = _feature_key and f.is_available
+       and (f.is_core or exists (
+         select 1 from (
+           select p.features as plan_features
+             from public.subscriptions s
+             join public.subscription_plans p on p.id = s.plan_id
+            where s.organization_id = _org
+              and s.status in ('trialing', 'active', 'past_due')
+            order by s.period_end desc, s.created_at desc
+            limit 1) current_plan
+          where current_plan.plan_features ? f.key)))
+$$;
+revoke execute on function public.feature_in_current_plan(uuid, text) from public, anon;
+grant execute on function public.feature_in_current_plan(uuid, text)
+  to authenticated, service_role;
+
+-- Owners may toggle modules inside their plan, never unlock outside it:
+-- enabling requires the feature to be core or in the current plan (platform
+-- organization managers keep an explicit override). Disabling always works.
+drop policy if exists organization_features_insert on public.organization_features;
+create policy organization_features_insert on public.organization_features
+  for insert to authenticated
+  with check (
+    (public.has_permission(organization_id, 'organizations.manage')
+     and (not enabled or public.feature_in_current_plan(organization_id, feature_key)))
+    or (select public.has_platform_permission('platform.organizations.manage')));
+drop policy if exists organization_features_update on public.organization_features;
+create policy organization_features_update on public.organization_features
+  for update to authenticated
+  using (public.has_permission(organization_id, 'organizations.manage')
+         or (select public.has_platform_permission('platform.organizations.manage')))
+  with check (
+    (public.has_permission(organization_id, 'organizations.manage')
+     and (not enabled or public.feature_in_current_plan(organization_id, feature_key)))
+    or (select public.has_platform_permission('platform.organizations.manage')));
+
 -- ---------------------------------------------------------------- platform RPC coherence
 -- Partial platform grants must compose safely: acting on organizations
 -- requires seeing them, creating a tenant (which also creates a subscription
@@ -129,8 +203,7 @@ begin
   insert into public.organization_settings (organization_id) values (_org);
   insert into public.subscriptions (organization_id, plan_id, status, period_start, period_end, created_by)
   values (_org, _plan_id, 'active', current_date, (current_date + make_interval(months => _period_months))::date, auth.uid());
-  insert into public.organization_features (organization_id, feature_key, enabled)
-  select _org, f.key, true from public.platform_features f where f.is_available;
+  perform public.sync_organization_features(_org, _plan_id);
 
   -- Starter roles, copied into the organization so each tenant can reshape them.
   for _r in select * from (values
@@ -212,6 +285,9 @@ begin
   insert into public.subscriptions (organization_id, plan_id, status, period_start, period_end, max_branches_override, max_users_override, created_by)
   values (_org, _plan_id, _status, current_date, _period_end, _max_branches, _max_users, auth.uid())
   returning id into _id;
+  -- Plan change re-gates modules immediately: out-of-plan features disable,
+  -- newly included features appear enabled, in-plan toggles are preserved.
+  perform public.sync_organization_features(_org, _plan_id);
   return _id;
 end $$;
 revoke execute on function public.platform_assign_subscription(uuid,uuid,text,date,integer,integer) from public, anon;

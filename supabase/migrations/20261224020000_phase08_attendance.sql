@@ -21,6 +21,12 @@ on conflict (key) do nothing;
 insert into public.platform_features (key, name_ar, name_en, is_core, is_available, sort_order)
 values ('attendance','الحضور والغياب','Attendance',false,true,13)
 on conflict (key) do update set is_available = true;
+-- The module ships in every seeded plan (existing tenants are enabled below);
+-- narrowing a plan later re-gates through sync_organization_features. Without
+-- this, plan-gated create_organization would starve new tenants of the module.
+update public.subscription_plans
+   set features = features || '["attendance"]'::jsonb
+ where not (features ? 'attendance');
 insert into public.organization_features (organization_id, feature_key, enabled)
 select o.id, 'attendance', true from public.organizations o
 on conflict (organization_id, feature_key) do nothing;
@@ -464,6 +470,11 @@ create trigger attendance_records_set_updated_at before update on public.attenda
   for each row execute function public.set_updated_at();
 
 -- Read-only for authenticated; every write is an RPC above.
+-- Revoke Supabase default privileges (and PUBLIC) before the intended grant.
+revoke all on public.attendance_sessions, public.attendance_records,
+  public.attendance_corrections from public, anon, authenticated;
+grant all on public.attendance_sessions, public.attendance_records,
+  public.attendance_corrections to service_role;
 grant select on public.attendance_sessions, public.attendance_records,
   public.attendance_corrections to authenticated;
 
@@ -528,8 +539,7 @@ begin
   insert into public.organization_settings (organization_id) values (_org);
   insert into public.subscriptions (organization_id, plan_id, status, period_start, period_end, created_by)
   values (_org, _plan_id, 'active', current_date, (current_date + make_interval(months => _period_months))::date, auth.uid());
-  insert into public.organization_features (organization_id, feature_key, enabled)
-  select _org, f.key, true from public.platform_features f where f.is_available;
+  perform public.sync_organization_features(_org, _plan_id);
 
   for _r in select * from (values
       ('owner', 'مالك المؤسسة', 'Organization owner', true),
