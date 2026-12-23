@@ -1,0 +1,34 @@
+import type { Ctx } from "@/lib/session";
+
+/** Where a visitor belongs, given session + database context. Pure for testing. */
+export type Destination = "/login" | "/setup" | "/dashboard";
+
+export function destinationFor(
+  hasSession: boolean,
+  ctx: Pick<Ctx, "needs_setup"> | null,
+): Destination {
+  if (!hasSession) return "/login";
+  if (ctx?.needs_setup) return "/setup";
+  return "/dashboard";
+}
+
+export type LoginErrors = { email?: "invalidEmail"; password?: "shortPassword" };
+
+export function validateLogin(email: string, password: string): LoginErrors {
+  const errors: LoginErrors = {};
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) errors.email = "invalidEmail";
+  if (password.length < 6) errors.password = "shortPassword";
+  return errors;
+}
+
+/** Invitations are only claimed for a confirmed email (see progress/security notes). */
+export function mayAcceptInvitations(
+  user: { email_confirmed_at?: string | null } | null | undefined,
+): boolean {
+  return Boolean(user?.email_confirmed_at);
+}
+
+export function isAlreadyClaimed(error: unknown): boolean {
+  const message = (error as { message?: unknown } | null)?.message;
+  return typeof message === "string" && message.includes("ALREADY_CLAIMED");
+}

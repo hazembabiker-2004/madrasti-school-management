@@ -1,0 +1,153 @@
+import { Link, useRouterState } from "@tanstack/react-router";
+import {
+  Bell,
+  Building2,
+  CircleHelp,
+  LayoutDashboard,
+  LogOut,
+  Moon,
+  Search,
+  Settings2,
+  Sun,
+} from "lucide-react";
+import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+
+import { Brand } from "@/components/app/Brand";
+import { Button } from "@/components/ui/button";
+import { usePrefs } from "@/lib/prefs";
+import { useSignOut } from "@/lib/session";
+import { cn } from "@/lib/utils";
+
+const NAV = [
+  { to: "/dashboard", key: "nav.dashboard", icon: LayoutDashboard },
+  { to: "/setup", key: "nav.setup", icon: Settings2 },
+] as const;
+
+/**
+ * Original Madrasti shell: grouped sidebar (right in RTL), command-search
+ * header with notifications/help/language/theme/account. Inspired by modern
+ * school-SaaS patterns; no third-party assets or layouts copied.
+ */
+export function AppShell({
+  title,
+  subtitle,
+  children,
+}: {
+  title: string;
+  subtitle?: string;
+  children: ReactNode;
+}) {
+  const { t } = useTranslation();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const { lang, theme, setLang, setTheme } = usePrefs();
+  const signOut = useSignOut();
+
+  return (
+    <div className="min-h-screen bg-background text-foreground lg:grid lg:grid-cols-[17rem_1fr]">
+      <aside className="bg-sidebar text-sidebar-foreground lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col">
+        <div className="flex items-center justify-between gap-3 px-5 py-5">
+          <Brand />
+        </div>
+        <nav aria-label={t("nav.overview")} className="px-3 pb-5 lg:flex-1">
+          <p className="px-2 pb-2 text-xs font-semibold uppercase tracking-wide opacity-60">
+            {t("nav.overview")}
+          </p>
+          <ul className="flex gap-1 lg:flex-col">
+            {NAV.map((item) => {
+              const active = pathname === item.to;
+              const Icon = item.icon;
+              return (
+                <li key={item.to}>
+                  <Link
+                    to={item.to}
+                    aria-current={active ? "page" : undefined}
+                    className={cn(
+                      "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
+                      active
+                        ? "bg-sidebar-accent text-sidebar-accent-foreground"
+                        : "opacity-80 hover:bg-sidebar-accent/60 hover:opacity-100",
+                    )}
+                  >
+                    <Icon className="size-4 shrink-0" aria-hidden />
+                    {t(item.key)}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+          <p className="px-2 pb-2 pt-6 text-xs font-semibold uppercase tracking-wide opacity-60">
+            {t("nav.organization")}
+          </p>
+          <p className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm opacity-50">
+            <Building2 className="size-4 shrink-0" aria-hidden />
+            {t("dashboard.organizations")} · {t("common.soon")}
+          </p>
+        </nav>
+        <div className="hidden px-5 py-4 text-xs opacity-60 lg:block">{t("common.tagline")}</div>
+      </aside>
+
+      <div className="min-w-0">
+        <header className="sticky top-0 z-20 flex items-center gap-2 border-b bg-background/85 px-4 py-3 backdrop-blur sm:px-6">
+          <button
+            type="button"
+            disabled
+            title={`${t("common.search")} · ${t("common.soon")}`}
+            className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-xl border bg-card px-3 text-sm text-muted-foreground sm:max-w-md"
+          >
+            <Search className="size-4 shrink-0" aria-hidden />
+            <span className="truncate">{t("common.search")}</span>
+            <kbd
+              className="ms-auto hidden rounded border bg-muted px-1.5 text-[11px] sm:inline"
+              dir="ltr"
+            >
+              ⌘K
+            </kbd>
+          </button>
+          <div className="ms-auto flex items-center gap-1">
+            <Button variant="ghost" size="icon" disabled aria-label={t("common.notifications")}>
+              <Bell className="size-5" aria-hidden />
+            </Button>
+            <Button variant="ghost" size="icon" disabled aria-label={t("common.help")}>
+              <CircleHelp className="size-5" aria-hidden />
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={t("common.language")}
+              onClick={() => setLang(lang === "ar" ? "en" : "ar")}
+            >
+              {lang === "ar" ? "EN" : "عربي"}
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={t("common.theme")}
+              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+            >
+              {theme === "dark" ? (
+                <Sun className="size-5" aria-hidden />
+              ) : (
+                <Moon className="size-5" aria-hidden />
+              )}
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => void signOut()}>
+              <LogOut className="size-4 rtl:-scale-x-100" aria-hidden />
+              <span className="hidden sm:inline">{t("common.signOut")}</span>
+            </Button>
+          </div>
+        </header>
+
+        <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
+          <div className="mb-6">
+            <h1 className="text-2xl font-bold leading-tight sm:text-3xl">{title}</h1>
+            {subtitle ? (
+              <p className="mt-1 text-sm leading-6 text-muted-foreground">{subtitle}</p>
+            ) : null}
+          </div>
+          {children}
+        </main>
+      </div>
+    </div>
+  );
+}
