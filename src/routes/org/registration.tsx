@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { Hash, Pencil, Plus, Power, Search, Ticket } from "lucide-react";
+import { Hash, Layers, Pencil, Plus, Power, Search, Ticket } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -191,15 +191,54 @@ function Registration({ orgId }: { orgId: string }) {
         </Alert>
       ) : null}
 
+      <div className="grid gap-4 sm:grid-cols-3">
+        {[
+          {
+            label: t("registration.schemes"),
+            value: schemes.data?.length ?? 0,
+            icon: Layers,
+          },
+          {
+            label: t("registration.active"),
+            value: (schemes.data ?? []).filter((s) => s.is_active).length,
+            icon: Power,
+          },
+          {
+            label: t("registration.manualAllowed"),
+            value: (schemes.data ?? []).filter((s) => s.allow_manual).length,
+            icon: Hash,
+          },
+        ].map(({ label, value, icon: Icon }) => (
+          <section
+            key={label}
+            className="flex items-center gap-4 rounded-3xl border bg-card p-5 shadow-[var(--shadow-card)] transition-shadow hover:shadow-[var(--shadow-pop)]"
+          >
+            <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-accent text-accent-foreground">
+              <Icon className="size-5" aria-hidden />
+            </span>
+            <span>
+              <span className="block text-2xl font-bold leading-none tabular-nums">{value}</span>
+              <span className="mt-1 block text-sm text-muted-foreground">{label}</span>
+            </span>
+          </section>
+        ))}
+      </div>
+
       <Tabs defaultValue="schemes">
-        <TabsList>
-          <TabsTrigger value="schemes">{t("registration.schemes")}</TabsTrigger>
-          <TabsTrigger value="issued">{t("registration.issued")}</TabsTrigger>
-          <TabsTrigger value="codes">{t("registration.codes")}</TabsTrigger>
+        <TabsList className="h-auto max-w-full flex-wrap justify-start gap-1 overflow-x-auto rounded-full bg-muted/70 p-1">
+          <TabsTrigger value="schemes" className="rounded-full px-4 py-2">
+            {t("registration.schemes")}
+          </TabsTrigger>
+          <TabsTrigger value="issued" className="rounded-full px-4 py-2">
+            {t("registration.issued")}
+          </TabsTrigger>
+          <TabsTrigger value="codes" className="rounded-full px-4 py-2">
+            {t("registration.codes")}
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="schemes" className="space-y-5 pt-4">
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3 rounded-3xl border bg-card p-3 shadow-[var(--shadow-card)]">
             <div className="relative min-w-56 flex-1">
               <Search
                 className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
@@ -210,11 +249,14 @@ function Registration({ orgId }: { orgId: string }) {
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder={t("registration.searchSchemes")}
                 aria-label={t("registration.searchSchemes")}
-                className="ps-9"
+                className="h-11 rounded-xl ps-9"
               />
             </div>
             <Select value={entity} onValueChange={setEntity}>
-              <SelectTrigger className="w-44" aria-label={t("registration.colEntity")}>
+              <SelectTrigger
+                className="h-11 w-44 rounded-xl"
+                aria-label={t("registration.colEntity")}
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -227,7 +269,10 @@ function Registration({ orgId }: { orgId: string }) {
               </SelectContent>
             </Select>
             <Select value={state} onValueChange={setState}>
-              <SelectTrigger className="w-44" aria-label={t("registration.colState")}>
+              <SelectTrigger
+                className="h-11 w-44 rounded-xl"
+                aria-label={t("registration.colState")}
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -287,12 +332,14 @@ function Registration({ orgId }: { orgId: string }) {
                     return (
                       <TableRow key={scheme.id}>
                         <TableCell className="font-semibold">
-                          {scheme.name}
-                          {scheme.allow_manual ? (
-                            <Badge variant="outline" className="ms-2">
-                              {t("registration.manualAllowed")}
-                            </Badge>
-                          ) : null}
+                          <span className="flex flex-wrap items-center gap-2">
+                            {scheme.name}
+                            {scheme.allow_manual ? (
+                              <Badge variant="outline" className="rounded-full">
+                                {t("registration.manualAllowed")}
+                              </Badge>
+                            ) : null}
+                          </span>
                         </TableCell>
                         <TableCell>
                           {(ENTITY_TYPES as readonly string[]).includes(scheme.entity_type)
@@ -300,7 +347,10 @@ function Registration({ orgId }: { orgId: string }) {
                             : scheme.entity_type}
                         </TableCell>
                         <TableCell>
-                          <span dir="ltr" className="font-mono text-xs">
+                          <span
+                            dir="ltr"
+                            className="inline-block rounded-lg bg-accent px-2 py-1 font-mono text-xs font-semibold text-accent-foreground"
+                          >
                             {previewIdentifier(scheme, scheme.start_number)}
                           </span>
                         </TableCell>
@@ -338,7 +388,18 @@ function Registration({ orgId }: { orgId: string }) {
                           )}
                         </TableCell>
                         <TableCell>
-                          <Badge variant={scheme.is_active ? "default" : "secondary"}>
+                          <Badge
+                            variant={scheme.is_active ? "default" : "secondary"}
+                            className="gap-1.5 rounded-full"
+                          >
+                            <span
+                              aria-hidden
+                              className={
+                                scheme.is_active
+                                  ? "size-1.5 rounded-full bg-emerald-300"
+                                  : "size-1.5 rounded-full bg-muted-foreground/60"
+                              }
+                            />
                             {scheme.is_active
                               ? t("registration.active")
                               : t("registration.inactive")}
@@ -1096,7 +1157,7 @@ function IssuedTab({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3 rounded-3xl border bg-card p-3 shadow-[var(--shadow-card)]">
         <div className="relative min-w-56 flex-1">
           <Search
             className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
@@ -1110,7 +1171,7 @@ function IssuedTab({
             }}
             placeholder={t("registration.searchIssued")}
             aria-label={t("registration.searchIssued")}
-            className="ps-9"
+            className="h-11 rounded-xl ps-9"
           />
         </div>
         <Select
@@ -1120,7 +1181,7 @@ function IssuedTab({
             setPage(1);
           }}
         >
-          <SelectTrigger className="w-52" aria-label={t("registration.colScheme")}>
+          <SelectTrigger className="h-11 w-52 rounded-xl" aria-label={t("registration.colScheme")}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -1139,7 +1200,7 @@ function IssuedTab({
             setPage(1);
           }}
         >
-          <SelectTrigger className="w-44" aria-label={t("registration.colKind")}>
+          <SelectTrigger className="h-11 w-44 rounded-xl" aria-label={t("registration.colKind")}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -1187,13 +1248,19 @@ function IssuedTab({
                 {(issued.data?.rows ?? []).map((row) => (
                   <TableRow key={row.id}>
                     <TableCell>
-                      <span dir="ltr" className="font-mono text-sm font-semibold">
+                      <span
+                        dir="ltr"
+                        className="inline-block rounded-lg bg-accent px-2 py-1 font-mono text-sm font-semibold text-accent-foreground"
+                      >
                         {row.identifier}
                       </span>
                     </TableCell>
                     <TableCell>{schemeById.get(row.scheme_id)?.name ?? "—"}</TableCell>
                     <TableCell>
-                      <Badge variant={row.is_manual ? "outline" : "secondary"}>
+                      <Badge
+                        variant={row.is_manual ? "outline" : "secondary"}
+                        className="rounded-full"
+                      >
                         {row.is_manual
                           ? t("registration.kindManual")
                           : t("registration.kindGenerated")}
@@ -1221,7 +1288,7 @@ function IssuedTab({
               >
                 {t("registration.prevPage")}
               </Button>
-              <span className="text-sm text-muted-foreground">
+              <span aria-live="polite" className="text-sm tabular-nums text-muted-foreground">
                 {t("registration.pageOf", { page, pages })}
               </span>
               <Button
@@ -1280,7 +1347,9 @@ function CodesTab({
 
   return (
     <div className="space-y-5">
-      <p className="text-sm leading-6 text-muted-foreground">{t("registration.codesHint")}</p>
+      <p className="rounded-3xl border bg-card p-4 text-sm leading-6 text-muted-foreground shadow-[var(--shadow-card)]">
+        {t("registration.codesHint")}
+      </p>
       {notice ? (
         <Alert>
           <AlertDescription>{notice}</AlertDescription>
@@ -1326,7 +1395,10 @@ function CodesTab({
                 return (
                   <TableRow key={code.id}>
                     <TableCell>
-                      <span dir="ltr" className="font-mono text-sm font-semibold">
+                      <span
+                        dir="ltr"
+                        className="inline-block rounded-lg bg-accent px-2 py-1 font-mono text-sm font-semibold tracking-wide text-accent-foreground"
+                      >
                         {code.code}
                       </span>
                     </TableCell>
@@ -1343,7 +1415,18 @@ function CodesTab({
                               ? "secondary"
                               : "outline"
                         }
+                        className="gap-1.5 rounded-full"
                       >
+                        <span
+                          aria-hidden
+                          className={
+                            status === "open"
+                              ? "size-1.5 rounded-full bg-emerald-300"
+                              : status === "used"
+                                ? "size-1.5 rounded-full bg-amber-400"
+                                : "size-1.5 rounded-full bg-muted-foreground/60"
+                          }
+                        />
                         {t(`registration.codeState.${status}`)}
                       </Badge>
                     </TableCell>

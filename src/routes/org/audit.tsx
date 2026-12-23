@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { Search, ShieldCheck } from "lucide-react";
+import { Activity, ScrollText, Search, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -58,14 +58,20 @@ function Audit({ orgId }: { orgId: string }) {
   const { t } = useTranslation();
   return (
     <div className="space-y-5">
-      <Alert>
-        <ShieldCheck className="size-4" aria-hidden />
-        <AlertDescription>{t("audit.readOnly")}</AlertDescription>
+      <Alert className="rounded-3xl border-primary/20 bg-gradient-to-l from-accent/80 to-card shadow-[var(--shadow-card)]">
+        <ShieldCheck className="size-5 text-primary" aria-hidden />
+        <AlertDescription className="leading-6">{t("audit.readOnly")}</AlertDescription>
       </Alert>
       <Tabs defaultValue="audit">
-        <TabsList>
-          <TabsTrigger value="audit">{t("audit.auditTab")}</TabsTrigger>
-          <TabsTrigger value="activity">{t("audit.activityTab")}</TabsTrigger>
+        <TabsList className="h-auto max-w-full flex-wrap justify-start gap-1 rounded-full bg-muted/70 p-1">
+          <TabsTrigger value="audit" className="gap-2 rounded-full px-4 py-2">
+            <ScrollText className="size-4" aria-hidden />
+            {t("audit.auditTab")}
+          </TabsTrigger>
+          <TabsTrigger value="activity" className="gap-2 rounded-full px-4 py-2">
+            <Activity className="size-4" aria-hidden />
+            {t("audit.activityTab")}
+          </TabsTrigger>
         </TabsList>
         <TabsContent value="audit" className="pt-4">
           <AuditTab orgId={orgId} />
@@ -95,7 +101,9 @@ function Pager({
       <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => onPage(page - 1)}>
         {t("audit.prevPage")}
       </Button>
-      <span className="text-sm text-muted-foreground">{t("audit.pageOf", { page, pages })}</span>
+      <span aria-live="polite" className="text-sm tabular-nums text-muted-foreground">
+        {t("audit.pageOf", { page, pages })}
+      </span>
       <Button variant="outline" size="sm" disabled={page >= pages} onClick={() => onPage(page + 1)}>
         {t("audit.nextPage")}
       </Button>
@@ -123,7 +131,7 @@ function SearchBox({
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         aria-label={placeholder}
-        className="ps-9"
+        className="h-11 rounded-xl ps-9"
       />
     </div>
   );
@@ -144,7 +152,7 @@ function DetailsCell({ metadata }: { metadata: unknown }) {
         {open ? t("audit.hideDetails") : t("audit.showDetails")}
       </Button>
       {open ? (
-        <dl className="mt-2 space-y-1 text-xs">
+        <dl className="mt-2 space-y-1.5 rounded-2xl bg-muted/50 p-3 text-xs">
           {entries.map(([key, value]) => (
             <div key={key} className="flex flex-wrap gap-2">
               <dt dir="ltr" className="font-mono font-semibold">
@@ -173,7 +181,7 @@ function AuditTab({ orgId }: { orgId: string }) {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3 rounded-3xl border bg-card p-3 shadow-[var(--shadow-card)]">
         <SearchBox
           value={query}
           placeholder={t("audit.searchAudit")}
@@ -189,7 +197,7 @@ function AuditTab({ orgId }: { orgId: string }) {
             setPage(1);
           }}
         >
-          <SelectTrigger className="w-56" aria-label={t("audit.colEntity")}>
+          <SelectTrigger className="h-11 w-56 rounded-xl" aria-label={t("audit.colEntity")}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -236,7 +244,9 @@ function AuditTab({ orgId }: { orgId: string }) {
                   const knownOp = ["insert", "update", "delete"].includes(op);
                   return (
                     <TableRow key={row.id}>
-                      <TableCell className="whitespace-nowrap">{fmtDate(row.created_at)}</TableCell>
+                      <TableCell className="whitespace-nowrap tabular-nums text-muted-foreground">
+                        {fmtDate(row.created_at)}
+                      </TableCell>
                       <TableCell>
                         <Badge
                           variant={
@@ -246,7 +256,18 @@ function AuditTab({ orgId }: { orgId: string }) {
                                 ? "default"
                                 : "secondary"
                           }
+                          className="gap-1.5 rounded-full"
                         >
+                          <span
+                            aria-hidden
+                            className={
+                              op === "delete"
+                                ? "size-1.5 rounded-full bg-red-200"
+                                : op === "insert"
+                                  ? "size-1.5 rounded-full bg-emerald-300"
+                                  : "size-1.5 rounded-full bg-amber-400"
+                            }
+                          />
                           {knownOp ? t(`audit.op.${op}`) : op || row.action}
                         </Badge>
                         <span dir="ltr" className="ms-2 font-mono text-xs text-muted-foreground">
@@ -296,7 +317,7 @@ function ActivityTab({ orgId }: { orgId: string }) {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3 rounded-3xl border bg-card p-3 shadow-[var(--shadow-card)]">
         <SearchBox
           value={query}
           placeholder={t("audit.searchActivity")}
@@ -335,7 +356,9 @@ function ActivityTab({ orgId }: { orgId: string }) {
               <TableBody>
                 {(activity.data?.rows ?? []).map((row) => (
                   <TableRow key={row.id}>
-                    <TableCell className="whitespace-nowrap">{fmtDate(row.created_at)}</TableCell>
+                    <TableCell className="whitespace-nowrap tabular-nums text-muted-foreground">
+                      {fmtDate(row.created_at)}
+                    </TableCell>
                     <TableCell>
                       <span dir="ltr" className="font-mono text-sm">
                         {row.activity}

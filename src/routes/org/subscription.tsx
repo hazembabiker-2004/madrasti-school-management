@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { AlertTriangle, CreditCard } from "lucide-react";
+import { AlertTriangle, CalendarClock, CreditCard, Sparkles } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -122,9 +122,9 @@ function Subscription({ orgId }: { orgId: string }) {
         </Alert>
       ) : null}
 
-      <section className="rounded-3xl border bg-card p-5 shadow-[var(--shadow-card)] sm:p-6">
+      <section className="overflow-hidden rounded-3xl border bg-gradient-to-l from-accent/90 via-card to-card p-5 shadow-[var(--shadow-card)] sm:p-6">
         <div className="flex flex-wrap items-start gap-4">
-          <span className="grid size-11 place-items-center rounded-2xl bg-accent text-accent-foreground">
+          <span className="grid size-12 place-items-center rounded-2xl bg-primary text-primary-foreground shadow-[var(--shadow-pop)]">
             <CreditCard className="size-5" aria-hidden />
           </span>
           <div className="min-w-0 flex-1">
@@ -132,12 +132,14 @@ function Subscription({ orgId }: { orgId: string }) {
             {current && currentPlan ? (
               <>
                 <div className="mt-1 flex flex-wrap items-center gap-2">
-                  <h2 className="text-xl font-bold">
+                  <h2 className="text-2xl font-bold tracking-tight">
                     {i18n.language === "ar" ? currentPlan.name_ar : currentPlan.name_en}
                   </h2>
                   <SubscriptionBadge status={current.status} />
                   {current.status === "past_due" ? (
-                    <Badge variant="destructive">{t("subscription.status.past_due")}</Badge>
+                    <Badge variant="destructive" className="rounded-full">
+                      {t("subscription.status.past_due")}
+                    </Badge>
                   ) : null}
                 </div>
                 <p className="mt-1 text-sm leading-6 text-muted-foreground">
@@ -162,6 +164,16 @@ function Subscription({ orgId }: { orgId: string }) {
                     </>
                   ) : null}
                 </p>
+                {days !== null ? (
+                  <p className="mt-3 inline-flex items-center gap-2 rounded-full bg-card/80 px-3 py-1.5 text-xs font-semibold shadow-[var(--shadow-card)]">
+                    <CalendarClock className="size-4 text-primary" aria-hidden />
+                    {days > 0
+                      ? t("subscription.daysLeft", { count: days })
+                      : days === 0
+                        ? t("subscription.endsToday")
+                        : t("subscription.endedDaysAgo", { count: -days })}
+                  </p>
+                ) : null}
                 {current.notes ? (
                   <p className="mt-1 text-sm leading-6 text-muted-foreground">{current.notes}</p>
                 ) : null}
@@ -198,7 +210,7 @@ function Subscription({ orgId }: { orgId: string }) {
           />
           <section className="rounded-3xl border bg-card p-5 shadow-[var(--shadow-card)]">
             <p className="text-sm text-muted-foreground">{t("subscription.studentsLimit")}</p>
-            <p className="mt-2 text-3xl font-bold leading-none">
+            <p className="mt-2 text-3xl font-bold leading-none tabular-nums">
               {currentPlan?.max_students != null
                 ? fmtNumber(currentPlan.max_students)
                 : t("subscription.unlimited")}
@@ -234,11 +246,16 @@ function Subscription({ orgId }: { orgId: string }) {
                 {usage.map((row) => (
                   <TableRow key={row.id}>
                     <TableCell>
-                      <span dir="ltr" className="font-mono text-sm">
+                      <span
+                        dir="ltr"
+                        className="inline-block rounded-lg bg-accent px-2 py-1 font-mono text-xs font-semibold text-accent-foreground"
+                      >
                         {row.metric}
                       </span>
                     </TableCell>
-                    <TableCell>{fmtNumber(Number(row.value))}</TableCell>
+                    <TableCell className="font-semibold tabular-nums">
+                      {fmtNumber(Number(row.value))}
+                    </TableCell>
                     <TableCell>{fmtDate(row.measured_on)}</TableCell>
                   </TableRow>
                 ))}
@@ -269,7 +286,7 @@ function Subscription({ orgId }: { orgId: string }) {
               <TableBody>
                 {view.invoices.map((invoice) => (
                   <TableRow key={invoice.id}>
-                    <TableCell className="font-semibold">
+                    <TableCell className="font-semibold tabular-nums">
                       {fmtNumber(Number(invoice.amount))} {invoice.currency_code}
                     </TableCell>
                     <TableCell>
@@ -281,7 +298,18 @@ function Subscription({ orgId }: { orgId: string }) {
                               ? "secondary"
                               : "outline"
                         }
+                        className="gap-1.5 rounded-full"
                       >
+                        <span
+                          aria-hidden
+                          className={
+                            invoice.status === "paid"
+                              ? "size-1.5 rounded-full bg-emerald-300"
+                              : invoice.status === "open"
+                                ? "size-1.5 rounded-full bg-amber-400"
+                                : "size-1.5 rounded-full bg-muted-foreground/60"
+                          }
+                        />
                         {(INVOICE_STATUSES as readonly string[]).includes(invoice.status)
                           ? t(`subscription.invoiceStatus.${invoice.status}`)
                           : invoice.status}
@@ -304,7 +332,10 @@ function Subscription({ orgId }: { orgId: string }) {
 
       <section className="space-y-3">
         <div>
-          <h2 className="text-lg font-bold">{t("subscription.features")}</h2>
+          <h2 className="flex items-center gap-2 text-lg font-bold">
+            <Sparkles className="size-5 text-primary" aria-hidden />
+            {t("subscription.features")}
+          </h2>
           <p className="text-sm leading-6 text-muted-foreground">
             {t("subscription.featuresHint")}
           </p>
@@ -317,7 +348,7 @@ function Subscription({ orgId }: { orgId: string }) {
             return (
               <section
                 key={feature.key}
-                className="flex items-start justify-between gap-4 rounded-3xl border bg-card p-5 shadow-[var(--shadow-card)]"
+                className="flex items-start justify-between gap-4 rounded-3xl border bg-card p-5 shadow-[var(--shadow-card)] transition-shadow hover:shadow-[var(--shadow-pop)]"
               >
                 <div className="min-w-0">
                   <p className="font-semibold">
@@ -325,17 +356,32 @@ function Subscription({ orgId }: { orgId: string }) {
                   </p>
                   <div className="mt-2 flex flex-wrap gap-1">
                     {feature.is_core ? (
-                      <Badge variant="secondary">{t("subscription.featureCore")}</Badge>
+                      <Badge variant="secondary" className="rounded-full">
+                        {t("subscription.featureCore")}
+                      </Badge>
                     ) : null}
                     {!feature.is_available ? (
-                      <Badge variant="outline">{t("subscription.featureUnavailable")}</Badge>
+                      <Badge variant="outline" className="rounded-full">
+                        {t("subscription.featureUnavailable")}
+                      </Badge>
                     ) : null}
-                    <Badge variant={inPlan ? "default" : "outline"}>
+                    <Badge variant={inPlan ? "default" : "outline"} className="rounded-full">
                       {inPlan
                         ? t("subscription.featureInPlan")
                         : t("subscription.featureNotInPlan")}
                     </Badge>
-                    <Badge variant={enabled ? "default" : "secondary"}>
+                    <Badge
+                      variant={enabled ? "default" : "secondary"}
+                      className="gap-1.5 rounded-full"
+                    >
+                      <span
+                        aria-hidden
+                        className={
+                          enabled
+                            ? "size-1.5 rounded-full bg-emerald-300"
+                            : "size-1.5 rounded-full bg-muted-foreground/60"
+                        }
+                      />
                       {enabled
                         ? t("subscription.featureEnabled")
                         : t("subscription.featureDisabled")}
@@ -422,7 +468,20 @@ function SubscriptionBadge({ status }: { status: string }) {
               ? "secondary"
               : "outline"
       }
+      className="gap-1.5 rounded-full"
     >
+      <span
+        aria-hidden
+        className={
+          status === "active"
+            ? "size-1.5 rounded-full bg-emerald-300"
+            : status === "past_due"
+              ? "size-1.5 rounded-full bg-red-200"
+              : status === "trialing"
+                ? "size-1.5 rounded-full bg-amber-400"
+                : "size-1.5 rounded-full bg-muted-foreground/60"
+        }
+      />
       {known ? t(`subscription.status.${status}`) : status}
     </Badge>
   );
@@ -441,19 +500,21 @@ function LimitCard({
 }) {
   const { t } = useTranslation();
   return (
-    <section className="rounded-3xl border bg-card p-5 shadow-[var(--shadow-card)]">
+    <section className="rounded-3xl border bg-card p-5 shadow-[var(--shadow-card)] transition-shadow hover:shadow-[var(--shadow-pop)]">
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">{label}</p>
         {state.reached ? (
-          <Badge variant="destructive">
+          <Badge variant="destructive" className="rounded-full">
             <AlertTriangle className="size-3" aria-hidden />
             {t("subscription.limitReached")}
           </Badge>
         ) : state.near ? (
-          <Badge variant="secondary">{t("subscription.limitNear")}</Badge>
+          <Badge variant="secondary" className="rounded-full">
+            {t("subscription.limitNear")}
+          </Badge>
         ) : null}
       </div>
-      <p className="mt-2 text-3xl font-bold leading-none">
+      <p className="mt-2 text-3xl font-bold leading-none tabular-nums">
         {state.limit === null
           ? `${fmtNumber(state.used)} · ${t("subscription.unlimited")}`
           : t("subscription.usedOf", {
@@ -472,7 +533,7 @@ function LimitCard({
         >
           <div
             className={cn(
-              "h-full rounded-full",
+              "h-full rounded-full transition-[width] duration-500 motion-reduce:transition-none",
               state.reached ? "bg-destructive" : state.near ? "bg-warning" : "bg-primary",
             )}
             style={{ width: `${state.percent}%` }}
