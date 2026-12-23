@@ -2,25 +2,43 @@ import * as React from "react";
 
 import { cn } from "@/lib/utils";
 
-const Table = React.forwardRef<HTMLTableElement, React.HTMLAttributes<HTMLTableElement>>(
-  ({ className, ...props }, ref) => (
-    <div className="relative max-h-[70vh] w-full overflow-auto overscroll-contain">
+export interface TableProps extends React.HTMLAttributes<HTMLTableElement> {
+  /** Opt in to a capped-height scroll region (pair with a sticky TableHeader). */
+  scrollable?: boolean;
+}
+
+const Table = React.forwardRef<HTMLTableElement, TableProps>(
+  ({ className, scrollable = false, ...props }, ref) => (
+    <div
+      className={cn(
+        "relative w-full overflow-auto",
+        scrollable && "max-h-[70vh] overscroll-contain",
+      )}
+    >
       <table ref={ref} className={cn("w-full caption-bottom text-sm", className)} {...props} />
     </div>
   ),
 );
 Table.displayName = "Table";
 
-const TableHeader = React.forwardRef<
-  HTMLTableSectionElement,
-  React.HTMLAttributes<HTMLTableSectionElement>
->(({ className, ...props }, ref) => (
-  <thead
-    ref={ref}
-    className={cn("sticky top-0 z-10 bg-muted/80 backdrop-blur [&_tr]:border-b", className)}
-    {...props}
-  />
-));
+export interface TableHeaderProps extends React.HTMLAttributes<HTMLTableSectionElement> {
+  /** Opt in to a sticky header; only meaningful inside a scrollable Table. */
+  sticky?: boolean;
+}
+
+const TableHeader = React.forwardRef<HTMLTableSectionElement, TableHeaderProps>(
+  ({ className, sticky = false, ...props }, ref) => (
+    <thead
+      ref={ref}
+      className={cn(
+        "[&_tr]:border-b",
+        sticky && "sticky top-0 z-10 bg-muted/80 backdrop-blur",
+        className,
+      )}
+      {...props}
+    />
+  ),
+);
 TableHeader.displayName = "TableHeader";
 
 const TableBody = React.forwardRef<

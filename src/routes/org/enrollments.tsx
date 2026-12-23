@@ -264,8 +264,8 @@ function Enrollments({ orgId }: { orgId: string }) {
             {t("school.resultsCount", { count: filtered.length })}
           </p>
           <TableCard>
-            <Table>
-              <TableHeader>
+            <Table scrollable>
+              <TableHeader sticky>
                 <TableRow>
                   <TableHead>{t("school.colStudent")}</TableHead>
                   <TableHead>{t("school.colYear")}</TableHead>

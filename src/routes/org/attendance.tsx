@@ -550,7 +550,9 @@ function Sheet({ orgId }: { orgId: string }) {
             role="progressbar"
             aria-valuemin={0}
             aria-valuemax={100}
-            aria-valuenow={totals.rate ?? 0}
+            {...(totals.rate === null
+              ? { "aria-valuetext": "—" }
+              : { "aria-valuenow": totals.rate })}
             aria-label={t("attendance.rate")}
           >
             <div
@@ -567,8 +569,8 @@ function Sheet({ orgId }: { orgId: string }) {
           </p>
 
           <TableCard>
-            <Table>
-              <TableHeader>
+            <Table scrollable>
+              <TableHeader sticky>
                 <TableRow>
                   <TableHead className="w-10">#</TableHead>
                   <TableHead>{t("attendance.student")}</TableHead>
@@ -623,10 +625,10 @@ function Sheet({ orgId }: { orgId: string }) {
                               disabled={!editable}
                               aria-pressed={mark.status === status}
                               className={cn(
-                                "min-h-10 rounded-xl px-3.5",
+                                "min-h-11 rounded-xl px-3.5",
                                 mark.status === status &&
                                   status === "present" &&
-                                  "bg-success text-success-foreground hover:bg-success/90",
+                                  "bg-[color-mix(in_oklch,var(--success)_88%,black)] text-success-foreground hover:bg-[color-mix(in_oklch,var(--success)_82%,black)] dark:bg-success dark:hover:bg-success/90",
                                 mark.status === status &&
                                   status === "absent" &&
                                   "bg-destructive text-destructive-foreground hover:bg-destructive/90",
@@ -635,7 +637,7 @@ function Sheet({ orgId }: { orgId: string }) {
                                   "bg-warning text-warning-foreground hover:bg-warning/90",
                                 mark.status === status &&
                                   status === "excused" &&
-                                  "bg-secondary text-secondary-foreground hover:bg-secondary/80",
+                                  "bg-muted-foreground text-background hover:bg-muted-foreground/90",
                               )}
                               onClick={() =>
                                 setMark(mark.studentId, {
@@ -663,7 +665,7 @@ function Sheet({ orgId }: { orgId: string }) {
                           disabled={!editable || mark.status !== "late"}
                           aria-label={t("attendance.minutesLate")}
                           aria-invalid={rowError === "minutesLate"}
-                          className="h-10 w-24 rounded-lg tabular-nums"
+                          className="h-11 w-24 rounded-lg tabular-nums"
                           onChange={(e) => setMark(mark.studentId, { minutesLate: e.target.value })}
                         />
                       </TableCell>
@@ -672,7 +674,7 @@ function Sheet({ orgId }: { orgId: string }) {
                           value={mark.note}
                           disabled={!editable}
                           aria-label={t("attendance.note")}
-                          className="h-10 min-w-36 rounded-lg"
+                          className="h-11 min-w-36 rounded-lg"
                           onChange={(e) => setMark(mark.studentId, { note: e.target.value })}
                         />
                       </TableCell>
@@ -905,8 +907,8 @@ function Reports({ orgId }: { orgId: string }) {
         <>
           <h2 className="text-lg font-semibold">{t("attendance.summaryTitle")}</h2>
           <TableCard>
-            <Table>
-              <TableHeader>
+            <Table scrollable>
+              <TableHeader sticky>
                 <TableRow>
                   <TableHead>{t("attendance.student")}</TableHead>
                   <TableHead>{t("attendance.status.present")}</TableHead>
@@ -971,8 +973,8 @@ function Reports({ orgId }: { orgId: string }) {
           ) : (
             <>
               <TableCard>
-                <Table>
-                  <TableHeader>
+                <Table scrollable>
+                  <TableHeader sticky>
                     <TableRow>
                       <TableHead>{t("attendance.date")}</TableHead>
                       <TableHead>{t("attendance.student")}</TableHead>

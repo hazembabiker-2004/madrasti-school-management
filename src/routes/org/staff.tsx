@@ -262,8 +262,8 @@ function Staff({ orgId }: { orgId: string }) {
             {t("school.resultsCount", { count: filtered.length })}
           </p>
           <TableCard>
-            <Table>
-              <TableHeader>
+            <Table scrollable>
+              <TableHeader sticky>
                 <TableRow>
                   <TableHead>{t("school.colName")}</TableHead>
                   <TableHead>{t("school.colRegistration")}</TableHead>

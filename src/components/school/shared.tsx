@@ -18,20 +18,25 @@ import { schoolStatusVariant } from "@/lib/school";
 
 export const NONE = "__none__";
 
+// Dot colour follows the status itself, not the badge variant: only clearly
+// positive/negative states are coloured, everything else stays neutral.
+const STATUS_DOT: Record<string, string> = {
+  active: "bg-success",
+  enrolled: "bg-success",
+  accepted: "bg-success",
+  completed: "bg-success",
+  graduated: "bg-success",
+  rejected: "bg-current",
+  suspended: "bg-current",
+};
+
 export function SchoolStatusBadge({ status, group }: { status: string; group: string }) {
   const { t } = useTranslation();
-  const variant = schoolStatusVariant(status);
   return (
-    <Badge variant={variant}>
+    <Badge variant={schoolStatusVariant(status)}>
       <span
         aria-hidden
-        className={
-          variant === "destructive"
-            ? "size-1.5 rounded-full bg-current"
-            : variant === "default"
-              ? "size-1.5 rounded-full bg-success"
-              : "size-1.5 rounded-full bg-warning"
-        }
+        className={`size-1.5 rounded-full ${STATUS_DOT[status] ?? "bg-muted-foreground"}`}
       />
       {t(`school.${group}.${status}`, status)}
     </Badge>
