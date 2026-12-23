@@ -4,6 +4,7 @@ export const ar = {
     appName: "مدرستي",
     tagline: "منصة إدارة المدارس",
     skipToContent: "تخطَّ إلى المحتوى",
+    close: "إغلاق",
     loading: "جارٍ التحميل…",
     retry: "حاول مرة أخرى",
     goHome: "العودة إلى الرئيسية",

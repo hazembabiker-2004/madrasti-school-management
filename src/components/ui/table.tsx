@@ -33,7 +33,7 @@ const TableFooter = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <tfoot
     ref={ref}
-    className={cn("border-t bg-muted/50 font-medium [&>tr]:last:border-b-0", className)}
+    className={cn("border-t bg-muted font-medium [&>tr]:last:border-b-0", className)}
     {...props}
   />
 ));
@@ -60,7 +60,7 @@ const TableHead = React.forwardRef<
   <th
     ref={ref}
     className={cn(
-      "sticky top-0 z-10 h-11 bg-muted/70 px-3 text-start align-middle text-xs font-bold text-muted-foreground backdrop-blur [&:has([role=checkbox])]:ps-0 [&>[role=checkbox]]:translate-y-[2px]",
+      "h-11 bg-muted px-3 text-start align-middle text-xs font-bold text-muted-foreground [&:has([role=checkbox])]:ps-0 [&>[role=checkbox]]:translate-y-[2px]",
       className,
     )}
     {...props}

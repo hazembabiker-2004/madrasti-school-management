@@ -4,6 +4,7 @@ export const en = {
     appName: "Madrasti",
     tagline: "School management platform",
     skipToContent: "Skip to content",
+    close: "Close",
     loading: "Loading…",
     retry: "Try again",
     goHome: "Go home",

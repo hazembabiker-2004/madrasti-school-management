@@ -159,6 +159,8 @@
 
 /* Madrasti palette: deep navy, modern blue, soft neutrals. Overrides the starter tokens above. */
 @theme inline {
+  --color-overlay: var(--overlay);
+  --color-sidebar-deep: var(--sidebar-deep);
   --color-success: var(--success);
   --color-success-foreground: var(--success-foreground);
   --color-warning: var(--warning);
@@ -195,6 +197,8 @@
   --sidebar-accent: oklch(0.31 0.065 262);
   --sidebar-accent-foreground: oklch(0.99 0.003 250);
   --sidebar-border: oklch(0.32 0.05 262);
+  --sidebar-deep: oklch(0.19 0.06 262);
+  --overlay: oklch(0.17 0.04 262 / 0.55);
 }
 
 .dark {
@@ -226,6 +230,12 @@
   --sidebar-accent: oklch(0.24 0.045 262);
   --sidebar-accent-foreground: oklch(0.98 0.005 255);
   --sidebar-border: oklch(0.26 0.035 262);
+  --sidebar-deep: oklch(0.1 0.025 262);
+  --overlay: oklch(0.08 0.02 262 / 0.65);
+  /* Light primary/destructive surfaces in dark mode need dark foregrounds for AA contrast. */
+  --primary-foreground: oklch(0.16 0.035 262);
+  --sidebar-primary-foreground: oklch(0.16 0.035 262);
+  --destructive-foreground: oklch(0.16 0.03 25);
 }
 
 body {
@@ -236,9 +246,11 @@ body {
 :root {
   --radius: 0.875rem;
   --shadow-card:
-    0 1px 2px oklch(0.21 0.045 262 / 0.05), 0 12px 32px -16px oklch(0.21 0.045 262 / 0.18);
+    0 1px 2px color-mix(in oklch, var(--foreground) 5%, transparent),
+    0 12px 32px -16px color-mix(in oklch, var(--foreground) 18%, transparent);
   --shadow-pop:
-    0 4px 8px oklch(0.21 0.045 262 / 0.06), 0 20px 44px -16px oklch(0.21 0.045 262 / 0.28);
+    0 4px 8px color-mix(in oklch, var(--foreground) 6%, transparent),
+    0 20px 44px -16px color-mix(in oklch, var(--foreground) 28%, transparent);
 }
 .dark {
   --shadow-card: 0 1px 2px oklch(0 0 0 / 0.3), 0 12px 32px -16px oklch(0 0 0 / 0.55);
@@ -254,7 +266,7 @@ body {
     -webkit-font-smoothing: antialiased;
   }
   ::selection {
-    background: oklch(0.5 0.19 258 / 0.22);
+    background: color-mix(in oklch, var(--primary) 22%, transparent);
   }
   :focus-visible {
     outline: 2px solid var(--ring);
@@ -278,27 +290,35 @@ body {
 @layer base {
   body {
     background-image:
-      radial-gradient(60rem 30rem at 85% -10%, oklch(0.5 0.19 258 / 0.07), transparent 60%),
-      radial-gradient(50rem 26rem at -10% 0%, oklch(0.62 0.14 200 / 0.05), transparent 55%);
+      radial-gradient(
+        60rem 30rem at 85% -10%,
+        color-mix(in oklch, var(--primary) 7%, transparent),
+        transparent 60%
+      ),
+      radial-gradient(
+        50rem 26rem at -10% 0%,
+        color-mix(in oklch, var(--chart-2) 5%, transparent),
+        transparent 55%
+      );
     background-attachment: fixed;
   }
   .dark body {
     background-image: radial-gradient(
       60rem 30rem at 85% -10%,
-      oklch(0.62 0.17 258 / 0.1),
+      color-mix(in oklch, var(--primary) 10%, transparent),
       transparent 60%
     );
   }
   * {
     scrollbar-width: thin;
-    scrollbar-color: oklch(0.5 0.19 258 / 0.35) transparent;
+    scrollbar-color: color-mix(in oklch, var(--primary) 35%, transparent) transparent;
   }
   ::-webkit-scrollbar {
     width: 8px;
     height: 8px;
   }
   ::-webkit-scrollbar-thumb {
-    background: oklch(0.5 0.19 258 / 0.3);
+    background: color-mix(in oklch, var(--primary) 30%, transparent);
     border-radius: 999px;
   }
   ::-webkit-scrollbar-track {
@@ -315,11 +335,13 @@ body {
     transform: none;
   }
 }
-.animate-rise {
-  animation: madrasti-rise 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-@media (prefers-reduced-motion: reduce) {
+@layer utilities {
   .animate-rise {
-    animation: none;
+    animation: madrasti-rise 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .animate-rise {
+      animation: none;
+    }
   }
 }

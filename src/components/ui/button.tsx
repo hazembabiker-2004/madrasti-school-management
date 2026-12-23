@@ -10,7 +10,7 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          "bg-primary text-primary-foreground shadow-[0_8px_20px_-8px_oklch(0.5_0.19_258/0.7)] hover:bg-primary/92 hover:shadow-[0_10px_24px_-8px_oklch(0.5_0.19_258/0.8)]",
+          "bg-primary text-primary-foreground shadow-lg shadow-primary/30 hover:bg-primary/92 hover:shadow-xl hover:shadow-primary/40",
         destructive: "bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90",
         outline:
           "border border-input bg-background shadow-sm hover:bg-accent hover:text-accent-foreground",
@@ -19,14 +19,14 @@ const buttonVariants = cva(
         link: "text-primary underline-offset-4 hover:underline",
       },
       size: {
-        default: "h-10 px-4 py-2",
-        xs: "h-6 gap-1 rounded-md px-2 text-xs [&_svg]:size-3",
-        sm: "h-9 rounded-lg px-3 text-xs",
+        default: "h-11 px-4 py-2",
+        xs: "h-11 gap-1 rounded-lg px-3 text-xs [&_svg]:size-3.5",
+        sm: "h-11 rounded-lg px-3.5 text-sm",
         lg: "h-11 rounded-xl px-8",
-        icon: "h-10 w-10",
-        "icon-xs": "h-6 w-6 [&_svg]:size-3",
-        "icon-sm": "h-8 w-8",
-        "icon-lg": "h-10 w-10",
+        icon: "h-11 w-11",
+        "icon-xs": "h-11 w-11 [&_svg]:size-3.5",
+        "icon-sm": "h-11 w-11",
+        "icon-lg": "h-11 w-11",
       },
     },
     defaultVariants: {
