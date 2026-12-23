@@ -190,7 +190,7 @@ function Enrollments({ orgId }: { orgId: string }) {
         </Alert>
       ) : null}
 
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3 rounded-[1.75rem] border bg-card p-3 shadow-[var(--shadow-card)]">
         <SearchBox
           value={query}
           label={t("school.searchEnrollments")}
@@ -227,7 +227,7 @@ function Enrollments({ orgId }: { orgId: string }) {
           }}
         />
         {canManage ? (
-          <Button className="ms-auto" onClick={() => setCreating(true)}>
+          <Button className="ms-auto min-h-11 rounded-xl px-5" onClick={() => setCreating(true)}>
             <Plus className="size-4" aria-hidden />
             {t("school.newEnrollment")}
           </Button>
@@ -444,7 +444,7 @@ function EnrollmentDialog({
         if (!next) onClose();
       }}
     >
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-[92dvh] overflow-y-auto rounded-[1.75rem] p-5 sm:max-w-lg sm:p-6">
         <DialogHeader>
           <DialogTitle>{t("school.newEnrollment")}</DialogTitle>
           <DialogDescription>{t("school.enrollmentsSubtitle")}</DialogDescription>

@@ -356,7 +356,7 @@ function Sheet({ orgId }: { orgId: string }) {
         </Alert>
       ) : null}
 
-      <div className="grid gap-3 rounded-3xl border bg-card p-4 shadow-[var(--shadow-card)] sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 rounded-[1.75rem] border bg-card p-4 shadow-[var(--shadow-card)] ring-1 ring-border/50 sm:grid-cols-2 sm:p-5 lg:grid-cols-4">
         <SelectField
           id="att-section"
           label={t("attendance.section")}
@@ -538,12 +538,25 @@ function Sheet({ orgId }: { orgId: string }) {
             ).map(([key, value]) => (
               <div
                 key={key}
-                className="rounded-2xl border bg-card px-3 py-2 text-center shadow-[var(--shadow-card)]"
+                className="rounded-2xl border bg-card px-3 py-3 text-center shadow-[var(--shadow-card)]"
               >
-                <p className="text-xl font-bold tabular-nums">{value}</p>
+                <p className="text-2xl font-bold tabular-nums">{value}</p>
                 <p className="text-xs text-muted-foreground">{t(`attendance.totals.${key}`)}</p>
               </div>
             ))}
+          </div>
+          <div
+            className="h-2 overflow-hidden rounded-full bg-muted"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={totals.rate ?? 0}
+            aria-label={t("attendance.rate")}
+          >
+            <div
+              className="h-full rounded-full bg-success transition-[width] duration-300"
+              style={{ width: `${totals.rate ?? 0}%` }}
+            />
           </div>
           <p className="text-sm text-muted-foreground">
             {t("attendance.rate")}:{" "}
@@ -579,7 +592,7 @@ function Sheet({ orgId }: { orgId: string }) {
                       }}
                       tabIndex={0}
                       aria-label={names.studentName(mark.studentId)}
-                      className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="focus-visible:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                       onKeyDown={(event) => {
                         const target = event.target as HTMLElement;
                         if (target.tagName === "INPUT" || target.tagName === "TEXTAREA") return;
@@ -610,8 +623,19 @@ function Sheet({ orgId }: { orgId: string }) {
                               disabled={!editable}
                               aria-pressed={mark.status === status}
                               className={cn(
-                                "h-8 px-2.5",
-                                mark.status === status && status === "absent" && "bg-destructive",
+                                "min-h-10 rounded-xl px-3.5",
+                                mark.status === status &&
+                                  status === "present" &&
+                                  "bg-success text-success-foreground hover:bg-success/90",
+                                mark.status === status &&
+                                  status === "absent" &&
+                                  "bg-destructive text-destructive-foreground hover:bg-destructive/90",
+                                mark.status === status &&
+                                  status === "late" &&
+                                  "bg-warning text-warning-foreground hover:bg-warning/90",
+                                mark.status === status &&
+                                  status === "excused" &&
+                                  "bg-secondary text-secondary-foreground hover:bg-secondary/80",
                               )}
                               onClick={() =>
                                 setMark(mark.studentId, {
@@ -639,7 +663,7 @@ function Sheet({ orgId }: { orgId: string }) {
                           disabled={!editable || mark.status !== "late"}
                           aria-label={t("attendance.minutesLate")}
                           aria-invalid={rowError === "minutesLate"}
-                          className="h-8 w-24 tabular-nums"
+                          className="h-10 w-24 rounded-lg tabular-nums"
                           onChange={(e) => setMark(mark.studentId, { minutesLate: e.target.value })}
                         />
                       </TableCell>
@@ -648,7 +672,7 @@ function Sheet({ orgId }: { orgId: string }) {
                           value={mark.note}
                           disabled={!editable}
                           aria-label={t("attendance.note")}
-                          className="h-8 min-w-36"
+                          className="h-10 min-w-36 rounded-lg"
                           onChange={(e) => setMark(mark.studentId, { note: e.target.value })}
                         />
                       </TableCell>
@@ -831,7 +855,7 @@ function Reports({ orgId }: { orgId: string }) {
 
   return (
     <div className="space-y-5">
-      <div className="grid gap-3 rounded-3xl border bg-card p-4 shadow-[var(--shadow-card)] sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 rounded-[1.75rem] border bg-card p-4 shadow-[var(--shadow-card)] ring-1 ring-border/50 sm:grid-cols-2 sm:p-5 lg:grid-cols-4">
         <TextField
           id="rep-from"
           label={t("attendance.from")}
@@ -912,7 +936,7 @@ function Reports({ orgId }: { orgId: string }) {
           </TableCard>
 
           <h2 className="text-lg font-semibold">{t("attendance.absenceTitle")}</h2>
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3 rounded-[1.75rem] border bg-card p-3 shadow-[var(--shadow-card)]">
             <SearchBox
               value={query}
               label={t("attendance.searchStudent")}
