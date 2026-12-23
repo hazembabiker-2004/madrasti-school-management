@@ -1,0 +1,45 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  destinationFor,
+  isAlreadyClaimed,
+  mayAcceptInvitations,
+  validateLogin,
+} from "@/lib/auth-flow";
+
+describe("destinationFor", () => {
+  it("sends signed-out visitors to login", () => {
+    expect(destinationFor(false, null)).toBe("/login");
+    expect(destinationFor(false, { needs_setup: true })).toBe("/login");
+  });
+  it("sends signed-in users to setup only while the platform needs it", () => {
+    expect(destinationFor(true, { needs_setup: true })).toBe("/setup");
+    expect(destinationFor(true, { needs_setup: false })).toBe("/dashboard");
+    expect(destinationFor(true, null)).toBe("/dashboard");
+  });
+});
+
+describe("validateLogin", () => {
+  it("accepts a valid email and password", () => {
+    expect(validateLogin("owner@school.edu", "secret1")).toEqual({});
+  });
+  it("flags invalid email and short password", () => {
+    expect(validateLogin("not-an-email", "123")).toEqual({
+      email: "invalidEmail",
+      password: "shortPassword",
+    });
+  });
+});
+
+describe("invitation + claim guards", () => {
+  it("only accepts invitations for confirmed emails", () => {
+    expect(mayAcceptInvitations({ email_confirmed_at: "2026-12-23T00:00:00Z" })).toBe(true);
+    expect(mayAcceptInvitations({ email_confirmed_at: null })).toBe(false);
+    expect(mayAcceptInvitations(null)).toBe(false);
+  });
+  it("recognises ALREADY_CLAIMED backend errors", () => {
+    expect(isAlreadyClaimed({ message: "ALREADY_CLAIMED" })).toBe(true);
+    expect(isAlreadyClaimed(new Error("FORBIDDEN"))).toBe(false);
+    expect(isAlreadyClaimed(null)).toBe(false);
+  });
+});

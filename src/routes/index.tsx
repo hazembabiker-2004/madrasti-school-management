@@ -1,23 +1,66 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 
-// The home route ships no og:image, so serve-time hosting can inject the
-// project's social preview (explicit og:image or latest screenshot).
+import { Brand } from "@/components/app/Brand";
+import { LoadingState } from "@/components/app/states";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { supabase } from "@/integrations/supabase/client";
+import { destinationFor } from "@/lib/auth-flow";
+import type { Ctx } from "@/lib/session";
+
 export const Route = createFileRoute("/")({
+  head: () => ({
+    meta: [
+      { title: "مدرستي | Madrasti" },
+      { name: "description", content: "منصة عربية لإدارة المدارس والمؤسسات التعليمية." },
+    ],
+  }),
   component: Index,
 });
 
-// IMPORTANT: Replace this placeholder. See ./README.md for routing conventions.
+/** Entry point: route by session, then by whether the platform still needs setup. */
 function Index() {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const [configError, setConfigError] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const { data } = await supabase.auth.getSession();
+        if (!data.session) {
+          if (!cancelled) await navigate({ to: "/login", replace: true });
+          return;
+        }
+        let ctx: Ctx | null = null;
+        const { data: ctxData, error } = await supabase.rpc("my_context");
+        if (!error) ctx = ctxData as unknown as Ctx;
+        if (!cancelled) await navigate({ to: destinationFor(true, ctx), replace: true });
+      } catch {
+        if (!cancelled) setConfigError(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [navigate]);
+
   return (
-    <div
-      className="flex min-h-screen items-center justify-center"
-      style={{ backgroundColor: "#fcfbf8" }}
-    >
-      <img
-        data-lovable-blank-page-placeholder="REMOVE_THIS"
-        src="https://cdn.gpteng.co/blank-app-v1.svg"
-        alt="Your app will live here!"
-      />
-    </div>
+    <main className="mx-auto flex min-h-screen w-full max-w-3xl flex-col justify-center px-4 py-10 sm:px-6">
+      <Brand className="mb-8" />
+      {configError ? (
+        <div className="space-y-4">
+          <Alert variant="destructive">
+            <AlertDescription>{t("auth.configError")}</AlertDescription>
+          </Alert>
+          <Button onClick={() => void navigate({ to: "/login" })}>{t("auth.signIn")}</Button>
+        </div>
+      ) : (
+        <LoadingState />
+      )}
+    </main>
   );
 }
