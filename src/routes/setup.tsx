@@ -67,7 +67,10 @@ function SetupPage() {
           </Button>
         </div>
       ) : (
-        <div className="max-w-2xl rounded-3xl border bg-card p-6 shadow-[var(--shadow-card)] sm:p-8">
+        <div
+          aria-busy={claiming}
+          className="max-w-2xl rounded-3xl border bg-card p-6 shadow-[var(--shadow-card)] sm:p-8"
+        >
           <span className="mb-5 grid size-14 place-items-center rounded-2xl bg-primary/10 text-primary">
             <ShieldCheck className="size-7" aria-hidden />
           </span>
@@ -89,8 +92,15 @@ function SetupPage() {
             <TriangleAlert className="size-4" aria-hidden />
             <AlertDescription>{t("setup.warning")}</AlertDescription>
           </Alert>
+          <p role="status" aria-live="polite" className="sr-only">
+            {claiming ? t("setup.claiming") : ""}
+          </p>
           {message ? (
-            <Alert variant={message.kind === "error" ? "destructive" : "default"} className="mt-4">
+            <Alert
+              variant={message.kind === "error" ? "destructive" : "default"}
+              aria-live={message.kind === "error" ? "assertive" : "polite"}
+              className="mt-4"
+            >
               <AlertDescription>{message.text}</AlertDescription>
             </Alert>
           ) : null}
@@ -98,6 +108,7 @@ function SetupPage() {
             size="lg"
             className="mt-6 h-12 rounded-2xl px-6 text-base font-semibold shadow-[var(--shadow-card)]"
             disabled={claiming}
+            aria-busy={claiming}
             onClick={() => void claim()}
           >
             {claiming ? (

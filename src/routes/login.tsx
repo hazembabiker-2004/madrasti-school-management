@@ -69,20 +69,20 @@ function LoginPage() {
 
   return (
     <main className="grid min-h-screen lg:grid-cols-[1.05fr_1fr]">
-      <section className="relative hidden overflow-hidden bg-gradient-to-bl from-sidebar via-sidebar to-primary/70 text-sidebar-foreground lg:flex lg:flex-col lg:justify-between lg:p-12">
+      <section className="relative hidden overflow-hidden bg-gradient-to-bl from-sidebar via-sidebar to-sidebar-accent text-sidebar-foreground lg:flex lg:flex-col lg:justify-between lg:p-12">
         <Brand />
         <div className="max-w-lg">
           <h2 className="text-5xl font-extrabold leading-snug tracking-tight">
             {t("auth.panelTitle")}
           </h2>
-          <p className="mt-4 leading-8 opacity-80">{t("auth.panelBody")}</p>
+          <p className="mt-4 leading-8 text-sidebar-foreground/90">{t("auth.panelBody")}</p>
           <ul className="mt-8 space-y-3">
             {features.map((f) => (
               <li
                 key={f.label}
                 className="flex items-center gap-3 rounded-2xl border border-sidebar-border/60 bg-sidebar-accent/50 px-4 py-3 text-sm font-medium backdrop-blur"
               >
-                <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-sidebar-primary/20 text-sidebar-primary">
+                <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-sidebar-primary/25 text-sidebar-primary-foreground">
                   <f.icon className="size-4" aria-hidden />
                 </span>
                 {f.label}
@@ -90,7 +90,7 @@ function LoginPage() {
             ))}
           </ul>
         </div>
-        <p className="text-xs opacity-60">{t("common.tagline")}</p>
+        <p className="text-xs text-sidebar-foreground/85">{t("common.tagline")}</p>
         <div
           aria-hidden
           className="pointer-events-none absolute -bottom-32 -end-32 size-96 rounded-full bg-sidebar-primary/30 blur-3xl motion-safe:animate-pulse"
@@ -99,8 +99,19 @@ function LoginPage() {
 
       <section className="flex items-center justify-center px-4 py-10 sm:px-8">
         <div className="w-full max-w-md">
-          <div className="mb-8 flex items-center justify-between lg:hidden">
+          <div className="mb-6 lg:hidden">
             <Brand />
+            <ul className="mt-4 flex flex-wrap gap-2">
+              {features.map((f) => (
+                <li
+                  key={f.label}
+                  className="flex items-center gap-1.5 rounded-full border bg-card px-3 py-1.5 text-xs font-medium"
+                >
+                  <f.icon className="size-3.5 shrink-0 text-primary" aria-hidden />
+                  {f.label}
+                </li>
+              ))}
+            </ul>
           </div>
           <div className="mb-6 flex items-start justify-between gap-4">
             <div>
@@ -120,8 +131,12 @@ function LoginPage() {
           <form
             onSubmit={onSubmit}
             noValidate
+            aria-busy={submitting}
             className="space-y-5 rounded-3xl border bg-card p-6 shadow-[var(--shadow-card)] sm:p-8"
           >
+            <p role="status" aria-live="polite" className="sr-only">
+              {submitting ? t("auth.signingIn") : ""}
+            </p>
             {formError ? (
               <Alert variant="destructive">
                 <AlertDescription>{formError}</AlertDescription>
@@ -129,7 +144,7 @@ function LoginPage() {
             ) : null}
             <div className="space-y-2">
               <Label htmlFor="email">{t("auth.email")}</Label>
-              <div className="relative">
+              <div dir="ltr" className="relative">
                 <Mail
                   className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
                   aria-hidden
@@ -148,14 +163,14 @@ function LoginPage() {
                 />
               </div>
               {fieldErrors.email ? (
-                <p id="email-error" className="text-sm text-destructive">
+                <p id="email-error" role="alert" className="text-sm text-destructive">
                   {t(`auth.${fieldErrors.email}`)}
                 </p>
               ) : null}
             </div>
             <div className="space-y-2">
               <Label htmlFor="password">{t("auth.password")}</Label>
-              <div className="relative">
+              <div dir="ltr" className="relative">
                 <Lock
                   className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
                   aria-hidden
@@ -165,7 +180,7 @@ function LoginPage() {
                   type={showPassword ? "text" : "password"}
                   autoComplete="current-password"
                   dir="ltr"
-                  className="h-12 rounded-2xl pe-11 ps-10 text-start transition-shadow focus-visible:shadow-[var(--shadow-card)]"
+                  className="h-12 rounded-2xl pe-12 ps-10 text-start transition-shadow focus-visible:shadow-[var(--shadow-card)]"
                   placeholder={t("auth.passwordPlaceholder")}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -174,15 +189,20 @@ function LoginPage() {
                 />
                 <button
                   type="button"
-                  className="absolute end-2 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="absolute end-0.5 top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-xl text-muted-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   aria-label={showPassword ? t("auth.hidePassword") : t("auth.showPassword")}
+                  aria-pressed={showPassword}
                   onClick={() => setShowPassword((v) => !v)}
                 >
-                  {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                  {showPassword ? (
+                    <EyeOff className="size-5" aria-hidden />
+                  ) : (
+                    <Eye className="size-5" aria-hidden />
+                  )}
                 </button>
               </div>
               {fieldErrors.password ? (
-                <p id="password-error" className="text-sm text-destructive">
+                <p id="password-error" role="alert" className="text-sm text-destructive">
                   {t(`auth.${fieldErrors.password}`)}
                 </p>
               ) : null}
@@ -192,6 +212,7 @@ function LoginPage() {
               size="lg"
               className="h-12 w-full rounded-2xl text-base font-semibold shadow-[var(--shadow-card)] transition-transform motion-safe:active:scale-[0.99]"
               disabled={submitting}
+              aria-busy={submitting}
             >
               {submitting ? (
                 <>

@@ -57,12 +57,12 @@ export const en = {
     configError: "Connection settings are incomplete. Contact the platform administrator.",
     panelTitle: "One school, the full picture.",
     panelBody:
-      "Organizations, branches, permissions and subscriptions on one secure, Arabic-first foundation.",
-    featureTenants: "Full isolation between organizations",
+      "Organizations, branches, permissions and subscriptions on one Arabic-first foundation designed for isolation and permissions.",
+    featureTenants: "Isolation between organizations",
     featureRoles: "Fine-grained, branch-scoped permissions",
     featureAudit: "An audit trail for every action",
     secureNote:
-      "Encrypted connection and a secure session — your school data is isolated from every other organization.",
+      "Over an HTTPS connection, sign-in data is encrypted in transit; isolation of each organization's data depends on the permission and access policies enabled on the platform.",
   },
   setup: {
     title: "Set up the first platform admin",
