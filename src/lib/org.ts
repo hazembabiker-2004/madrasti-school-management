@@ -32,6 +32,14 @@ export const ORG_PERMS = {
   subscriptionsView: "subscriptions.view",
   subscriptionsManage: "subscriptions.manage",
   auditView: "audit_logs.view",
+  academicsView: "academics.view",
+  academicsManage: "academics.manage",
+  studentsView: "students.view",
+  studentsManage: "students.manage",
+  staffView: "staff.view",
+  staffManage: "staff.manage",
+  enrollmentsView: "enrollments.view",
+  enrollmentsManage: "enrollments.manage",
 } as const;
 
 export type OrgPerm = (typeof ORG_PERMS)[keyof typeof ORG_PERMS];
