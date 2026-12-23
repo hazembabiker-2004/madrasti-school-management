@@ -1,0 +1,101 @@
+import { queryOptions } from "@tanstack/react-query";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import { supabase } from "@/integrations/supabase/client";
+import { unwrap } from "@/lib/session";
+import type { SlotDraft, TimetableEntry, TimetableRoom } from "@/lib/timetable";
+
+// Generated Database types predate phase 10; shapes live in
+// lib/timetable.ts and the database (RLS + RPC guards + unique slot
+// indexes) stays the authority.
+const db = supabase as unknown as SupabaseClient;
+
+/** Every active entry of the term, so teacher/room conflicts are visible instantly. */
+export function entriesOptions(orgId: string, termId: string) {
+  return queryOptions({
+    queryKey: ["org", orgId, "timetable", "entries", termId],
+    queryFn: async () =>
+      unwrap(
+        await db
+          .from("timetable_entries")
+          .select("*")
+          .eq("organization_id", orgId)
+          .eq("academic_term_id", termId)
+          .eq("status", "active")
+          .order("day_of_week")
+          .order("period")
+          .limit(5000),
+      ) as TimetableEntry[],
+    enabled: Boolean(termId),
+    staleTime: 10_000,
+  });
+}
+
+export function roomsOptions(orgId: string) {
+  return queryOptions({
+    queryKey: ["org", orgId, "timetable", "rooms"],
+    queryFn: async () =>
+      unwrap(
+        await db
+          .from("timetable_rooms")
+          .select("*")
+          .eq("organization_id", orgId)
+          .order("code")
+          .limit(1000),
+      ) as TimetableRoom[],
+    staleTime: 30_000,
+  });
+}
+
+export async function saveEntry(
+  orgId: string,
+  id: string | null,
+  termId: string,
+  draft: SlotDraft,
+): Promise<string> {
+  return unwrap(
+    await db.rpc("save_timetable_entry", {
+      _org: orgId,
+      _id: id,
+      _section: draft.sectionId,
+      _subject: draft.subjectId,
+      _teacher: draft.teacherId || null,
+      _room: draft.roomId || null,
+      _term: termId,
+      _day: draft.day,
+      _period: draft.period,
+      _starts: draft.startsAt || null,
+      _ends: draft.endsAt || null,
+      _note: draft.note.trim() || null,
+    }),
+  ) as string;
+}
+
+export async function moveEntry(id: string, day: number, period: number): Promise<void> {
+  unwrap(await db.rpc("move_timetable_entry", { _entry: id, _day: day, _period: period }));
+}
+
+export async function removeEntry(id: string): Promise<void> {
+  unwrap(await db.rpc("remove_timetable_entry", { _entry: id }));
+}
+
+export async function saveRoom(
+  orgId: string,
+  id: string | null,
+  input: { branchId: string; name: string; code: string; capacity: string },
+): Promise<string> {
+  return unwrap(
+    await db.rpc("save_timetable_room", {
+      _org: orgId,
+      _id: id,
+      _branch: input.branchId,
+      _name: input.name.trim(),
+      _code: input.code.trim(),
+      _capacity: input.capacity.trim() ? Number(input.capacity) : null,
+    }),
+  ) as string;
+}
+
+export async function setRoomStatus(id: string, status: string): Promise<void> {
+  unwrap(await db.rpc("set_timetable_room_status", { _room: id, _status: status }));
+}

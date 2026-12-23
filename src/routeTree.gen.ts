@@ -28,6 +28,7 @@ import { Route as OrgRolesRouteImport } from './routes/org/roles'
 import { Route as OrgStaffRouteImport } from './routes/org/staff'
 import { Route as OrgStudentsRouteImport } from './routes/org/students'
 import { Route as OrgSubscriptionRouteImport } from './routes/org/subscription'
+import { Route as OrgTimetableRouteImport } from './routes/org/timetable'
 import { Route as OrgUsersRouteImport } from './routes/org/users'
 import { Route as PlatformIndexRouteImport } from './routes/platform/index'
 import { Route as ApiPublicVersionRouteImport } from './routes/api/public/version'
@@ -130,6 +131,11 @@ const OrgSubscriptionRoute = OrgSubscriptionRouteImport.update({
   path: '/org/subscription',
   getParentRoute: () => rootRouteImport,
 } as any)
+const OrgTimetableRoute = OrgTimetableRouteImport.update({
+  id: '/org/timetable',
+  path: '/org/timetable',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const OrgUsersRoute = OrgUsersRouteImport.update({
   id: '/org/users',
   path: '/org/users',
@@ -183,6 +189,7 @@ export interface FileRoutesByFullPath {
   '/org/staff': typeof OrgStaffRoute
   '/org/students': typeof OrgStudentsRoute
   '/org/subscription': typeof OrgSubscriptionRoute
+  '/org/timetable': typeof OrgTimetableRoute
   '/org/users': typeof OrgUsersRoute
   '/org/': typeof OrgIndexRoute
   '/platform/': typeof PlatformIndexRoute
@@ -210,6 +217,7 @@ export interface FileRoutesByTo {
   '/org/staff': typeof OrgStaffRoute
   '/org/students': typeof OrgStudentsRoute
   '/org/subscription': typeof OrgSubscriptionRoute
+  '/org/timetable': typeof OrgTimetableRoute
   '/org/users': typeof OrgUsersRoute
   '/org': typeof OrgIndexRoute
   '/platform': typeof PlatformIndexRoute
@@ -238,6 +246,7 @@ export interface FileRoutesById {
   '/org/staff': typeof OrgStaffRoute
   '/org/students': typeof OrgStudentsRoute
   '/org/subscription': typeof OrgSubscriptionRoute
+  '/org/timetable': typeof OrgTimetableRoute
   '/org/users': typeof OrgUsersRoute
   '/org/': typeof OrgIndexRoute
   '/platform/': typeof PlatformIndexRoute
@@ -267,6 +276,7 @@ export interface FileRouteTypes {
     | '/org/staff'
     | '/org/students'
     | '/org/subscription'
+    | '/org/timetable'
     | '/org/users'
     | '/org/'
     | '/platform/'
@@ -294,6 +304,7 @@ export interface FileRouteTypes {
     | '/org/staff'
     | '/org/students'
     | '/org/subscription'
+    | '/org/timetable'
     | '/org/users'
     | '/org'
     | '/platform'
@@ -321,6 +332,7 @@ export interface FileRouteTypes {
     | '/org/staff'
     | '/org/students'
     | '/org/subscription'
+    | '/org/timetable'
     | '/org/users'
     | '/org/'
     | '/platform/'
@@ -349,6 +361,7 @@ export interface RootRouteChildren {
   OrgStaffRoute: typeof OrgStaffRoute
   OrgStudentsRoute: typeof OrgStudentsRoute
   OrgSubscriptionRoute: typeof OrgSubscriptionRoute
+  OrgTimetableRoute: typeof OrgTimetableRoute
   OrgUsersRoute: typeof OrgUsersRoute
   OrgIndexRoute: typeof OrgIndexRoute
   PlatformIndexRoute: typeof PlatformIndexRoute
@@ -493,6 +506,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgSubscriptionRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/org/timetable': {
+      id: '/org/timetable'
+      path: '/org/timetable'
+      fullPath: '/org/timetable'
+      preLoaderRoute: typeof OrgTimetableRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/org/users': {
       id: '/org/users'
       path: '/org/users'
@@ -557,6 +577,7 @@ const rootRouteChildren: RootRouteChildren = {
   OrgStaffRoute: OrgStaffRoute,
   OrgStudentsRoute: OrgStudentsRoute,
   OrgSubscriptionRoute: OrgSubscriptionRoute,
+  OrgTimetableRoute: OrgTimetableRoute,
   OrgUsersRoute: OrgUsersRoute,
   OrgIndexRoute: OrgIndexRoute,
   PlatformIndexRoute: PlatformIndexRoute,

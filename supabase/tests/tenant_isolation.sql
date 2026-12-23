@@ -11,6 +11,7 @@ declare
   staff_a uuid; enroll_a uuid; enroll_a2 uuid; scheme_staff uuid;
   sess_a uuid; rec_a uuid; ud uuid := gen_random_uuid(); mem_d uuid; role_teacher uuid;
   assess_a uuid; assess_b uuid; subj_a uuid; gscore_a uuid; pct numeric;
+  room_a uuid; entry_a uuid; section_b2 uuid;
 begin
   insert into public.user_accounts (id, email) values
     (admin_id, 'admin@test.madrasti'), (ua, 'owner-a@test.madrasti'), (ub, 'owner-b@test.madrasti'), (uc, 'manager-c@test.madrasti');
@@ -601,6 +602,80 @@ begin
     ok := false;
   exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
   if not ok then raise exception 'T16r owner B created assessment in A'; end if; passed := passed + 1;
+  execute 'reset role';
+
+
+  -- ===== 17. Phase 10 timetable
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  if not public.has_permission(org_a, 'timetable.manage') then raise exception 'T17 owner lacks timetable.manage'; end if; passed := passed + 1;
+  room_a := public.save_timetable_room(org_a, null, br_a1, 'قاعة العلوم', 'LAB-1', 40);
+  entry_a := public.save_timetable_entry(org_a, null, section_a, subj_a, staff_a, room_a, term_a, 0, 1);
+  begin
+    perform public.save_timetable_entry(org_a, null, section_a, subj_a, null, null, term_a, 0, 1);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'TIMETABLE_SECTION_CONFLICT'); end;
+  if not ok then raise exception 'T17b section conflict accepted'; end if; passed := passed + 1;
+  -- a second section in the same branch for teacher/room conflicts
+  insert into public.class_sections (organization_id, branch_id, grade_level_id, academic_year_id, name, code)
+  select org_a, br_a1, grade_level_id, yr_a, 'شعبة ب', 'B2' from public.class_sections where id = section_a
+  returning id into section_b2;
+  begin
+    perform public.save_timetable_entry(org_a, null, section_b2, subj_a, staff_a, null, term_a, 0, 1);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'TIMETABLE_TEACHER_CONFLICT'); end;
+  if not ok then raise exception 'T17c teacher conflict accepted'; end if; passed := passed + 1;
+  begin
+    perform public.save_timetable_entry(org_a, null, section_b2, subj_a, null, room_a, term_a, 0, 1);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'TIMETABLE_ROOM_CONFLICT'); end;
+  if not ok then raise exception 'T17d room conflict accepted'; end if; passed := passed + 1;
+  begin
+    perform public.save_timetable_entry(org_a, null, section_b2, subj_a, null, null, term_a, 7, 1);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'INVALID_SLOT'); end;
+  if not ok then raise exception 'T17e invalid day accepted'; end if; passed := passed + 1;
+  perform public.move_timetable_entry(entry_a, 1, 2);
+  select count(*) into n from public.timetable_entries
+   where id = entry_a and day_of_week = 1 and period = 2 and status = 'active';
+  if n <> 1 then raise exception 'T17f drag move failed'; end if; passed := passed + 1;
+  begin
+    insert into public.timetable_entries
+      (organization_id, branch_id, class_section_id, subject_id, academic_year_id, academic_term_id, day_of_week, period)
+    values (org_a, br_a1, section_a, subj_a, yr_a, term_a, 2, 1);
+    ok := false;
+  exception when others then ok := true; end;
+  if not ok then raise exception 'T17g direct entry insert allowed'; end if; passed := passed + 1;
+  perform public.remove_timetable_entry(entry_a);
+  -- the freed slot can be assigned again
+  entry_a := public.save_timetable_entry(org_a, null, section_a, subj_a, staff_a, room_a, term_a, 1, 2);
+  passed := passed + 1;
+  execute 'reset role';
+
+  -- entry teacher (role scoped to the other branch) reads own lesson, cannot manage
+  perform set_config('request.jwt.claims', json_build_object('sub', ud, 'email', 'teacher-d@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  if not public.is_timetable_teacher(org_a, entry_a) then
+    raise exception 'T17i timetable teacher link not detected'; end if; passed := passed + 1;
+  select count(*) into n from public.timetable_entries where id = entry_a;
+  if n <> 1 then raise exception 'T17j teacher cannot read own lesson'; end if; passed := passed + 1;
+  begin perform public.remove_timetable_entry(entry_a); ok := false;
+  exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+  if not ok then raise exception 'T17k teacher removed a lesson'; end if; passed := passed + 1;
+  execute 'reset role';
+
+  -- cross-tenant: owner B sees and creates nothing in A
+  perform set_config('request.jwt.claims', json_build_object('sub', ub, 'email', 'owner-b@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  select count(*) into n from public.timetable_entries where organization_id = org_a;
+  if n <> 0 then raise exception 'T17l owner B reads timetable of A'; end if; passed := passed + 1;
+  select count(*) into n from public.timetable_rooms where organization_id = org_a;
+  if n <> 0 then raise exception 'T17m owner B reads rooms of A'; end if; passed := passed + 1;
+  begin
+    perform public.save_timetable_entry(org_a, null, section_a, subj_a, null, null, term_a, 3, 1);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+  if not ok then raise exception 'T17n owner B created entry in A'; end if; passed := passed + 1;
   execute 'reset role';
 
 
