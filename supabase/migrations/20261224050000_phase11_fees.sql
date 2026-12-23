@@ -707,7 +707,11 @@ begin
   end loop;
 end $$;
 
--- Read-only for authenticated; every write is an RPC above.
+-- Read-only for authenticated; every write is an RPC above. Revoke first so
+-- live default privileges cannot widen anon/authenticated beyond select.
+revoke all on public.fee_items, public.student_discounts, public.student_invoices,
+  public.invoice_lines, public.invoice_installments, public.student_payments,
+  public.payment_allocations, public.finance_corrections from public, anon, authenticated;
 grant select on public.fee_items, public.student_discounts, public.student_invoices,
   public.invoice_lines, public.invoice_installments, public.student_payments,
   public.payment_allocations, public.finance_corrections to authenticated;
