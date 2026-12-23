@@ -1160,6 +1160,8 @@ export const ar = {
     pickStudent: "اختر طالباً…",
     print: "طباعة",
     printSection: "طباعة كشف الشعبة",
+    exportCsv: "تصدير CSV",
+    distribution: "توزيع المعدلات",
     bands: {
       excellent: "ممتاز",
       veryGood: "جيد جداً",

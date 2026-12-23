@@ -4,6 +4,7 @@ import { Lock, Plus, Printer, RotateCcw, Save, Send, ShieldCheck } from "lucide-
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { DistributionChart, ExportCsvButton, PercentBar } from "@/components/app/report-ui";
 import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
 import { RequireOrg } from "@/components/org/RequireOrg";
 import { ConfirmAction } from "@/components/org/shared";
@@ -987,6 +988,20 @@ function Results({ orgId, sectionId, setSectionId, termId, setTermId }: PickerPr
             <Printer className="size-4" aria-hidden />
             {selected ? t("grades.print") : t("grades.printSection")}
           </Button>
+          <ExportCsvButton
+            filename="madrasti-results.csv"
+            label={t("grades.exportCsv")}
+            disabled={ranked.length === 0}
+            rows={[
+              [t("grades.rank"), t("grades.student"), t("grades.averagePercent"), t("grades.band")],
+              ...ranked.map((r) => [
+                r.rank,
+                names.studentName(r.studentId),
+                r.average,
+                r.band ? t(`grades.bands.${r.band}`) : null,
+              ]),
+            ]}
+          />
         </div>
       </div>
 
@@ -1069,6 +1084,10 @@ function Results({ orgId, sectionId, setSectionId, termId, setTermId }: PickerPr
           <h2 className="text-lg font-bold">
             {t("grades.resultsTitle")} · {names.sectionLabel(sectionId)} · {term?.name ?? ""}
           </h2>
+          <DistributionChart
+            title={t("grades.distribution")}
+            values={ranked.map((r) => r.average)}
+          />
           <TableCard>
             <Table>
               <TableHeader>
@@ -1091,8 +1110,8 @@ function Results({ orgId, sectionId, setSectionId, termId, setTermId }: PickerPr
                       </p>
                     </TableCell>
                     <TableCell className="tabular-nums">{result.subjects.length}</TableCell>
-                    <TableCell className="font-semibold tabular-nums">
-                      {result.average === null ? "—" : `${result.average}%`}
+                    <TableCell>
+                      <PercentBar value={result.average} label={t("grades.averagePercent")} />
                     </TableCell>
                     <TableCell>
                       {result.band ? (

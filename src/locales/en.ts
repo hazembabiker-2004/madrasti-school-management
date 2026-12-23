@@ -1208,6 +1208,8 @@ export const en = {
     pickStudent: "Pick a student…",
     print: "Print",
     printSection: "Print section sheet",
+    exportCsv: "Export CSV",
+    distribution: "Average distribution",
     bands: {
       excellent: "Excellent",
       veryGood: "Very good",
