@@ -417,6 +417,7 @@ function Entry({ orgId, sectionId, setSectionId, termId, setTermId }: PickerProp
                 size="sm"
                 variant={item.id === assessmentId ? "default" : "outline"}
                 aria-pressed={item.id === assessmentId}
+                className="h-10 rounded-full px-4 shadow-none transition-transform hover:-translate-y-px motion-reduce:transform-none"
                 onClick={() => setAssessmentId(item.id)}
               >
                 {names.subjectById.get(item.subject_id)?.name ?? "—"} · {item.title} ·{" "}
@@ -501,20 +502,38 @@ function Entry({ orgId, sectionId, setSectionId, termId, setTermId }: PickerProp
                 ).map(([key, value]) => (
                   <div
                     key={key}
-                    className="rounded-2xl border bg-card px-3 py-2 text-center shadow-[var(--shadow-card)]"
+                    className={cn(
+                      "rounded-2xl border bg-card px-3 py-3 text-center shadow-[var(--shadow-card)]",
+                      key === "unmarked" && value > 0 && "border-warning/60 bg-warning/10",
+                      key === "passing" && "border-success/40 bg-success/10",
+                      key === "absent" && value > 0 && "border-destructive/40 bg-destructive/5",
+                    )}
                   >
-                    <p className="text-xl font-bold tabular-nums">{value}</p>
+                    <p className="text-2xl font-bold tabular-nums">{value}</p>
                     <p className="text-xs text-muted-foreground">{t(`grades.totals.${key}`)}</p>
                   </div>
                 ))}
-                <div className="rounded-2xl border bg-card px-3 py-2 text-center shadow-[var(--shadow-card)]">
-                  <p className="text-xl font-bold tabular-nums">
+                <div className="rounded-2xl border border-primary/30 bg-primary/5 px-3 py-3 text-center shadow-[var(--shadow-card)]">
+                  <p className="text-2xl font-bold tabular-nums text-primary">
                     {totals.averagePercent === null ? "—" : `${totals.averagePercent}%`}
                   </p>
                   <p className="text-xs text-muted-foreground">{t("grades.average")}</p>
+                  <div
+                    className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted"
+                    role="progressbar"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={totals.averagePercent ?? 0}
+                    aria-label={t("grades.average")}
+                  >
+                    <div
+                      className="h-full rounded-full bg-primary transition-[width] motion-reduce:transition-none"
+                      style={{ width: `${totals.averagePercent ?? 0}%` }}
+                    />
+                  </div>
                 </div>
               </div>
-              <p className="text-sm text-muted-foreground">
+              <p className="rounded-2xl bg-muted/60 px-4 py-2 text-sm text-muted-foreground">
                 {t("grades.highest")}:{" "}
                 <span className="font-semibold tabular-nums">{totals.highest ?? "—"}</span> ·{" "}
                 {t("grades.lowest")}:{" "}
@@ -550,7 +569,15 @@ function Entry({ orgId, sectionId, setSectionId, termId, setTermId }: PickerProp
                           : null;
                       const band = gradeBand(percent);
                       return (
-                        <TableRow key={draft.studentId}>
+                        <TableRow
+                          key={draft.studentId}
+                          className={cn(
+                            "transition-colors hover:bg-accent/50 focus-within:bg-accent/60",
+                            rowError && "bg-destructive/5 hover:bg-destructive/10",
+                            draft.status === "absent" && "bg-destructive/5",
+                            draft.status === "excused" && "bg-muted/50",
+                          )}
+                        >
                           <TableCell className="tabular-nums text-muted-foreground">
                             {index + 1}
                           </TableCell>
@@ -574,7 +601,7 @@ function Entry({ orgId, sectionId, setSectionId, termId, setTermId }: PickerProp
                               disabled={!editable}
                               aria-label={`${t("grades.score")} — ${names.studentName(draft.studentId)}`}
                               aria-invalid={Boolean(rowError)}
-                              className="h-8 w-28 tabular-nums"
+                              className="h-10 w-32 rounded-xl text-center text-base font-semibold tabular-nums focus-visible:ring-2"
                               onChange={(event) =>
                                 setDraft(draft.studentId, {
                                   status: event.target.value === "" ? null : "scored",
@@ -600,7 +627,13 @@ function Entry({ orgId, sectionId, setSectionId, termId, setTermId }: PickerProp
                             ) : null}
                           </TableCell>
                           <TableCell className="tabular-nums">
-                            {percent === null ? "—" : `${percent}%`}
+                            {percent === null ? (
+                              "—"
+                            ) : (
+                              <span className="inline-flex min-w-16 items-center justify-center rounded-full bg-muted px-2 py-1 font-semibold">
+                                {percent}%
+                              </span>
+                            )}
                           </TableCell>
                           <TableCell>
                             <div className="flex flex-wrap items-center gap-1">
@@ -618,10 +651,13 @@ function Entry({ orgId, sectionId, setSectionId, termId, setTermId }: PickerProp
                                   disabled={!editable}
                                   aria-pressed={draft.status === status}
                                   className={cn(
-                                    "h-7 px-2 text-xs",
+                                    "h-9 rounded-full px-3 text-xs",
                                     draft.status === status &&
                                       status === "absent" &&
-                                      "bg-destructive",
+                                      "bg-destructive hover:bg-destructive/90",
+                                    draft.status === status &&
+                                      status === "excused" &&
+                                      "bg-warning text-warning-foreground hover:bg-warning/90",
                                   )}
                                   onClick={() =>
                                     setDraft(draft.studentId, {
@@ -640,7 +676,7 @@ function Entry({ orgId, sectionId, setSectionId, termId, setTermId }: PickerProp
                               value={draft.note}
                               disabled={!editable}
                               aria-label={t("grades.note")}
-                              className="h-8 min-w-32"
+                              className="h-10 min-w-32 rounded-xl"
                               onChange={(event) =>
                                 setDraft(draft.studentId, { note: event.target.value })
                               }
@@ -999,10 +1035,10 @@ function Results({ orgId, sectionId, setSectionId, termId, setTermId }: PickerPr
       ) : ranked.length === 0 ? (
         <EmptyState title={t("grades.emptyResults")} hint={t("grades.emptyResultsHint")} />
       ) : selected ? (
-        <div className="space-y-4 rounded-3xl border bg-card p-6 shadow-[var(--shadow-card)]">
+        <div className="space-y-4 rounded-3xl border bg-card p-6 shadow-[var(--shadow-card)] print:break-inside-avoid print:rounded-none print:border-foreground/30 print:p-8 print:shadow-none">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-4">
             <div>
-              <h2 className="text-xl font-bold">{t("grades.reportCard")}</h2>
+              <h2 className="text-2xl font-bold tracking-tight">{t("grades.reportCard")}</h2>
               <p className="mt-1 font-medium">{names.studentName(selected.studentId)}</p>
               <p className="text-sm tabular-nums text-muted-foreground" dir="ltr">
                 {names.studentNumber(selected.studentId)}
@@ -1011,9 +1047,11 @@ function Results({ orgId, sectionId, setSectionId, termId, setTermId }: PickerPr
             <div className="text-sm text-muted-foreground">
               <p>{names.sectionLabel(sectionId)}</p>
               <p>{term?.name ?? "—"}</p>
-              <p>
-                {t("grades.rank")}:{" "}
-                <span className="font-semibold tabular-nums">{selected.rank ?? "—"}</span>
+              <p className="mt-2 flex items-center gap-2">
+                {t("grades.rank")}:
+                <span className="inline-flex size-9 items-center justify-center rounded-full bg-primary/10 text-base font-bold tabular-nums text-primary print:border print:border-foreground/30 print:bg-transparent print:text-foreground">
+                  {selected.rank ?? "—"}
+                </span>
               </p>
             </div>
           </div>
@@ -1082,8 +1120,22 @@ function Results({ orgId, sectionId, setSectionId, termId, setTermId }: PickerPr
               </TableHeader>
               <TableBody>
                 {ranked.map((result) => (
-                  <TableRow key={result.studentId}>
-                    <TableCell className="font-bold tabular-nums">{result.rank ?? "—"}</TableCell>
+                  <TableRow
+                    key={result.studentId}
+                    className="transition-colors hover:bg-accent/50 print:break-inside-avoid"
+                  >
+                    <TableCell>
+                      <span
+                        className={cn(
+                          "inline-flex size-9 items-center justify-center rounded-full font-bold tabular-nums",
+                          result.rank !== null && result.rank <= 3
+                            ? "bg-warning/25 text-warning-foreground ring-1 ring-warning/50"
+                            : "bg-muted text-muted-foreground",
+                        )}
+                      >
+                        {result.rank ?? "—"}
+                      </span>
+                    </TableCell>
                     <TableCell>
                       <p className="font-medium">{names.studentName(result.studentId)}</p>
                       <p className="text-xs tabular-nums text-muted-foreground" dir="ltr">
