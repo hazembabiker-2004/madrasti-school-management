@@ -112,6 +112,10 @@ export type AssignSubscriptionInput = {
 
 export type AssignSubscriptionErrors = Partial<Record<keyof AssignSubscriptionInput, string>>;
 
+/** Caps mirrored by the assign form; SQL-side caps are a deferred DB gate. */
+export const MAX_ASSIGN_PERIOD_YEARS = 5;
+export const MAX_OVERRIDE_LIMIT = 100_000;
+
 export function validateAssignSubscription(
   input: AssignSubscriptionInput,
   today = new Date(),
@@ -122,13 +126,28 @@ export function validateAssignSubscription(
     errors.status = "status";
   const end = new Date(`${input.periodEnd}T00:00:00`);
   const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const maxEnd = new Date(
+    startOfToday.getFullYear() + MAX_ASSIGN_PERIOD_YEARS,
+    startOfToday.getMonth(),
+    startOfToday.getDate(),
+  );
   if (!input.periodEnd || Number.isNaN(end.getTime()) || end < startOfToday)
     errors.periodEnd = "periodEnd";
+  else if (end > maxEnd) errors.periodEnd = "periodEndTooFar";
   for (const key of ["maxBranches", "maxUsers"] as const) {
     const raw = input[key].trim();
-    if (raw && (!/^\d+$/.test(raw) || Number(raw) < 1)) errors[key] = "positiveInt";
+    if (!raw) continue;
+    if (!/^\d+$/.test(raw) || Number(raw) < 1) errors[key] = "positiveInt";
+    else if (Number(raw) > MAX_OVERRIDE_LIMIT) errors[key] = "overrideTooLarge";
   }
   return errors;
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Route params that are not UUIDs can never match an organization row. */
+export function isUuid(value: string): boolean {
+  return UUID_RE.test(value);
 }
 
 export type OrgListItem = {

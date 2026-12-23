@@ -39,6 +39,9 @@ import { fmtDate, orgName, pickName, usePrefs } from "@/lib/prefs";
 import {
   ASSIGNABLE_SUBSCRIPTION_STATUSES,
   hasPlatformPerm,
+  isUuid,
+  MAX_ASSIGN_PERIOD_YEARS,
+  MAX_OVERRIDE_LIMIT,
   PLATFORM_PERMS,
   validateAssignSubscription,
   type AssignSubscriptionErrors,
@@ -96,13 +99,20 @@ function defaultPeriodEnd(): string {
   return d.toISOString().slice(0, 10);
 }
 
+function maxPeriodEnd(): string {
+  const d = new Date();
+  d.setFullYear(d.getFullYear() + MAX_ASSIGN_PERIOD_YEARS);
+  return d.toISOString().slice(0, 10);
+}
+
 function OrganizationDetail({ orgId }: { orgId: string }) {
   const { t } = useTranslation();
   const { lang } = usePrefs();
   const ctx = useCtx();
   const queryClient = useQueryClient();
-  const detail = useQuery(organizationOptions(orgId));
-  const plans = useQuery(plansOptions);
+  const validOrgId = isUuid(orgId);
+  const detail = useQuery({ ...organizationOptions(orgId), enabled: validOrgId });
+  const plans = useQuery({ ...plansOptions, enabled: validOrgId });
   const [notice, setNotice] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [pendingStatus, setPendingStatus] = useState<OrgStatus | null>(null);
@@ -168,11 +178,17 @@ function OrganizationDetail({ orgId }: { orgId: string }) {
     if (Object.keys(errors).length === 0) setConfirmAssign(true);
   }
 
+  const backButton = (
+    <Button asChild variant="outline">
+      <Link to="/platform/organizations">{t("platform.backToOrganizations")}</Link>
+    </Button>
+  );
+  if (!validOrgId) return <EmptyState title={t("platform.notFound")} action={backButton} />;
   if (detail.isLoading) return <LoadingState />;
   if (detail.isError || !detail.data)
     return <ErrorState title={t("platform.detailError")} onRetry={() => void detail.refetch()} />;
   const { organization: org, summary, subscriptions } = detail.data;
-  if (!org) return <EmptyState title={t("platform.notFound")} />;
+  if (!org) return <EmptyState title={t("platform.notFound")} action={backButton} />;
 
   const current = subscriptions.find((s) =>
     (ASSIGNABLE_SUBSCRIPTION_STATUSES as readonly string[]).includes(s.status),
@@ -323,7 +339,26 @@ function OrganizationDetail({ orgId }: { orgId: string }) {
           <form onSubmit={onAssignSubmit} noValidate className="grid gap-5 sm:grid-cols-2">
             <div className="space-y-2">
               <Label htmlFor="assign-plan">{t("platform.plan")}</Label>
-              {(plans.data ?? []).length === 0 ? (
+              {plans.isLoading ? (
+                <Alert>
+                  <AlertDescription>{t("platform.plansLoading")}</AlertDescription>
+                </Alert>
+              ) : plans.isError ? (
+                <Alert variant="destructive">
+                  <AlertDescription className="flex flex-wrap items-center gap-3">
+                    {t("platform.plansError")}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={plans.isFetching}
+                      onClick={() => void plans.refetch()}
+                    >
+                      {t("common.retry")}
+                    </Button>
+                  </AlertDescription>
+                </Alert>
+              ) : (plans.data ?? []).length === 0 ? (
                 <Alert>
                   <AlertDescription>{t("platform.noPlans")}</AlertDescription>
                 </Alert>
@@ -370,6 +405,7 @@ function OrganizationDetail({ orgId }: { orgId: string }) {
               <Input
                 id="assign-end"
                 type="date"
+                max={maxPeriodEnd()}
                 value={assignInput.periodEnd}
                 onChange={(e) => setAssignInput((p) => ({ ...p, periodEnd: e.target.value }))}
                 aria-invalid={Boolean(assignErrors.periodEnd)}
@@ -383,6 +419,7 @@ function OrganizationDetail({ orgId }: { orgId: string }) {
                   id="assign-branches"
                   type="number"
                   min={1}
+                  max={MAX_OVERRIDE_LIMIT}
                   value={assignInput.maxBranches}
                   onChange={(e) => setAssignInput((p) => ({ ...p, maxBranches: e.target.value }))}
                   aria-invalid={Boolean(assignErrors.maxBranches)}
@@ -395,6 +432,7 @@ function OrganizationDetail({ orgId }: { orgId: string }) {
                   id="assign-users"
                   type="number"
                   min={1}
+                  max={MAX_OVERRIDE_LIMIT}
                   value={assignInput.maxUsers}
                   onChange={(e) => setAssignInput((p) => ({ ...p, maxUsers: e.target.value }))}
                   aria-invalid={Boolean(assignErrors.maxUsers)}
@@ -408,7 +446,12 @@ function OrganizationDetail({ orgId }: { orgId: string }) {
             <div className="sm:col-span-2">
               <Button
                 type="submit"
-                disabled={assignMutation.isPending || (plans.data ?? []).length === 0}
+                disabled={
+                  assignMutation.isPending ||
+                  plans.isLoading ||
+                  plans.isError ||
+                  (plans.data ?? []).length === 0
+                }
               >
                 {assignMutation.isPending ? t("platform.assigning") : t("platform.assign")}
               </Button>
@@ -422,15 +465,28 @@ function OrganizationDetail({ orgId }: { orgId: string }) {
           <p className="mb-5 text-sm leading-6 text-muted-foreground">{t("platform.statusHint")}</p>
           <div className="flex flex-wrap gap-3">
             {org.status !== "active" ? (
-              <Button onClick={() => setPendingStatus("active")}>{t("platform.activate")}</Button>
+              <Button
+                disabled={statusMutation.isPending}
+                onClick={() => setPendingStatus("active")}
+              >
+                {t("platform.activate")}
+              </Button>
             ) : null}
             {org.status === "active" ? (
-              <Button variant="outline" onClick={() => setPendingStatus("suspended")}>
+              <Button
+                variant="outline"
+                disabled={statusMutation.isPending}
+                onClick={() => setPendingStatus("suspended")}
+              >
                 {t("platform.suspend")}
               </Button>
             ) : null}
             {org.status !== "archived" ? (
-              <Button variant="destructive" onClick={() => setPendingStatus("archived")}>
+              <Button
+                variant="destructive"
+                disabled={statusMutation.isPending}
+                onClick={() => setPendingStatus("archived")}
+              >
                 {t("platform.archive")}
               </Button>
             ) : null}
@@ -440,7 +496,9 @@ function OrganizationDetail({ orgId }: { orgId: string }) {
 
       <AlertDialog
         open={pendingStatus !== null}
-        onOpenChange={(open) => !open && setPendingStatus(null)}
+        onOpenChange={(open) => {
+          if (!open && !statusMutation.isPending) setPendingStatus(null);
+        }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -450,30 +508,58 @@ function OrganizationDetail({ orgId }: { orgId: string }) {
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>{t("platform.cancel")}</AlertDialogCancel>
+            <AlertDialogCancel disabled={statusMutation.isPending}>
+              {t("platform.cancel")}
+            </AlertDialogCancel>
             <AlertDialogAction
               disabled={statusMutation.isPending}
-              onClick={() => pendingStatus && statusMutation.mutate(pendingStatus)}
+              className={
+                pendingStatus === "suspended" || pendingStatus === "archived"
+                  ? "bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                  : undefined
+              }
+              onClick={(event) => {
+                // Keep the dialog open while the mutation runs; success and
+                // error handlers close it explicitly.
+                event.preventDefault();
+                if (pendingStatus) statusMutation.mutate(pendingStatus);
+              }}
             >
-              {t("platform.confirm")}
+              {pendingStatus === "active"
+                ? t("platform.activate")
+                : pendingStatus === "suspended"
+                  ? t("platform.suspend")
+                  : pendingStatus === "archived"
+                    ? t("platform.archive")
+                    : t("platform.confirm")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
 
-      <AlertDialog open={confirmAssign} onOpenChange={setConfirmAssign}>
+      <AlertDialog
+        open={confirmAssign}
+        onOpenChange={(open) => {
+          if (!assignMutation.isPending) setConfirmAssign(open);
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t("platform.assignConfirmTitle")}</AlertDialogTitle>
             <AlertDialogDescription>{t("platform.assignConfirmBody")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>{t("platform.cancel")}</AlertDialogCancel>
+            <AlertDialogCancel disabled={assignMutation.isPending}>
+              {t("platform.cancel")}
+            </AlertDialogCancel>
             <AlertDialogAction
               disabled={assignMutation.isPending}
-              onClick={() => assignMutation.mutate()}
+              onClick={(event) => {
+                event.preventDefault();
+                assignMutation.mutate();
+              }}
             >
-              {t("platform.confirm")}
+              {assignMutation.isPending ? t("platform.assigning") : t("platform.assign")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

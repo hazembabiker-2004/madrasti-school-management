@@ -159,6 +159,8 @@ export const en = {
     plan: "Subscription plan",
     planPlaceholder: "Choose a plan…",
     noPlans: "No active subscription plans. Create a plan in the database first.",
+    plansLoading: "Loading subscription plans…",
+    plansError: "Could not load subscription plans.",
     periodMonths: "Subscription period (months)",
     create: "Create organization and invite owner",
     creating: "Creating…",
@@ -224,7 +226,9 @@ export const en = {
       period: "The period must be between 1 and 60 months.",
       status: "Choose a valid subscription status.",
       periodEnd: "Choose an end date today or later.",
+      periodEndTooFar: "The end date must be within five years from today.",
       positiveInt: "Enter a positive whole number or leave it empty.",
+      overrideTooLarge: "The maximum allowed is 100000, or leave it empty.",
     },
   },
   errors: {

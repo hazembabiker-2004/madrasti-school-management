@@ -18,7 +18,7 @@ import { useTranslation } from "react-i18next";
 import { Brand } from "@/components/app/Brand";
 import { Button } from "@/components/ui/button";
 import { usePrefs } from "@/lib/prefs";
-import { hasPlatformPerm, isPlatformUser, PLATFORM_PERMS } from "@/lib/platform";
+import { hasPlatformPerm, PLATFORM_PERMS } from "@/lib/platform";
 import { useCtx, useSignOut } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
@@ -77,7 +77,7 @@ export function AppShell({
               <NavLink key={item.to} item={item} pathname={pathname} label={t(item.key)} />
             ))}
           </ul>
-          {isPlatformUser(perms) ? (
+          {platformNav.length > 0 ? (
             <>
               <p className="px-2 pb-2 pt-6 text-xs font-semibold uppercase tracking-wide opacity-60">
                 {t("nav.platform")}
