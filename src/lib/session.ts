@@ -15,7 +15,12 @@ export type Membership = {
 
 export type Ctx = {
   user_id: string;
-  account: { email: string | null; display_name: string | null; preferred_locale: string; status: string } | null;
+  account: {
+    email: string | null;
+    display_name: string | null;
+    preferred_locale: string;
+    status: string;
+  } | null;
   platform_permissions: string[];
   needs_setup: boolean;
   memberships: Membership[];
@@ -47,6 +52,8 @@ export function useOrgPerms(orgId: string) {
   const rows = q.data ?? [];
   return {
     loading: q.isLoading,
+    error: q.isError,
+    rows,
     /** Holds the permission somewhere in the organization (any branch). */
     can: (key: string) => rows.some((r) => r.permission_key === key),
     /** Holds the permission for the whole organization. */
@@ -71,7 +78,11 @@ export function useSignOut() {
 export const PAGE_SIZE = 20;
 
 /** Shared URL state for lists: page number and search text. */
-export function listSearch(s: Record<string, unknown>): { page?: number; q?: string; status?: string } {
+export function listSearch(s: Record<string, unknown>): {
+  page?: number;
+  q?: string;
+  status?: string;
+} {
   const page = Number(s["page"]);
   const q = s["q"];
   const status = s["status"];

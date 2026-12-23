@@ -2,61 +2,33 @@
 
 Build me an iPhone and Android app for MASTER DEVELOPMENT PROMPT
 
-
-
 MADRASTI – CORE SaaS FOUNDATION
-
-
 
 Release 1.0 | Phase One
 
-
-
 Act as a Senior Software Architect, Senior Full-Stack Engineer, Database Architect, SaaS Security Engineer, and UI/UX Designer.
 
-
-
 Your task is to build the first production-oriented foundation of a commercial SaaS platform named:
-
-
 
 مدرستي | Madrasti
 
 School Management SaaS Platform
 
-
-
 This is a multi-tenant school management platform designed initially for Sudan, with future expansion to international markets, multiple countries, currencies, languages, and educational organizations.
-
-
 
 Do not build a simple school dashboard or a static prototype.
 
-
-
 Build a real, modular, secure, scalable software foundation with a properly structured database, authentication, organization isolation, branch management, dynamic permissions, and administrative interfaces.
-
-
 
 ---
 
-
-
 1. PROJECT OBJECTIVE
-
-
 
 Build the first development release:
 
-
-
 CORE SaaS FOUNDATION
 
-
-
 The platform must support:
-
-
 
 1. Multiple independent educational organizations.
 
@@ -84,19 +56,11 @@ The platform must support:
 
 13. Arabic-first RTL interface with English support.
 
-
-
 The architecture must support adding academic, financial, HR, student, teacher, parent, and other modules later without redesigning the core.
-
-
 
 2. REQUIRED TECHNOLOGY STACK
 
-
-
 Frontend
-
-
 
 - React 19+ (use a currently compatible stable version).
 
@@ -122,11 +86,7 @@ Frontend
 
 - i18next.
 
-
-
 Backend
-
-
 
 - Supabase.
 
@@ -142,11 +102,7 @@ Backend
 
 - Database migrations.
 
-
-
 Development Architecture
-
-
 
 - pnpm workspaces.
 
@@ -160,23 +116,13 @@ Development Architecture
 
 - ESLint and Prettier.
 
-
-
 Use stable, compatible package versions and avoid unnecessary dependencies.
-
-
 
 Do not expose Supabase service-role keys in client applications.
 
-
-
 3. MONOREPO STRUCTURE
 
-
-
 Create the following structure:
-
-
 
 madrasti/
 
@@ -187,8 +133,6 @@ admin-web/
 platform-web/
 
 mobile/
-
-
 
 packages/
 
@@ -206,8 +150,6 @@ localization/
 
 design-system/
 
-
-
 supabase/
 
 migrations/
@@ -217,8 +159,6 @@ functions/
 seed/
 
 tests/
-
-
 
 docs/
 
@@ -234,8 +174,6 @@ API.md
 
 DEVELOPMENT.md
 
-
-
 package.json
 
 pnpm-workspace.yaml
@@ -248,35 +186,19 @@ README.md
 
 .gitignore
 
-
-
 The first implementation must prioritize the web administration interfaces and backend foundation.
-
-
 
 The mobile application directory should have a valid Expo React Native TypeScript foundation, but do not attempt to implement all mobile features in Phase One.
 
-
-
 4. MULTI-TENANT ARCHITECTURE
-
-
 
 Use:
 
-
-
 Shared PostgreSQL Database + Shared Schema + Tenant Isolation.
-
-
 
 Every organization-owned record must be associated with an organization_id.
 
-
-
 The platform must support:
-
-
 
 - Independent organizations.
 
@@ -294,47 +216,25 @@ The platform must support:
 
 - Organization-specific country, currency, language, and timezone.
 
-
-
 Security is mandatory.
-
-
 
 Never trust organization_id received from the frontend.
 
-
-
 Derive the user's organization membership and permitted access from authenticated identity and validated database relationships.
-
-
 
 Implement RLS for every tenant-owned table.
 
-
-
 Use secure database constraints to prevent cross-organization relationships.
-
-
 
 Create automated tests proving that one organization cannot access another organization's data.
 
-
-
 5. PLATFORM ADMINISTRATION
-
-
 
 Build a dedicated Platform Super Admin interface.
 
-
-
 Required sections:
 
-
-
 Dashboard
-
-
 
 - Total organizations.
 
@@ -352,15 +252,9 @@ Dashboard
 
 - Platform activity overview.
 
-
-
 Use real database data, not hardcoded demo statistics.
 
-
-
 Organization Management
-
-
 
 - Create organization.
 
@@ -382,19 +276,11 @@ Organization Management
 
 - View organization membership counts.
 
-
-
 Subscription Management
-
-
 
 Create a basic subscription management foundation.
 
-
-
 Tables and functionality:
-
-
 
 - Subscription plans.
 
@@ -410,15 +296,9 @@ Tables and functionality:
 
 - Subscription invoices as a future billing foundation.
 
-
-
 Do not integrate real payment gateways in this phase.
 
-
-
 Platform Settings
-
-
 
 - Platform name.
 
@@ -434,27 +314,15 @@ Platform Settings
 
 - Registration defaults.
 
-
-
 Platform administration must be isolated from normal organization administration.
-
-
 
 Platform Super Admin must not automatically gain unrestricted access to student or financial records belonging to customers. Any exceptional support access must be explicit, time-limited, authorized, and audited.
 
-
-
 6. ORGANIZATION ADMINISTRATION
-
-
 
 Build a dedicated organization administration dashboard.
 
-
-
 The organization owner must be able to:
-
-
 
 - View organization information.
 
@@ -486,23 +354,13 @@ The organization owner must be able to:
 
 - Manage enabled platform modules.
 
-
-
 Organization administration must never expose another organization's data.
-
-
 
 7. BRANCH MANAGEMENT
 
-
-
 Create full branch management functionality.
 
-
-
 Fields:
-
-
 
 - Branch ID.
 
@@ -524,11 +382,7 @@ Fields:
 
 - Created date.
 
-
-
 Features:
-
-
 
 - Create branch.
 
@@ -546,19 +400,11 @@ Features:
 
 - Filter data by branch.
 
-
-
 A branch code must be unique within its organization.
-
-
 
 8. IDENTITY AND USER MANAGEMENT
 
-
-
 Separate these concepts:
-
-
 
 1. Person profile.
 
@@ -570,27 +416,15 @@ Separate these concepts:
 
 5. Permission scope.
 
-
-
 Create a centralized person profile system.
-
-
 
 A person may exist without an application account.
 
-
-
 A person may have multiple relationships with the organization.
-
-
 
 An authentication account may be linked to organization memberships according to validated account policies.
 
-
-
 Implement:
-
-
 
 - Person profiles.
 
@@ -610,31 +444,17 @@ Implement:
 
 - Branch access assignments.
 
-
-
 Do not create student or teacher business modules yet. Prepare the identity foundation for them.
-
-
 
 9. DYNAMIC RBAC PERMISSION ENGINE
 
-
-
 This is one of the most important components.
-
-
 
 Never hardcode business roles as the only source of authorization.
 
-
-
 Build a dynamic permission system.
 
-
-
 Support:
-
-
 
 - Platform roles.
 
@@ -656,19 +476,13 @@ Support:
 
 - Individual permission overrides.
 
-
-
 Initial permissions:
-
-
 
 organizations.view
 
 organizations.update
 
 organizations.manage
-
-
 
 branches.view
 
@@ -677,8 +491,6 @@ branches.create
 branches.update
 
 branches.archive
-
-
 
 users.view
 
@@ -690,8 +502,6 @@ users.suspend
 
 users.assign_roles
 
-
-
 roles.view
 
 roles.create
@@ -702,13 +512,9 @@ roles.delete
 
 roles.assign_permissions
 
-
-
 permissions.view
 
 permissions.manage
-
-
 
 registration.view
 
@@ -718,45 +524,25 @@ registration.generate
 
 registration.import
 
-
-
 subscriptions.view
 
 subscriptions.manage
 
-
-
 audit_logs.view
-
-
 
 Every protected operation must validate permissions on the backend.
 
-
-
 The frontend must dynamically render navigation, pages, buttons, and actions according to the user's effective permissions.
-
-
 
 RLS policies must enforce data-level access.
 
-
-
 Never assume that hiding a button provides security.
-
-
 
 10. REGISTRATION NUMBER ENGINE
 
-
-
 Create a reusable registration identifier engine.
 
-
-
 Support:
-
-
 
 - Custom prefix.
 
@@ -782,23 +568,13 @@ Support:
 
 - Sequence reset policies.
 
-
-
 Example:
-
-
 
 STD-2027-01-00001
 
-
-
 The format must be configurable.
 
-
-
 Create the following database foundation:
-
-
 
 - identifier_schemes
 
@@ -808,31 +584,17 @@ Create the following database foundation:
 
 - registration_codes
 
-
-
 Use database transactions and concurrency-safe sequence generation.
-
-
 
 Distinguish permanent person identifiers from public registration numbers and temporary registration codes.
 
-
-
 11. DATABASE DESIGN
-
-
 
 Create version-controlled SQL migrations.
 
-
-
 Required initial tables:
 
-
-
 Platform:
-
-
 
 - organizations
 
@@ -850,11 +612,7 @@ Platform:
 
 - usage_metrics
 
-
-
 Identity:
-
-
 
 - persons
 
@@ -876,11 +634,7 @@ Identity:
 
 - user_department_access
 
-
-
 Registration:
-
-
 
 - identifier_schemes
 
@@ -890,21 +644,13 @@ Registration:
 
 - registration_codes
 
-
-
 Organization:
-
-
 
 - departments
 
 - positions
 
-
-
 Infrastructure:
-
-
 
 - audit_logs
 
@@ -912,15 +658,9 @@ Infrastructure:
 
 - devices
 
-
-
 Every tenant-owned table must have organization_id.
 
-
-
 Use:
-
-
 
 - UUID primary keys.
 
@@ -938,31 +678,17 @@ Use:
 
 - Soft archiving where appropriate.
 
-
-
 Avoid duplicating person data.
-
-
 
 Prevent cross-tenant foreign key relationships using appropriate composite foreign keys.
 
-
-
 Create an ERD and document every table and its relationships.
-
-
 
 12. AUDIT LOGGING
 
-
-
 Create a robust audit logging foundation.
 
-
-
 Track:
-
-
 
 - User creation.
 
@@ -986,11 +712,7 @@ Track:
 
 - Sensitive administrative actions.
 
-
-
 Each audit event should include:
-
-
 
 - Actor user ID.
 
@@ -1008,37 +730,21 @@ Each audit event should include:
 
 - Request/correlation ID.
 
-
-
 Never log passwords, authentication tokens, private keys, or other secrets.
-
-
 
 Audit logs must not be editable through ordinary application operations.
 
-
-
 13. USER INTERFACE AND DESIGN SYSTEM
-
-
 
 The product must look like a professional commercial SaaS platform.
 
-
-
 Brand name:
-
-
 
 مدرستي
 
 Madrasti
 
-
-
 Design direction:
-
-
 
 - Modern enterprise SaaS.
 
@@ -1068,15 +774,9 @@ Design direction:
 
 - Excellent mobile web responsiveness.
 
-
-
 Use a professional educational identity.
 
-
-
 Suggested palette:
-
-
 
 - Deep navy.
 
@@ -1090,19 +790,11 @@ Suggested palette:
 
 - Red for errors.
 
-
-
 Do not use excessive gradients or decorative elements.
-
-
 
 Required interfaces
 
-
-
 Platform:
-
-
 
 1. Login.
 
@@ -1122,11 +814,7 @@ Platform:
 
 9. Platform audit logs.
 
-
-
 Organization:
-
-
 
 1. Organization dashboard.
 
@@ -1150,47 +838,25 @@ Organization:
 
 11. Audit logs.
 
-
-
 Use Arabic sample content in the interface, with complete English translations.
-
-
 
 Do not create dead-end navigation items.
 
-
-
 14. LOCALIZATION AND INTERNATIONALIZATION
-
-
 
 Default language: Arabic.
 
-
-
 Default interface direction: RTL.
-
-
 
 Support English as an additional language.
 
-
-
 Prepare for additional languages.
-
-
 
 Do not hardcode Arabic or English labels throughout components.
 
-
-
 Use localization keys.
 
-
-
 Prepare organization settings for:
-
-
 
 - Country.
 
@@ -1206,23 +872,13 @@ Prepare organization settings for:
 
 - Language.
 
-
-
 Sudan is the initial target market.
-
-
 
 Do not hardcode SDG as the only supported currency.
 
-
-
 15. SECURITY REQUIREMENTS
 
-
-
 Implement:
-
-
 
 - Supabase Auth.
 
@@ -1246,31 +902,17 @@ Implement:
 
 - Tenant isolation tests.
 
-
-
 Do not expose service-role keys in frontend environment variables.
-
-
 
 Do not create a fake authentication system.
 
-
-
 Do not bypass RLS to make the interface work.
-
-
 
 Do not allow users to assign roles with permissions exceeding their own authority.
 
-
-
 16. TESTING
 
-
-
 Write real automated tests for:
-
-
 
 - Authentication.
 
@@ -1294,23 +936,13 @@ Write real automated tests for:
 
 - Subscription limits.
 
-
-
 Use Supabase test environments and database tests where possible.
-
-
 
 Include tests for malicious requests attempting to access other tenants.
 
-
-
 17. DEVELOPMENT RULES
 
-
-
 Follow these rules strictly:
-
-
 
 1. Inspect the existing repository before making changes.
 
@@ -1352,15 +984,9 @@ Follow these rules strictly:
 
 20. Do not claim a feature is complete unless it has been implemented and verified.
 
-
-
-18. DEFINITION OF DONE
-
-
+21. DEFINITION OF DONE
 
 Phase One is complete only when:
-
-
 
 - The project builds successfully.
 
@@ -1396,87 +1022,45 @@ Phase One is complete only when:
 
 - Documentation is updated.
 
-
-
 19. EXECUTION INSTRUCTIONS
-
-
 
 Start by inspecting the repository and available Supabase configuration.
 
-
-
 Then:
-
-
 
 STEP 1: Report the existing project state and identify missing prerequisites.
 
-
-
 STEP 2: Create the architecture and database implementation plan.
-
-
 
 STEP 3: Create the Monorepo structure.
 
-
-
 STEP 4: Implement database migrations and security policies.
-
-
 
 STEP 5: Implement authentication and organization membership.
 
-
-
 STEP 6: Implement the permission engine.
-
-
 
 STEP 7: Implement organization and branch management.
 
-
-
 STEP 8: Implement registration number configuration.
-
-
 
 STEP 9: Implement the platform administration dashboard.
 
-
-
 STEP 10: Implement the organization administration dashboard.
-
-
 
 STEP 11: Implement audit logging and subscription foundations.
 
-
-
 STEP 12: Run all tests, type checks, and production builds.
-
-
 
 Work incrementally and maintain a progress checklist.
 
-
-
 If a required Supabase project or credential is unavailable, continue implementing the local code and migrations, and clearly identify what requires user configuration.
-
-
 
 Do not stop after generating a plan or UI mockup.
 
-
-
 Build the actual working Phase One foundation.
 
-
-
 Final deliverables:
-
-
 
 - Working source code.
 
@@ -1498,15 +1082,9 @@ Final deliverables:
 
 - Completion report with implemented features and outstanding issues.
 
-
-
 PROJECT NAME: مدرستي | MADRASTI
 
-
-
 PHASE: 01 – CORE SaaS FOUNDATION
-
-
 
 Build it as a serious, secure, production-oriented commercial SaaS product.
 

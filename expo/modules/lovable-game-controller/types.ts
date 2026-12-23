@@ -49,7 +49,12 @@ export const PAD = {
 export type StickEvent = { element: StickName; x: number; y: number; t: number };
 export type ButtonEvent = { element: ButtonName; pressed: boolean; value: number; t: number };
 
-export type Availability = { virtual: boolean; touch: boolean; touchReason?: string; physicalConnected: boolean };
+export type Availability = {
+  virtual: boolean;
+  touch: boolean;
+  touchReason?: string;
+  physicalConnected: boolean;
+};
 export type ControllerInfo = {
   vendorName: string;
   productCategory: string;

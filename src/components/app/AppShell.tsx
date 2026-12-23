@@ -3,9 +3,11 @@ import {
   Bell,
   Building2,
   CircleHelp,
+  GitBranch,
   LayoutDashboard,
   LogOut,
   Moon,
+  Network,
   Plus,
   Search,
   Settings2,
@@ -16,6 +18,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Brand } from "@/components/app/Brand";
+import { OrgSwitcher } from "@/components/org/OrgSwitcher";
 import { Button } from "@/components/ui/button";
 import { usePrefs } from "@/lib/prefs";
 import { hasPlatformPerm, PLATFORM_PERMS } from "@/lib/platform";
@@ -61,6 +64,15 @@ export function AppShell({
       key: "nav.newOrganization",
       icon: Plus,
     });
+  const hasMembership = (ctx.data?.memberships.length ?? 0) > 0;
+  const orgNav: NavItem[] = hasMembership
+    ? [
+        { to: "/org", key: "nav.orgHome", icon: Building2 },
+        { to: "/org/profile", key: "nav.orgProfile", icon: Settings2 },
+        { to: "/org/branches", key: "nav.branches", icon: GitBranch },
+        { to: "/org/departments", key: "nav.departments", icon: Network },
+      ]
+    : [];
 
   return (
     <div className="min-h-screen bg-background text-foreground lg:grid lg:grid-cols-[17rem_1fr]">
@@ -68,11 +80,12 @@ export function AppShell({
         <div className="flex items-center justify-between gap-3 px-5 py-5">
           <Brand />
         </div>
+        <OrgSwitcher />
         <nav aria-label={t("nav.overview")} className="px-3 pb-5 lg:flex-1">
           <p className="px-2 pb-2 text-xs font-semibold uppercase tracking-wide opacity-60">
             {t("nav.overview")}
           </p>
-          <ul className="flex gap-1 lg:flex-col">
+          <ul className="flex flex-wrap gap-1 lg:flex-col">
             {overviewNav.map((item) => (
               <NavLink key={item.to} item={item} pathname={pathname} label={t(item.key)} />
             ))}
@@ -82,20 +95,25 @@ export function AppShell({
               <p className="px-2 pb-2 pt-6 text-xs font-semibold uppercase tracking-wide opacity-60">
                 {t("nav.platform")}
               </p>
-              <ul className="flex gap-1 lg:flex-col">
+              <ul className="flex flex-wrap gap-1 lg:flex-col">
                 {platformNav.map((item) => (
                   <NavLink key={item.to} item={item} pathname={pathname} label={t(item.key)} />
                 ))}
               </ul>
             </>
           ) : null}
-          <p className="px-2 pb-2 pt-6 text-xs font-semibold uppercase tracking-wide opacity-60">
-            {t("nav.organization")}
-          </p>
-          <p className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm opacity-50">
-            <Building2 className="size-4 shrink-0" aria-hidden />
-            {t("dashboard.organizations")} · {t("common.soon")}
-          </p>
+          {hasMembership ? (
+            <>
+              <p className="px-2 pb-2 pt-6 text-xs font-semibold uppercase tracking-wide opacity-60">
+                {t("nav.organization")}
+              </p>
+              <ul className="flex flex-wrap gap-1 lg:flex-col">
+                {orgNav.map((item) => (
+                  <NavLink key={item.to} item={item} pathname={pathname} label={t(item.key)} />
+                ))}
+              </ul>
+            </>
+          ) : null}
         </nav>
         <div className="hidden px-5 py-4 text-xs opacity-60 lg:block">{t("common.tagline")}</div>
       </aside>
@@ -167,8 +185,8 @@ export function AppShell({
 
 function NavLink({ item, pathname, label }: { item: NavItem; pathname: string; label: string }) {
   const active =
-    item.to === "/platform"
-      ? pathname === "/platform"
+    item.to === "/platform" || item.to === "/org"
+      ? pathname === item.to
       : pathname === item.to ||
         (item.to === "/platform/organizations" &&
           pathname.startsWith("/platform/organizations/") &&
