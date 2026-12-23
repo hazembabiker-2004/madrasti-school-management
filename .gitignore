@@ -34,3 +34,27 @@ dist-ssr
 # Environment secrets — never commit real values
 .env*
 !.env.example
+
+# Credentials and signing material — never commit
+*.pem
+*.key
+*.p12
+*.pfx
+*.keystore
+*.jks
+credentials.json
+google-services.json
+GoogleService-Info.plist
+.envrc
+
+# Expo / EAS local state
+.expo/
+.expo-shared/
+.eas/
+
+# Supabase CLI local state
+supabase/.temp/
+.supabase/
+
+coverage/
+*.tsbuildinfo
