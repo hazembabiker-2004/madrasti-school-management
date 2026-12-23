@@ -13,7 +13,11 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as SetupRouteImport } from './routes/setup'
+import { Route as PlatformIndexRouteImport } from './routes/platform/index'
 import { Route as ApiPublicVersionRouteImport } from './routes/api/public/version'
+import { Route as PlatformOrganizationsIndexRouteImport } from './routes/platform/organizations/index'
+import { Route as PlatformOrganizationsOrgIdRouteImport } from './routes/platform/organizations/$orgId'
+import { Route as PlatformOrganizationsNewRouteImport } from './routes/platform/organizations/new'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -35,25 +39,56 @@ const SetupRoute = SetupRouteImport.update({
   path: '/setup',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PlatformIndexRoute = PlatformIndexRouteImport.update({
+  id: '/platform/',
+  path: '/platform/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicVersionRoute = ApiPublicVersionRouteImport.update({
   id: '/api/public/version',
   path: '/api/public/version',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PlatformOrganizationsIndexRoute =
+  PlatformOrganizationsIndexRouteImport.update({
+    id: '/platform/organizations/',
+    path: '/platform/organizations/',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const PlatformOrganizationsOrgIdRoute =
+  PlatformOrganizationsOrgIdRouteImport.update({
+    id: '/platform/organizations/$orgId',
+    path: '/platform/organizations/$orgId',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const PlatformOrganizationsNewRoute =
+  PlatformOrganizationsNewRouteImport.update({
+    id: '/platform/organizations/new',
+    path: '/platform/organizations/new',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/dashboard': typeof DashboardRoute
   '/login': typeof LoginRoute
   '/setup': typeof SetupRoute
+  '/platform/': typeof PlatformIndexRoute
   '/api/public/version': typeof ApiPublicVersionRoute
+  '/platform/organizations/$orgId': typeof PlatformOrganizationsOrgIdRoute
+  '/platform/organizations/new': typeof PlatformOrganizationsNewRoute
+  '/platform/organizations/': typeof PlatformOrganizationsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/dashboard': typeof DashboardRoute
   '/login': typeof LoginRoute
   '/setup': typeof SetupRoute
+  '/platform': typeof PlatformIndexRoute
   '/api/public/version': typeof ApiPublicVersionRoute
+  '/platform/organizations/$orgId': typeof PlatformOrganizationsOrgIdRoute
+  '/platform/organizations/new': typeof PlatformOrganizationsNewRoute
+  '/platform/organizations': typeof PlatformOrganizationsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -61,20 +96,46 @@ export interface FileRoutesById {
   '/dashboard': typeof DashboardRoute
   '/login': typeof LoginRoute
   '/setup': typeof SetupRoute
+  '/platform/': typeof PlatformIndexRoute
   '/api/public/version': typeof ApiPublicVersionRoute
+  '/platform/organizations/$orgId': typeof PlatformOrganizationsOrgIdRoute
+  '/platform/organizations/new': typeof PlatformOrganizationsNewRoute
+  '/platform/organizations/': typeof PlatformOrganizationsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/dashboard' | '/login' | '/setup' | '/api/public/version'
+  fullPaths:
+    | '/'
+    | '/dashboard'
+    | '/login'
+    | '/setup'
+    | '/platform/'
+    | '/api/public/version'
+    | '/platform/organizations/$orgId'
+    | '/platform/organizations/new'
+    | '/platform/organizations/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/dashboard' | '/login' | '/setup' | '/api/public/version'
+  to:
+    | '/'
+    | '/dashboard'
+    | '/login'
+    | '/setup'
+    | '/platform'
+    | '/api/public/version'
+    | '/platform/organizations/$orgId'
+    | '/platform/organizations/new'
+    | '/platform/organizations'
   id:
     | '__root__'
     | '/'
     | '/dashboard'
     | '/login'
     | '/setup'
+    | '/platform/'
     | '/api/public/version'
+    | '/platform/organizations/$orgId'
+    | '/platform/organizations/new'
+    | '/platform/organizations/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -82,7 +143,11 @@ export interface RootRouteChildren {
   DashboardRoute: typeof DashboardRoute
   LoginRoute: typeof LoginRoute
   SetupRoute: typeof SetupRoute
+  PlatformIndexRoute: typeof PlatformIndexRoute
   ApiPublicVersionRoute: typeof ApiPublicVersionRoute
+  PlatformOrganizationsOrgIdRoute: typeof PlatformOrganizationsOrgIdRoute
+  PlatformOrganizationsNewRoute: typeof PlatformOrganizationsNewRoute
+  PlatformOrganizationsIndexRoute: typeof PlatformOrganizationsIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -115,11 +180,39 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SetupRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/platform/': {
+      id: '/platform/'
+      path: '/platform'
+      fullPath: '/platform/'
+      preLoaderRoute: typeof PlatformIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/version': {
       id: '/api/public/version'
       path: '/api/public/version'
       fullPath: '/api/public/version'
       preLoaderRoute: typeof ApiPublicVersionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/platform/organizations/': {
+      id: '/platform/organizations/'
+      path: '/platform/organizations'
+      fullPath: '/platform/organizations/'
+      preLoaderRoute: typeof PlatformOrganizationsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/platform/organizations/$orgId': {
+      id: '/platform/organizations/$orgId'
+      path: '/platform/organizations/$orgId'
+      fullPath: '/platform/organizations/$orgId'
+      preLoaderRoute: typeof PlatformOrganizationsOrgIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/platform/organizations/new': {
+      id: '/platform/organizations/new'
+      path: '/platform/organizations/new'
+      fullPath: '/platform/organizations/new'
+      preLoaderRoute: typeof PlatformOrganizationsNewRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -130,7 +223,11 @@ const rootRouteChildren: RootRouteChildren = {
   DashboardRoute: DashboardRoute,
   LoginRoute: LoginRoute,
   SetupRoute: SetupRoute,
+  PlatformIndexRoute: PlatformIndexRoute,
   ApiPublicVersionRoute: ApiPublicVersionRoute,
+  PlatformOrganizationsOrgIdRoute: PlatformOrganizationsOrgIdRoute,
+  PlatformOrganizationsNewRoute: PlatformOrganizationsNewRoute,
+  PlatformOrganizationsIndexRoute: PlatformOrganizationsIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

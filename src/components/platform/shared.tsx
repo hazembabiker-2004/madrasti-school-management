@@ -1,0 +1,86 @@
+import type { LucideIcon } from "lucide-react";
+import { useTranslation } from "react-i18next";
+
+import { Badge } from "@/components/ui/badge";
+import { orgStatusVariant, subscriptionStatusVariant } from "@/lib/platform";
+import { cn } from "@/lib/utils";
+
+export function OrgStatusBadge({ status }: { status: string }) {
+  const { t } = useTranslation();
+  const known = ["active", "suspended", "archived"].includes(status);
+  return (
+    <Badge variant={orgStatusVariant(status)}>
+      {known ? t(`platform.orgStatus.${status}`) : status}
+    </Badge>
+  );
+}
+
+export function SubscriptionStatusBadge({ status }: { status: string }) {
+  const { t } = useTranslation();
+  const known = ["trialing", "active", "past_due", "canceled", "expired"].includes(status);
+  return (
+    <Badge variant={subscriptionStatusVariant(status)}>
+      {known ? t(`platform.subscriptionStatus.${status}`) : status}
+    </Badge>
+  );
+}
+
+export function StatCard({
+  icon: Icon,
+  label,
+  value,
+  hint,
+  tone,
+}: {
+  icon: LucideIcon;
+  label: string;
+  value: number;
+  hint?: string | undefined;
+  tone?: "warning" | "destructive" | undefined;
+}) {
+  const { i18n } = useTranslation();
+  const formatted = new Intl.NumberFormat(
+    i18n.language === "ar" ? "ar-SD-u-nu-latn" : "en-GB",
+  ).format(value);
+  return (
+    <section className="rounded-3xl border bg-card p-5 shadow-[var(--shadow-card)]">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">{label}</p>
+        <span
+          className={cn(
+            "grid size-9 place-items-center rounded-xl bg-accent text-accent-foreground",
+            tone === "warning" && "bg-warning/15 text-warning",
+            tone === "destructive" && "bg-destructive/10 text-destructive",
+          )}
+        >
+          <Icon className="size-4" aria-hidden />
+        </span>
+      </div>
+      <p className="mt-2 text-3xl font-bold leading-none">{formatted}</p>
+      {hint ? <p className="mt-2 text-xs leading-5 text-muted-foreground">{hint}</p> : null}
+    </section>
+  );
+}
+
+export function FieldError({ message }: { message?: string | undefined }) {
+  if (!message) return null;
+  return (
+    <p role="alert" className="text-sm text-destructive">
+      {message}
+    </p>
+  );
+}
+
+export function MemberStatusBadge({ status }: { status: string }) {
+  const { t } = useTranslation();
+  const known = ["active", "invited", "suspended", "archived"].includes(status);
+  return (
+    <Badge
+      variant={
+        status === "active" ? "default" : status === "suspended" ? "destructive" : "secondary"
+      }
+    >
+      {known ? t(`platform.memberStatus.${status}`) : status}
+    </Badge>
+  );
+}
