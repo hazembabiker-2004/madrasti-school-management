@@ -59,6 +59,7 @@ import {
   scoresOptions,
 } from "@/lib/grades-api";
 import { hasPerm, hasPermIn, ORG_PERMS } from "@/lib/org";
+import { csvFilename } from "@/lib/report";
 import { branchesOptions } from "@/lib/org-api";
 import {
   enrollmentsOptions,
@@ -983,18 +984,38 @@ function Results({ orgId, sectionId, setSectionId, termId, setTermId }: PickerPr
             ...ranked.map((r) => ({ value: r.studentId, label: names.studentName(r.studentId) })),
           ]}
         />
-        <div className="flex items-end gap-2">
-          <Button variant="outline" disabled={ranked.length === 0} onClick={() => window.print()}>
-            <Printer className="size-4" aria-hidden />
+        <div className="flex flex-wrap items-stretch gap-2 sm:items-end">
+          <Button
+            variant="outline"
+            disabled={ranked.length === 0}
+            className="min-h-11 flex-1 whitespace-normal text-center leading-tight sm:flex-none"
+            onClick={() => window.print()}
+          >
+            <Printer className="size-4 shrink-0" aria-hidden />
             {selected ? t("grades.print") : t("grades.printSection")}
           </Button>
           <ExportCsvButton
-            filename="madrasti-results.csv"
-            label={t("grades.exportCsv")}
-            disabled={ranked.length === 0}
+            filename={csvFilename([
+              "madrasti-results",
+              names.sectionLabel(sectionId),
+              term?.name,
+              selected ? names.studentName(selected.studentId) : t("grades.resultsTitle"),
+              todayIso(),
+            ])}
+            label={selected ? t("grades.exportCsvStudent") : t("grades.exportCsvSection")}
+            disabled={ranked.length === 0 || !sectionId || !termId}
             rows={[
-              [t("grades.rank"), t("grades.student"), t("grades.averagePercent"), t("grades.band")],
-              ...ranked.map((r) => [
+              [
+                t("grades.section"),
+                t("grades.term"),
+                t("grades.rank"),
+                t("grades.student"),
+                t("grades.averagePercent"),
+                t("grades.band"),
+              ],
+              ...(selected ? [selected] : ranked).map((r) => [
+                names.sectionLabel(sectionId),
+                term?.name ?? null,
                 r.rank,
                 names.studentName(r.studentId),
                 r.average,
@@ -1086,6 +1107,7 @@ function Results({ orgId, sectionId, setSectionId, termId, setTermId }: PickerPr
           </h2>
           <DistributionChart
             title={t("grades.distribution")}
+            emptyLabel={t("grades.distributionEmpty")}
             values={ranked.map((r) => r.average)}
           />
           <TableCard>
@@ -1111,7 +1133,10 @@ function Results({ orgId, sectionId, setSectionId, termId, setTermId }: PickerPr
                     </TableCell>
                     <TableCell className="tabular-nums">{result.subjects.length}</TableCell>
                     <TableCell>
-                      <PercentBar value={result.average} label={t("grades.averagePercent")} />
+                      <PercentBar
+                        value={result.average}
+                        label={`${t("grades.averagePercent")} — ${names.studentName(result.studentId)}`}
+                      />
                     </TableCell>
                     <TableCell>
                       {result.band ? (

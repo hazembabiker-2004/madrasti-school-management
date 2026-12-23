@@ -1209,7 +1209,10 @@ export const en = {
     print: "Print",
     printSection: "Print section sheet",
     exportCsv: "Export CSV",
+    exportCsvSection: "Export section sheet CSV",
+    exportCsvStudent: "Export student sheet CSV",
     distribution: "Average distribution",
+    distributionEmpty: "No valid averages yet to show a distribution.",
     bands: {
       excellent: "Excellent",
       veryGood: "Very good",
