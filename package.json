@@ -13,7 +13,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "gen:api": "bun scripts/gen-api.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "check:sql": "node scripts/check-sql-source.mjs"
   },
   "overrides": {
     "rolldown": "1.2.1",

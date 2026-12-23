@@ -58,11 +58,11 @@ export const en = {
   },
   setup: {
     title: "Set up the first platform admin",
-    body: "No platform admin has been assigned yet. If you own this platform, claim the role now with your current account. This option disappears after setup.",
+    body: "No platform admin has been assigned yet. Only the confirmed-email account the operator allowlisted beforehand can claim the role. This option disappears after setup.",
     claim: "I own this platform — make me admin",
     claiming: "Assigning…",
     warning:
-      "Only do this with your own account. Afterwards, close or restrict public sign-up in Supabase Auth settings.",
+      "Only do this with your own allowlisted, confirmed-email account. Afterwards, close or restrict public sign-up in Supabase Auth settings.",
     alreadyClaimed:
       "A platform admin has already been assigned, so the role cannot be claimed again.",
     done: "You are now the platform admin.",
@@ -843,6 +843,13 @@ export const en = {
     generic: "Something went wrong. Please try again.",
     FORBIDDEN: "You do not have permission to do this.",
     ALREADY_CLAIMED: "A platform admin has already been assigned.",
+    SETUP_NOT_CONFIGURED:
+      "Platform setup is not configured yet; the operator must allowlist the admin email first.",
+    SETUP_EMAIL_MISMATCH: "This account is not the allowlisted platform-admin email.",
+    EMAIL_NOT_CONFIRMED: "Confirm your email first, then try again.",
+    RESERVED_SLUG: "That identifier is reserved by the system; choose another.",
+    INVALID_EMAIL: "That email address is not valid.",
+    INVALID_LIMIT: "That subscription limit is outside the allowed range.",
     NOT_AUTHENTICATED: "Your session ended. Sign in again.",
     duplicate: "This value is already in use.",
     invalid: "The information entered is not valid.",

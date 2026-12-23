@@ -55,6 +55,29 @@ export function subscriptionStatusVariant(status: string): BadgeVariant {
 // Mirrors the organizations.slug check: ^[a-z0-9][a-z0-9-]{1,48}[a-z0-9]$
 export const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,48}[a-z0-9]$/;
 
+/** Mirrors the reserved-slug guard in create_organization (phase 06). */
+export const RESERVED_SLUGS = [
+  "admin",
+  "api",
+  "app",
+  "auth",
+  "dashboard",
+  "login",
+  "logout",
+  "org",
+  "platform",
+  "public",
+  "register",
+  "settings",
+  "setup",
+  "support",
+  "www",
+] as const;
+
+/** Mirrors the SQL subscription caps in platform_assign_subscription. */
+export const MAX_SUBSCRIPTION_OVERRIDE = 100000;
+export const MAX_SUBSCRIPTION_YEARS = 5;
+
 export function slugify(input: string): string {
   return input
     .toLowerCase()
@@ -88,7 +111,9 @@ export function validateCreateOrg(input: CreateOrgInput): CreateOrgErrors {
   const name = input.name.trim();
   if (name.length < 2 || name.length > 120) errors.name = "name";
   if (input.nameEn.trim().length > 120) errors.nameEn = "tooLong";
-  if (!SLUG_RE.test(input.slug.trim().toLowerCase())) errors.slug = "slug";
+  const slug = input.slug.trim().toLowerCase();
+  if (!SLUG_RE.test(slug) || (RESERVED_SLUGS as readonly string[]).includes(slug))
+    errors.slug = "slug";
   if (!/^[A-Za-z]{2}$/.test(input.country.trim())) errors.country = "country";
   if (!/^[A-Za-z]{3}$/.test(input.currency.trim())) errors.currency = "currency";
   if (input.locale !== "ar" && input.locale !== "en") errors.locale = "locale";
@@ -122,11 +147,17 @@ export function validateAssignSubscription(
     errors.status = "status";
   const end = new Date(`${input.periodEnd}T00:00:00`);
   const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-  if (!input.periodEnd || Number.isNaN(end.getTime()) || end < startOfToday)
+  const maxEnd = new Date(
+    startOfToday.getFullYear() + MAX_SUBSCRIPTION_YEARS,
+    startOfToday.getMonth(),
+    startOfToday.getDate(),
+  );
+  if (!input.periodEnd || Number.isNaN(end.getTime()) || end < startOfToday || end > maxEnd)
     errors.periodEnd = "periodEnd";
   for (const key of ["maxBranches", "maxUsers"] as const) {
     const raw = input[key].trim();
-    if (raw && (!/^\d+$/.test(raw) || Number(raw) < 1)) errors[key] = "positiveInt";
+    if (raw && (!/^\d+$/.test(raw) || Number(raw) < 1 || Number(raw) > MAX_SUBSCRIPTION_OVERRIDE))
+      errors[key] = "positiveInt";
   }
   return errors;
 }

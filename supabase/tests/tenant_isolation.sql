@@ -10,6 +10,10 @@ declare
 begin
   insert into public.user_accounts (id, email) values
     (admin_id, 'admin@test.madrasti'), (ua, 'owner-a@test.madrasti'), (ub, 'owner-b@test.madrasti'), (uc, 'manager-c@test.madrasti');
+  insert into auth.users (id, email, email_confirmed_at) values
+    (admin_id, 'admin@test.madrasti', now()), (ua, 'owner-a@test.madrasti', now()),
+    (ub, 'owner-b@test.madrasti', now()), (uc, 'manager-c@test.madrasti', now())
+  on conflict (id) do update set email = excluded.email, email_confirmed_at = excluded.email_confirmed_at;
   insert into public.user_roles (user_id, role_id, scope_type) values (admin_id, '00000000-0000-4000-a000-000000000001', 'platform');
   select id into plan_growth from public.subscription_plans where code = 'growth';
   select id into plan_starter from public.subscription_plans where code = 'starter';
@@ -195,6 +199,98 @@ begin
   execute 'set local role authenticated';
   select count(*) into n from public.branches; if n <> 0 then raise exception 'T12b suspended organization still readable'; end if; passed := passed + 1;
   execute 'reset role';
+
+  -- ===== 13. Phase 06 security closure
+  execute 'reset role';
+  -- bootstrap cannot be replayed once a platform admin exists
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  begin perform public.claim_platform_admin(); ok := false;
+  exception when others then ok := (sqlerrm = 'ALREADY_CLAIMED'); end;
+  if not ok then raise exception 'T13 platform admin claim replayed'; end if; passed := passed + 1;
+  execute 'reset role';
+
+  -- unconfirmed email cannot accept an invitation
+  declare ue uuid := gen_random_uuid(); pe uuid;
+  begin
+    insert into auth.users (id, email, email_confirmed_at) values (ue, 'unconfirmed@test.madrasti', null)
+    on conflict (id) do update set email_confirmed_at = null;
+    insert into public.persons (organization_id, full_name, email) values (org_a, 'غير مؤكد', 'unconfirmed@test.madrasti') returning id into pe;
+    insert into public.organization_memberships (organization_id, person_id, invite_email, status)
+    values (org_a, pe, 'unconfirmed@test.madrasti', 'invited');
+    perform set_config('request.jwt.claims', json_build_object('sub', ue, 'email', 'unconfirmed@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    begin perform public.accept_invitations(); ok := false;
+    exception when others then ok := (sqlerrm = 'EMAIL_NOT_CONFIRMED'); end;
+    if not ok then raise exception 'T13b unconfirmed email accepted an invitation'; end if; passed := passed + 1;
+    execute 'reset role';
+  end;
+
+  -- partial platform grants cannot act alone; subscription caps hold in SQL
+  declare up uuid := gen_random_uuid(); us uuid := gen_random_uuid(); r_manage uuid; r_subs uuid;
+  begin
+    insert into public.user_accounts (id, email) values (up, 'partial@test.madrasti'), (us, 'subs@test.madrasti');
+    insert into auth.users (id, email, email_confirmed_at) values
+      (up, 'partial@test.madrasti', now()), (us, 'subs@test.madrasti', now())
+    on conflict (id) do update set email_confirmed_at = excluded.email_confirmed_at;
+    insert into public.roles (organization_id, scope, key, name_ar, name_en)
+    values (null, 'platform', 'test_manage_only', 'اختبار', 'Test manage only') returning id into r_manage;
+    insert into public.role_permissions (role_id, permission_key) values (r_manage, 'platform.organizations.manage');
+    insert into public.user_roles (user_id, role_id, scope_type) values (up, r_manage, 'platform');
+    insert into public.roles (organization_id, scope, key, name_ar, name_en)
+    values (null, 'platform', 'test_subs_only', 'اختبار', 'Test subs only') returning id into r_subs;
+    insert into public.role_permissions (role_id, permission_key) values (r_subs, 'platform.subscriptions.manage');
+    insert into public.user_roles (user_id, role_id, scope_type) values (us, r_subs, 'platform');
+
+    perform set_config('request.jwt.claims', json_build_object('sub', up, 'email', 'partial@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    begin
+      perform public.create_organization('جزئي', 'Partial', 'partial-org', 'SD', 'SDG', 'ar', 'Africa/Khartoum', 'جزئي', 'partial-owner@test.madrasti', plan_growth, 12);
+      ok := false;
+    exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+    if not ok then raise exception 'T13c manage-only grant created a tenant with subscription and owner'; end if; passed := passed + 1;
+    begin perform public.platform_set_organization_status(org_b, 'suspended'); ok := false;
+    exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+    if not ok then raise exception 'T13d manage-only grant changed organization status'; end if; passed := passed + 1;
+    execute 'reset role';
+
+    perform set_config('request.jwt.claims', json_build_object('sub', us, 'email', 'subs@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    begin perform public.platform_assign_subscription(org_b, plan_growth, 'active', current_date + 365); ok := false;
+    exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+    if not ok then raise exception 'T13e subscriptions-only grant assigned blindly'; end if; passed := passed + 1;
+    execute 'reset role';
+  end;
+
+  perform set_config('request.jwt.claims', json_build_object('sub', admin_id, 'email', 'admin@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  begin perform public.platform_assign_subscription(org_b, plan_growth, 'active', (current_date + interval '6 years')::date); ok := false;
+  exception when others then ok := (sqlerrm = 'INVALID_PERIOD'); end;
+  if not ok then raise exception 'T13f subscription period beyond five years accepted'; end if; passed := passed + 1;
+  begin perform public.platform_assign_subscription(org_b, plan_growth, 'active', current_date + 365, 100001, null); ok := false;
+  exception when others then ok := (sqlerrm = 'INVALID_LIMIT'); end;
+  if not ok then raise exception 'T13g subscription override beyond cap accepted'; end if; passed := passed + 1;
+  begin
+    perform public.create_organization('محجوز', 'Reserved', 'admin', 'SD', 'SDG', 'ar', 'Africa/Khartoum', 'محجوز', 'reserved@test.madrasti', plan_growth, 12);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'RESERVED_SLUG'); end;
+  if not ok then raise exception 'T13h reserved slug accepted'; end if; passed := passed + 1;
+  execute 'reset role';
+
+  -- inactive plans and the bootstrap allowlist stay hidden; bucket is private
+  insert into public.subscription_plans (code, name_ar, name_en, is_active) values ('hidden_test', 'مخفية', 'Hidden', false);
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  select count(*) into n from public.subscription_plans where code = 'hidden_test';
+  if n <> 0 then raise exception 'T13i inactive plan visible to tenants'; end if; passed := passed + 1;
+  begin perform bootstrap_admin_email from public.platform_settings; ok := false;
+  exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'T13j bootstrap allowlist readable through the API'; end if; passed := passed + 1;
+  execute 'reset role';
+  select count(*) into n from storage.buckets
+   where id = 'org-assets' and not public and file_size_limit = 2097152
+     and allowed_mime_types = array['image/png','image/jpeg','image/webp'];
+  if n <> 1 then raise exception 'T13k org-assets bucket missing, public, or unlimited'; end if; passed := passed + 1;
 
   raise exception 'TESTS_PASSED % (all changes rolled back)', passed;
 end $$;

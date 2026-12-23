@@ -1,6 +1,12 @@
 // Turns a backend failure into a translation key. Raw backend text is never shown to people.
 const KNOWN = [
   "ALREADY_CLAIMED",
+  "SETUP_NOT_CONFIGURED",
+  "SETUP_EMAIL_MISMATCH",
+  "EMAIL_NOT_CONFIRMED",
+  "RESERVED_SLUG",
+  "INVALID_EMAIL",
+  "INVALID_LIMIT",
   "NOT_AUTHENTICATED",
   "BRANCH_REQUIRED",
   "CANNOT_CHANGE_SELF",
