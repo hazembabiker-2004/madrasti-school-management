@@ -1,1 +1,6 @@
-project_id = "zygiodjrpvtwxrhhkolw"
+# Supabase project identity for Madrasti. This ref is the verified live
+# project (Madrasati, eu-west-1); it is an identifier, not a secret.
+# It previously pointed at a different project (zygiodjrpvtwxrhhkolw):
+# never run a linked CLI command while the ref does not match the
+# intended target. scripts/check-sql-source.mjs enforces this value.
+project_id = "lprrpexfdfpfegyqnjny"
