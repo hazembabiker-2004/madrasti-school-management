@@ -10,6 +10,10 @@ declare
 begin
   insert into public.user_accounts (id, email) values
     (admin_id, 'admin@test.madrasti'), (ua, 'owner-a@test.madrasti'), (ub, 'owner-b@test.madrasti'), (uc, 'manager-c@test.madrasti');
+  insert into auth.users (id, email, email_confirmed_at) values
+    (admin_id, 'admin@test.madrasti', now()), (ua, 'owner-a@test.madrasti', now()),
+    (ub, 'owner-b@test.madrasti', now()), (uc, 'manager-c@test.madrasti', now())
+  on conflict (id) do update set email = excluded.email, email_confirmed_at = excluded.email_confirmed_at;
   insert into public.user_roles (user_id, role_id, scope_type) values (admin_id, '00000000-0000-4000-a000-000000000001', 'platform');
   select id into plan_growth from public.subscription_plans where code = 'growth';
   select id into plan_starter from public.subscription_plans where code = 'starter';
@@ -195,6 +199,401 @@ begin
   execute 'set local role authenticated';
   select count(*) into n from public.branches; if n <> 0 then raise exception 'T12b suspended organization still readable'; end if; passed := passed + 1;
   execute 'reset role';
+
+  -- ===== 13. Phase 06 security closure
+  execute 'reset role';
+  -- bootstrap cannot be replayed once a platform admin exists
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  begin perform public.claim_platform_admin(); ok := false;
+  exception when others then ok := (sqlerrm = 'ALREADY_CLAIMED'); end;
+  if not ok then raise exception 'T13 platform admin claim replayed'; end if; passed := passed + 1;
+  execute 'reset role';
+
+  -- unconfirmed email cannot accept an invitation
+  declare ue uuid := gen_random_uuid(); pe uuid;
+  begin
+    insert into auth.users (id, email, email_confirmed_at) values (ue, 'unconfirmed@test.madrasti', null)
+    on conflict (id) do update set email_confirmed_at = null;
+    insert into public.persons (organization_id, full_name, email) values (org_a, 'غير مؤكد', 'unconfirmed@test.madrasti') returning id into pe;
+    insert into public.organization_memberships (organization_id, person_id, invite_email, status)
+    values (org_a, pe, 'unconfirmed@test.madrasti', 'invited');
+    perform set_config('request.jwt.claims', json_build_object('sub', ue, 'email', 'unconfirmed@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    begin perform public.accept_invitations(); ok := false;
+    exception when others then ok := (sqlerrm = 'EMAIL_NOT_CONFIRMED'); end;
+    if not ok then raise exception 'T13b unconfirmed email accepted an invitation'; end if; passed := passed + 1;
+    execute 'reset role';
+  end;
+
+  -- partial platform grants cannot act alone; subscription caps hold in SQL
+  declare up uuid := gen_random_uuid(); us uuid := gen_random_uuid(); r_manage uuid; r_subs uuid;
+  begin
+    insert into public.user_accounts (id, email) values (up, 'partial@test.madrasti'), (us, 'subs@test.madrasti');
+    insert into auth.users (id, email, email_confirmed_at) values
+      (up, 'partial@test.madrasti', now()), (us, 'subs@test.madrasti', now())
+    on conflict (id) do update set email_confirmed_at = excluded.email_confirmed_at;
+    insert into public.roles (organization_id, scope, key, name_ar, name_en)
+    values (null, 'platform', 'test_manage_only', 'اختبار', 'Test manage only') returning id into r_manage;
+    insert into public.role_permissions (role_id, permission_key) values (r_manage, 'platform.organizations.manage');
+    insert into public.user_roles (user_id, role_id, scope_type) values (up, r_manage, 'platform');
+    insert into public.roles (organization_id, scope, key, name_ar, name_en)
+    values (null, 'platform', 'test_subs_only', 'اختبار', 'Test subs only') returning id into r_subs;
+    insert into public.role_permissions (role_id, permission_key) values (r_subs, 'platform.subscriptions.manage');
+    insert into public.user_roles (user_id, role_id, scope_type) values (us, r_subs, 'platform');
+
+    perform set_config('request.jwt.claims', json_build_object('sub', up, 'email', 'partial@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    begin
+      perform public.create_organization('جزئي', 'Partial', 'partial-org', 'SD', 'SDG', 'ar', 'Africa/Khartoum', 'جزئي', 'partial-owner@test.madrasti', plan_growth, 12);
+      ok := false;
+    exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+    if not ok then raise exception 'T13c manage-only grant created a tenant with subscription and owner'; end if; passed := passed + 1;
+    begin perform public.platform_set_organization_status(org_b, 'suspended'); ok := false;
+    exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+    if not ok then raise exception 'T13d manage-only grant changed organization status'; end if; passed := passed + 1;
+    execute 'reset role';
+
+    perform set_config('request.jwt.claims', json_build_object('sub', us, 'email', 'subs@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    begin perform public.platform_assign_subscription(org_b, plan_growth, 'active', current_date + 365); ok := false;
+    exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+    if not ok then raise exception 'T13e subscriptions-only grant assigned blindly'; end if; passed := passed + 1;
+    execute 'reset role';
+  end;
+
+  perform set_config('request.jwt.claims', json_build_object('sub', admin_id, 'email', 'admin@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  begin perform public.platform_assign_subscription(org_b, plan_growth, 'active', (current_date + interval '6 years')::date); ok := false;
+  exception when others then ok := (sqlerrm = 'INVALID_PERIOD'); end;
+  if not ok then raise exception 'T13f subscription period beyond five years accepted'; end if; passed := passed + 1;
+  begin perform public.platform_assign_subscription(org_b, plan_growth, 'active', current_date + 365, 100001, null); ok := false;
+  exception when others then ok := (sqlerrm = 'INVALID_LIMIT'); end;
+  if not ok then raise exception 'T13g subscription override beyond cap accepted'; end if; passed := passed + 1;
+  begin
+    perform public.create_organization('محجوز', 'Reserved', 'admin', 'SD', 'SDG', 'ar', 'Africa/Khartoum', 'محجوز', 'reserved@test.madrasti', plan_growth, 12);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'RESERVED_SLUG'); end;
+  if not ok then raise exception 'T13h reserved slug accepted'; end if; passed := passed + 1;
+  execute 'reset role';
+
+  -- inactive plans and the bootstrap allowlist stay hidden; bucket is private
+  insert into public.subscription_plans (code, name_ar, name_en, is_active) values ('hidden_test', 'مخفية', 'Hidden', false);
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  select count(*) into n from public.subscription_plans where code = 'hidden_test';
+  if n <> 0 then raise exception 'T13i inactive plan visible to tenants'; end if; passed := passed + 1;
+  begin perform bootstrap_admin_email from public.platform_settings; ok := false;
+  exception when insufficient_privilege then ok := true; end;
+  if not ok then raise exception 'T13j bootstrap allowlist readable through the API'; end if; passed := passed + 1;
+  execute 'reset role';
+  select count(*) into n from storage.buckets
+   where id = 'org-assets' and not public and file_size_limit = 2097152
+     and allowed_mime_types = array['image/png','image/jpeg','image/webp'];
+  if n <> 1 then raise exception 'T13k org-assets bucket missing, public, or unlimited'; end if; passed := passed + 1;
+
+  -- ===== 14. Phase 06 continued: interface rules enforced in the database
+  execute 'reset role';
+  update public.organizations set status = 'active' where id = org_a;
+  update public.organization_memberships set status = 'active', suspended_at = null where id = mem_c;
+  declare
+    ud uuid := gen_random_uuid(); uf uuid := gen_random_uuid(); ug uuid := gen_random_uuid();
+    mem_a uuid; mem_d uuid; mem_f uuid; mem_g uuid;
+    br_a3 uuid; dep_a1 uuid; role_sec uuid; role_aud_br uuid; role_unused uuid;
+    code_id uuid; code_text text;
+  begin
+    insert into public.user_accounts (id, email) values
+      (ud, 'manager-d@test.madrasti'), (uf, 'sec-f@test.madrasti'), (ug, 'auditor-g@test.madrasti');
+    insert into auth.users (id, email, email_confirmed_at) values
+      (ud, 'manager-d@test.madrasti', now()), (uf, 'sec-f@test.madrasti', now()),
+      (ug, 'auditor-g@test.madrasti', now())
+    on conflict (id) do update set email = excluded.email, email_confirmed_at = excluded.email_confirmed_at;
+    select id into mem_a from public.organization_memberships
+     where organization_id = org_a and user_id = ua;
+
+    -- owner A prepares: archived branch, department, scoped actors
+    perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    insert into public.branches (organization_id, name, code) values (org_a, 'فرع مؤرشف', '03') returning id into br_a3;
+    update public.branches set status = 'archived' where id = br_a3;
+    insert into public.departments (organization_id, branch_id, name, code)
+    values (org_a, br_a1, 'قسم التسجيل', 'D1') returning id into dep_a1;
+    insert into public.roles (organization_id, scope, key, name_ar, name_en)
+    values (org_a, 'organization', 'sec_admin', 'مسؤول أمن', 'Security admin') returning id into role_sec;
+    insert into public.role_permissions (role_id, permission_key) values
+      (role_sec, 'permissions.manage'), (role_sec, 'users.assign_roles'), (role_sec, 'users.view'),
+      (role_sec, 'branches.view'), (role_sec, 'branches.update'), (role_sec, 'departments.view');
+    insert into public.roles (organization_id, scope, key, name_ar, name_en)
+    values (org_a, 'organization', 'auditor_branch', 'مدقق فرع', 'Branch auditor') returning id into role_aud_br;
+    insert into public.role_permissions (role_id, permission_key) values
+      (role_aud_br, 'audit_logs.view'), (role_aud_br, 'branches.view');
+    mem_d := public.invite_member(org_a, 'مدير الفرع د', 'manager-d@test.madrasti', role_bm, 'branch', br_a2);
+    mem_f := public.invite_member(org_a, 'مسؤول الأمن ف', 'sec-f@test.madrasti', null);
+    insert into public.user_roles (organization_id, membership_id, role_id, scope_type)
+    values (org_a, mem_f, role_sec, 'organization');
+    mem_g := public.invite_member(org_a, 'مدقق الفرع ج', 'auditor-g@test.madrasti', role_aud_br, 'branch', br_a1);
+    execute 'reset role';
+    perform set_config('request.jwt.claims', json_build_object('sub', ud, 'email', 'manager-d@test.madrasti')::text, true);
+    execute 'set local role authenticated'; perform public.accept_invitations(); execute 'reset role';
+    perform set_config('request.jwt.claims', json_build_object('sub', uf, 'email', 'sec-f@test.madrasti')::text, true);
+    execute 'set local role authenticated'; perform public.accept_invitations(); execute 'reset role';
+    perform set_config('request.jwt.claims', json_build_object('sub', ug, 'email', 'auditor-g@test.madrasti')::text, true);
+    execute 'set local role authenticated'; perform public.accept_invitations(); execute 'reset role';
+
+    -- 14a. archived branch: update-only actor cannot edit or reactivate it
+    perform set_config('request.jwt.claims', json_build_object('sub', uf, 'email', 'sec-f@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    update public.branches set name = 'عبث' where id = br_a3; get diagnostics n = row_count;
+    if n <> 0 then raise exception 'T14a update-only actor edited an archived branch'; end if; passed := passed + 1;
+    update public.branches set status = 'active' where id = br_a3; get diagnostics n = row_count;
+    if n <> 0 then raise exception 'T14b update-only actor reactivated an archived branch'; end if; passed := passed + 1;
+    begin
+      update public.branches set status = 'archived' where id = br_a1; ok := false;
+    exception when others then ok := true; end;
+    if not ok then raise exception 'T14c update-only actor archived a live branch'; end if; passed := passed + 1;
+    execute 'reset role';
+    perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    update public.branches set name = 'فرع مؤرشف محدّث' where id = br_a3; get diagnostics n = row_count;
+    if n <> 1 then raise exception 'T14d archive holder cannot touch an archived branch'; end if; passed := passed + 1;
+    execute 'reset role';
+
+    -- 14b. deny override / access grants never target an owner or oneself
+    perform set_config('request.jwt.claims', json_build_object('sub', uf, 'email', 'sec-f@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    begin
+      insert into public.user_permission_overrides (organization_id, membership_id, permission_key, effect)
+      values (org_a, mem_a, 'branches.view', 'deny'); ok := false;
+    exception when others then ok := true; end;
+    if not ok then raise exception 'T14e deny override placed on an owner'; end if; passed := passed + 1;
+    insert into public.user_permission_overrides (organization_id, membership_id, permission_key, effect)
+    values (org_a, mem_d, 'branches.view', 'deny');
+    delete from public.user_permission_overrides where membership_id = mem_d and permission_key = 'branches.view';
+    get diagnostics n = row_count;
+    if n <> 1 then raise exception 'T14f deny override on a non-owner was blocked'; end if; passed := passed + 1;
+    begin
+      insert into public.user_branch_access (organization_id, membership_id, branch_id)
+      values (org_a, mem_f, br_a1); ok := false;
+    exception when others then ok := true; end;
+    if not ok then raise exception 'T14g self branch-access grant allowed'; end if; passed := passed + 1;
+    begin
+      insert into public.user_branch_access (organization_id, membership_id, branch_id)
+      values (org_a, mem_a, br_a1); ok := false;
+    exception when others then ok := true; end;
+    if not ok then raise exception 'T14h branch-access grant on an owner allowed'; end if; passed := passed + 1;
+    insert into public.user_branch_access (organization_id, membership_id, branch_id)
+    values (org_a, mem_d, br_a1);
+    delete from public.user_branch_access where membership_id = mem_d and branch_id = br_a1;
+    get diagnostics n = row_count;
+    if n <> 1 then raise exception 'T14i ordinary branch-access grant was blocked'; end if; passed := passed + 1;
+    begin
+      insert into public.user_department_access (organization_id, membership_id, department_id)
+      values (org_a, mem_f, dep_a1); ok := false;
+    exception when others then ok := true; end;
+    if not ok then raise exception 'T14j self department-access grant allowed'; end if; passed := passed + 1;
+    begin
+      insert into public.user_department_access (organization_id, membership_id, department_id)
+      values (org_a, mem_a, dep_a1); ok := false;
+    exception when others then ok := true; end;
+    if not ok then raise exception 'T14k department-access grant on an owner allowed'; end if; passed := passed + 1;
+    execute 'reset role';
+
+    -- 14c. deleting an assigned role is refused in the database
+    perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    delete from public.roles where id = role_bm; get diagnostics n = row_count;
+    if n <> 0 then raise exception 'T14l assigned role deleted through the API'; end if; passed := passed + 1;
+    insert into public.roles (organization_id, scope, key, name_ar, name_en)
+    values (org_a, 'organization', 'unused_role', 'غير مستخدم', 'Unused') returning id into role_unused;
+    delete from public.roles where id = role_unused; get diagnostics n = row_count;
+    if n <> 1 then raise exception 'T14m unused role cannot be deleted'; end if; passed := passed + 1;
+    execute 'reset role';
+    begin delete from public.roles where id = role_bm; ok := false;
+    exception when others then ok := (sqlerrm = 'ROLE_IN_USE'); end;
+    if not ok then raise exception 'T14n assigned role deleted by a privileged writer'; end if; passed := passed + 1;
+
+    -- 14d. PII scope: branch manager C (branch A1) sees only in-scope people
+    perform set_config('request.jwt.claims', json_build_object('sub', uc, 'email', 'manager-c@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    select count(*) into n from public.persons where organization_id = org_a;
+    if n <> 2 then raise exception 'T14o branch manager sees % persons, expected self + branch auditor', n; end if; passed := passed + 1;
+    select count(*) into n from public.organization_memberships where organization_id = org_a;
+    if n <> 2 then raise exception 'T14p branch manager sees % memberships, expected self + branch auditor', n; end if; passed := passed + 1;
+    begin perform email from public.persons; ok := false;
+    exception when insufficient_privilege then ok := true; end;
+    if not ok then raise exception 'T14q persons.email readable through the API'; end if; passed := passed + 1;
+    begin perform national_id from public.persons; ok := false;
+    exception when insufficient_privilege then ok := true; end;
+    if not ok then raise exception 'T14r persons.national_id readable through the API'; end if; passed := passed + 1;
+    execute 'reset role';
+    perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    select count(*) into n from public.persons where organization_id = org_a;
+    if n < 5 then raise exception 'T14s organization-wide users.view lost person rows (%)', n; end if; passed := passed + 1;
+    select count(*) into n from public.organization_memberships where organization_id = org_a;
+    if n < 5 then raise exception 'T14t organization-wide users.view lost membership rows (%)', n; end if; passed := passed + 1;
+    execute 'reset role';
+
+    -- 14e. features cannot be enabled outside the current plan
+    perform set_config('request.jwt.claims', json_build_object('sub', ub, 'email', 'owner-b@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    begin
+      insert into public.organization_features (organization_id, feature_key, enabled)
+      values (org_b, 'audit', true); ok := false;
+    exception when others then ok := (sqlerrm = 'FEATURE_NOT_IN_PLAN'); end;
+    if not ok then raise exception 'T14u starter plan enabled the audit feature'; end if; passed := passed + 1;
+    update public.organization_features set enabled = false
+     where organization_id = org_b and feature_key = 'registration';
+    update public.organization_features set enabled = true
+     where organization_id = org_b and feature_key = 'registration';
+    get diagnostics n = row_count;
+    if n <> 1 then raise exception 'T14v in-plan feature cannot be re-enabled'; end if; passed := passed + 1;
+    execute 'reset role';
+    perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    begin
+      insert into public.organization_features (organization_id, feature_key, enabled)
+      values (org_a, 'finance', true); ok := false;
+    exception when others then ok := (sqlerrm = 'FEATURE_UNAVAILABLE'); end;
+    if not ok then raise exception 'T14w unavailable feature enabled'; end if; passed := passed + 1;
+    execute 'reset role';
+
+    -- 14f. registration codes: org-wide permission, expiry window, single use
+    perform set_config('request.jwt.claims', json_build_object('sub', uc, 'email', 'manager-c@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    begin
+      insert into public.registration_codes (organization_id, purpose, expires_at)
+      values (org_a, 'enrollment', now() + interval '7 days'); ok := false;
+    exception when others then ok := true; end;
+    if not ok then raise exception 'T14x branch-scoped grant created a registration code'; end if; passed := passed + 1;
+    execute 'reset role';
+    perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    begin
+      insert into public.registration_codes (organization_id, purpose, expires_at)
+      values (org_a, 'enrollment', now() - interval '1 day'); ok := false;
+    exception when others then ok := true; end;
+    if not ok then raise exception 'T14y already-expired registration code created'; end if; passed := passed + 1;
+    begin
+      insert into public.registration_codes (organization_id, purpose, expires_at)
+      values (org_a, 'enrollment', now() + interval '400 days'); ok := false;
+    exception when others then ok := true; end;
+    if not ok then raise exception 'T14z registration code beyond the expiry cap created'; end if; passed := passed + 1;
+    insert into public.registration_codes (organization_id, purpose, expires_at, created_by)
+    values (org_a, 'enrollment', now() + interval '7 days', ua)
+    returning id, code into code_id, code_text;
+    execute 'reset role';
+    perform set_config('request.jwt.claims', json_build_object('sub', uc, 'email', 'manager-c@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    select count(*) into n from public.registration_codes where organization_id = org_a;
+    if n <> 0 then raise exception 'T14aa branch-scoped viewer read registration codes'; end if; passed := passed + 1;
+    execute 'reset role';
+    update public.registration_codes set used_at = now() where id = code_id;
+    begin
+      update public.registration_codes set used_at = now() + interval '1 minute' where id = code_id;
+      ok := false;
+    exception when others then ok := (sqlerrm = 'REGISTRATION_CODE_USED'); end;
+    if not ok then raise exception 'T14ab registration code used twice'; end if; passed := passed + 1;
+    begin
+      update public.registration_codes set expires_at = now() + interval '30 days' where id = code_id;
+      ok := false;
+    exception when others then ok := (sqlerrm = 'REGISTRATION_CODE_INVALID'); end;
+    if not ok then raise exception 'T14ac registration code expiry rewritten after use'; end if; passed := passed + 1;
+    begin
+      insert into public.registration_codes (organization_id, purpose, expires_at, used_at)
+      values (org_a, 'enrollment', now() + interval '7 days', now()); ok := false;
+    exception when others then ok := (sqlerrm = 'REGISTRATION_CODE_INVALID'); end;
+    if not ok then raise exception 'T14ad registration code born already used'; end if; passed := passed + 1;
+
+    -- 14g. manual identifiers respect scheme state and branch scope
+    perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    update public.identifier_schemes set is_active = false where id = scheme_a;
+    begin perform public.assign_manual_identifier(scheme_a, 'MAN-INACTIVE'); ok := false;
+    exception when others then ok := (sqlerrm = 'SCHEME_INACTIVE'); end;
+    if not ok then raise exception 'T14ae manual identifier issued for an inactive scheme'; end if; passed := passed + 1;
+    update public.identifier_schemes set is_active = true where id = scheme_a;
+    begin perform public.assign_manual_identifier(scheme_a, 'MAN-ARCHIVED', br_a3); ok := false;
+    exception when others then ok := (sqlerrm = 'BRANCH_NOT_FOUND'); end;
+    if not ok then raise exception 'T14af manual identifier issued into an archived branch'; end if; passed := passed + 1;
+    execute 'reset role';
+    perform set_config('request.jwt.claims', json_build_object('sub', uc, 'email', 'manager-c@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    begin perform public.assign_manual_identifier(scheme_a, 'MAN-OTHER', br_a2); ok := false;
+    exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+    if not ok then raise exception 'T14ag manual identifier issued outside branch scope'; end if; passed := passed + 1;
+    perform public.assign_manual_identifier(scheme_a, 'MAN-OWN-BRANCH', br_a1);
+    passed := passed + 1;
+    execute 'reset role';
+
+    -- 14h. audit/activity scope and metadata hygiene
+    perform set_config('request.jwt.claims', json_build_object('sub', ug, 'email', 'auditor-g@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    select count(*) into n from public.audit_logs where organization_id = org_a;
+    if n <> 0 then raise exception 'T14ah branch-scoped auditor read org-wide audit rows'; end if; passed := passed + 1;
+    select count(*) into n from public.activity_logs where organization_id = org_a;
+    if n <> 0 then raise exception 'T14ai branch-scoped auditor read org-wide activity rows'; end if; passed := passed + 1;
+    execute 'reset role';
+    perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    select count(*) into n from public.audit_logs where organization_id = org_a;
+    if n = 0 then raise exception 'T14aj organization-wide auditor lost audit rows'; end if; passed := passed + 1;
+    begin perform correlation_id from public.audit_logs; ok := false;
+    exception when insufficient_privilege then ok := true; end;
+    if not ok then raise exception 'T14ak audit correlation_id readable through the API'; end if; passed := passed + 1;
+    insert into public.activity_logs (organization_id, user_id, activity, metadata)
+    values (org_a, ua, 'test.sanitize',
+            jsonb_build_object('email', 'pii@test.madrasti', 'nested',
+                               jsonb_build_object('phone', '123', 'keep', 'yes')));
+    select count(*) into n from public.activity_logs
+     where organization_id = org_a and activity = 'test.sanitize'
+       and (metadata ? 'email' or metadata #> '{nested}' ? 'phone');
+    if n <> 0 then raise exception 'T14al PII keys survived activity metadata sanitizing'; end if; passed := passed + 1;
+    execute 'reset role';
+
+    -- 14i. org-assets path shape and logo_path scope
+    perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    insert into storage.objects (bucket_id, name) values ('org-assets', org_a::text || '/logo-1.png');
+    begin
+      insert into storage.objects (bucket_id, name) values ('org-assets', org_b::text || '/logo-1.png');
+      ok := false;
+    exception when others then ok := true; end;
+    if not ok then raise exception 'T14am logo uploaded into another organization folder'; end if; passed := passed + 1;
+    begin
+      insert into storage.objects (bucket_id, name) values ('org-assets', org_a::text || '/sub/logo.png');
+      ok := false;
+    exception when others then ok := true; end;
+    if not ok then raise exception 'T14an nested org-assets path allowed'; end if; passed := passed + 1;
+    begin
+      insert into storage.objects (bucket_id, name) values ('org-assets', org_a::text || '/logo.svg');
+      ok := false;
+    exception when others then ok := true; end;
+    if not ok then raise exception 'T14ao SVG org-assets path allowed'; end if; passed := passed + 1;
+    begin
+      update public.organizations set logo_path = org_b::text || '/logo-1.png' where id = org_a;
+      ok := false;
+    exception when check_violation then ok := true; end;
+    if not ok then raise exception 'T14ap logo_path pointed into another organization folder'; end if; passed := passed + 1;
+    update public.organizations set logo_path = org_a::text || '/logo-1.png' where id = org_a;
+    get diagnostics n = row_count;
+    if n <> 1 then raise exception 'T14aq own-folder logo_path rejected'; end if; passed := passed + 1;
+    execute 'reset role';
+    perform set_config('request.jwt.claims', json_build_object('sub', uc, 'email', 'manager-c@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    begin
+      insert into storage.objects (bucket_id, name) values ('org-assets', org_a::text || '/logo-2.png');
+      ok := false;
+    exception when others then ok := true; end;
+    if not ok then raise exception 'T14ar member without organizations.update uploaded a logo'; end if; passed := passed + 1;
+    execute 'reset role';
+    perform set_config('request.jwt.claims', json_build_object('sub', ub, 'email', 'owner-b@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    select count(*) into n from storage.objects
+     where bucket_id = 'org-assets' and name = org_a::text || '/logo-1.png';
+    if n <> 0 then raise exception 'T14as another tenant read org-assets objects'; end if; passed := passed + 1;
+    execute 'reset role';
+  end;
 
   raise exception 'TESTS_PASSED % (all changes rolled back)', passed;
 end $$;
