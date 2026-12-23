@@ -74,7 +74,9 @@ function DashboardContent({
   const { t } = useTranslation();
   const activeMemberships = data.memberships.filter((m) => m.status === "active").length;
   const canViewPlatform = hasPlatformPerm(data.platform_permissions, PLATFORM_PERMS.view);
-  const canManagePlatform = hasPlatformPerm(data.platform_permissions, PLATFORM_PERMS.manage);
+  // create_organization requires manage AND view; gate the create entry on both.
+  const canCreatePlatform =
+    canViewPlatform && hasPlatformPerm(data.platform_permissions, PLATFORM_PERMS.manage);
 
   const actions: QuickAction[] = [
     ...(data.needs_setup
@@ -106,7 +108,7 @@ function DashboardContent({
           } satisfies QuickAction,
         ]
       : []),
-    ...(canManagePlatform
+    ...(canCreatePlatform
       ? [
           {
             key: "new-organization",
@@ -144,8 +146,15 @@ function DashboardContent({
           label={t("dash.activeMemberships")}
           value={activeMemberships}
           share={sharePercent(activeMemberships, data.memberships.length)}
-          shareLabel={t("dash.shareOfTotal", {
-            percent: Math.round(sharePercent(activeMemberships, data.memberships.length)),
+          shareLabel={t("dash.shareOfMemberships", {
+            percent: new Intl.NumberFormat(lang === "ar" ? "ar-SD-u-nu-latn" : "en-GB", {
+              maximumFractionDigits: 0,
+            }).format(Math.round(sharePercent(activeMemberships, data.memberships.length))),
+          })}
+          hint={t("dash.shareOfMemberships", {
+            percent: new Intl.NumberFormat(lang === "ar" ? "ar-SD-u-nu-latn" : "en-GB", {
+              maximumFractionDigits: 0,
+            }).format(Math.round(sharePercent(activeMemberships, data.memberships.length))),
           })}
         />
         <StatCard
@@ -265,12 +274,12 @@ function DashboardContent({
             </div>
             {data.needs_setup ? (
               <p className="mt-4 flex items-start gap-2 text-sm leading-6 text-muted-foreground">
-                <TriangleAlert className="mt-1 size-4 shrink-0 text-warning" aria-hidden />
+                <TriangleAlert className="mt-1 size-4 shrink-0 text-warning-text" aria-hidden />
                 {t("dashboard.setupNeeded")}
               </p>
             ) : null}
-            {canManagePlatform ? (
-              <Button asChild className="mt-4 w-full">
+            {canCreatePlatform ? (
+              <Button asChild className="mt-4 min-h-11 w-full">
                 <Link to="/platform/organizations/new">
                   <Plus className="size-4" aria-hidden />
                   {t("nav.newOrganization")}

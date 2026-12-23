@@ -25,7 +25,7 @@ import { ErrorState, LoadingState } from "@/components/app/states";
 import { RequireOrg } from "@/components/org/RequireOrg";
 import { OrgStatusBadge, StatCard } from "@/components/platform/shared";
 import { initials, latest, sharePercent } from "@/lib/dashboard";
-import { hasPerm, ORG_PERMS } from "@/lib/org";
+import { hasPerm, hasPermAll, ORG_PERMS } from "@/lib/org";
 import { branchesOptions, departmentsOptions, orgProfileOptions } from "@/lib/org-api";
 import { fmtDate, orgName, usePrefs } from "@/lib/prefs";
 import { useOrgPerms } from "@/lib/session";
@@ -60,6 +60,21 @@ function OrgHome({ orgId }: { orgId: string }) {
   const organization = profile.data?.organization;
   if (!organization) return <ErrorState title={t("org.profileNotFound")} />;
 
+  // Gate KPI/attention/latest on the unit queries too: while they load or fail,
+  // counts would read as false zeros and the queue as a false all-clear.
+  if ((canBranches && branches.isLoading) || (canDepartments && departments.isLoading))
+    return <LoadingState />;
+  if ((canBranches && branches.isError) || (canDepartments && departments.isError))
+    return (
+      <ErrorState
+        title={t("org.listError")}
+        onRetry={() => {
+          void branches.refetch();
+          void departments.refetch();
+        }}
+      />
+    );
+
   const branchRows = branches.data ?? [];
   const departmentRows = departments.data ?? [];
   const activeBranches = branchRows.filter((b) => b.status === "active").length;
@@ -68,24 +83,27 @@ function OrgHome({ orgId }: { orgId: string }) {
     new Intl.NumberFormat(i18n.language === "ar" ? "ar-SD-u-nu-latn" : "en-GB", {
       maximumFractionDigits: 1,
     }).format(value);
-  const shareLabel = (part: number, total: number) =>
-    t("dash.shareOfTotal", { percent: formatValue(Math.round(sharePercent(part, total))) });
+  const shareLabel =
+    (key: "dash.shareOfBranches" | "dash.shareOfDepartments") => (part: number, total: number) =>
+      t(key, { percent: formatValue(Math.round(sharePercent(part, total))) });
 
+  const canCreateBranch = hasPermAll(perms.rows, ORG_PERMS.branchesCreate);
+  const canCreateDepartment = hasPermAll(perms.rows, ORG_PERMS.departmentsManage);
   const attention: AttentionItem[] = [];
-  if (canBranches && !branches.isLoading && branchRows.length === 0)
+  if (canBranches && branchRows.length === 0)
     attention.push({
       key: "no-branches",
       text: t("org.noBranchesYet"),
       to: "/org/branches",
-      action: t("org.newBranch"),
+      action: canCreateBranch ? t("org.newBranch") : t("dash.reviewBranches"),
       tone: "warning",
     });
-  if (canDepartments && !departments.isLoading && departmentRows.length === 0)
+  if (canDepartments && departmentRows.length === 0)
     attention.push({
       key: "no-departments",
       text: t("org.noDepartmentsYet"),
       to: "/org/departments",
-      action: t("org.newDepartment"),
+      action: canCreateDepartment ? t("org.newDepartment") : t("dash.reviewDepartments"),
       tone: "warning",
     });
   const inactiveBranches = branchRows.filter((b) => b.status === "inactive").length;
@@ -94,7 +112,7 @@ function OrgHome({ orgId }: { orgId: string }) {
       key: "inactive-branches",
       text: t("dash.attentionInactiveBranches", { count: inactiveBranches }),
       to: "/org/branches",
-      action: t("dash.reviewOrganizations"),
+      action: t("dash.reviewBranches"),
       tone: "warning",
     });
   const inactiveDepartments = departmentRows.filter((d) => d.status === "inactive").length;
@@ -103,7 +121,7 @@ function OrgHome({ orgId }: { orgId: string }) {
       key: "inactive-departments",
       text: t("dash.attentionInactiveDepartments", { count: inactiveDepartments }),
       to: "/org/departments",
-      action: t("dash.reviewOrganizations"),
+      action: t("dash.reviewDepartments"),
       tone: "warning",
     });
 
@@ -263,8 +281,8 @@ function OrgHome({ orgId }: { orgId: string }) {
                 label={t("org.branchesActive")}
                 value={activeBranches}
                 share={sharePercent(activeBranches, branchRows.length)}
-                shareLabel={shareLabel(activeBranches, branchRows.length)}
-                hint={shareLabel(activeBranches, branchRows.length)}
+                shareLabel={shareLabel("dash.shareOfBranches")(activeBranches, branchRows.length)}
+                hint={shareLabel("dash.shareOfBranches")(activeBranches, branchRows.length)}
               />
               <StatCard icon={GitBranch} label={t("org.branchesTotal")} value={branchRows.length} />
             </>
@@ -276,8 +294,14 @@ function OrgHome({ orgId }: { orgId: string }) {
                 label={t("org.departmentsActive")}
                 value={activeDepartments}
                 share={sharePercent(activeDepartments, departmentRows.length)}
-                shareLabel={shareLabel(activeDepartments, departmentRows.length)}
-                hint={shareLabel(activeDepartments, departmentRows.length)}
+                shareLabel={shareLabel("dash.shareOfDepartments")(
+                  activeDepartments,
+                  departmentRows.length,
+                )}
+                hint={shareLabel("dash.shareOfDepartments")(
+                  activeDepartments,
+                  departmentRows.length,
+                )}
               />
               <StatCard
                 icon={Network}

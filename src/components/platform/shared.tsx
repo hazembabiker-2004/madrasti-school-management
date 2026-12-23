@@ -62,7 +62,7 @@ export function StatCard({
         <span
           className={cn(
             "grid size-9 place-items-center rounded-xl bg-accent text-accent-foreground",
-            tone === "warning" && "bg-warning/15 text-warning",
+            tone === "warning" && "bg-warning/15 text-warning-text",
             tone === "destructive" && "bg-destructive/10 text-destructive",
           )}
         >

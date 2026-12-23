@@ -69,3 +69,28 @@ describe("dashboard display derivations", () => {
     expect(initials("  ")).toBe("؟");
   });
 });
+
+describe("dashboard locale plurals", () => {
+  it("uses Arabic plural forms for days and attention counts", async () => {
+    const { createInstance } = await import("i18next");
+    const { ar } = await import("@/locales/ar");
+    const { en } = await import("@/locales/en");
+    const i18n = createInstance();
+    await i18n.init({
+      resources: { ar: { translation: ar }, en: { translation: en } },
+      lng: "ar",
+      interpolation: { escapeValue: false },
+    });
+    expect(i18n.t("dash.renewsInDays", { count: 2 })).toBe("بعد يومين");
+    expect(i18n.t("dash.renewsInDays", { count: 5 })).toBe("بعد 5 أيام");
+    expect(i18n.t("dash.renewsInDays", { count: 15 })).toBe("بعد 15 يوماً");
+    expect(i18n.t("dash.renewsInDays", { count: 100 })).toBe("بعد 100 يوم");
+    expect(i18n.t("dash.attentionPastDue", { count: 1 })).toBe("اشتراك واحد متأخر السداد.");
+    expect(i18n.t("dash.attentionPastDue", { count: 2 })).toBe("اشتراكان متأخرا السداد.");
+    expect(i18n.t("dash.attentionPastDue", { count: 4 })).toBe("4 اشتراكات متأخرة السداد.");
+    await i18n.changeLanguage("en");
+    expect(i18n.t("dash.renewsInDays", { count: 1 })).toBe("Ends tomorrow");
+    expect(i18n.t("dash.attentionPastDue", { count: 1 })).toBe("1 subscription is past due.");
+    expect(i18n.t("dash.attentionPastDue", { count: 3 })).toBe("3 subscriptions are past due.");
+  });
+});

@@ -15,6 +15,7 @@ import { useTranslation } from "react-i18next";
 
 import {
   AttentionQueue,
+  DeltaChip,
   MiniBars,
   Panel,
   PanelHeader,
@@ -53,7 +54,10 @@ function PlatformContent() {
   const ctx = useCtx();
   const stats = useQuery(platformStatsOptions);
   const orgs = useQuery(organizationsOptions);
-  const canManage = hasPlatformPerm(ctx.data?.platform_permissions, PLATFORM_PERMS.manage);
+  // create_organization requires manage AND view; gate the create entry on both.
+  const canCreate =
+    hasPlatformPerm(ctx.data?.platform_permissions, PLATFORM_PERMS.manage) &&
+    hasPlatformPerm(ctx.data?.platform_permissions, PLATFORM_PERMS.view);
   const rows = orgs.data ?? [];
   const recent = rows.slice(0, 5);
   const formatValue = (value: number) =>
@@ -61,11 +65,24 @@ function PlatformContent() {
       maximumFractionDigits: 1,
     }).format(value);
   const shareLabel = (part: number, total: number) =>
-    t("dash.shareOfTotal", { percent: formatValue(Math.round(sharePercent(part, total))) });
+    t("dash.shareOfOrganizations", {
+      percent: formatValue(Math.round(sharePercent(part, total))),
+    });
 
-  if (stats.isLoading) return <LoadingState />;
-  if (stats.isError || !stats.data)
-    return <ErrorState title={t("platform.statsError")} onRetry={() => void stats.refetch()} />;
+  // Gate every derived surface (KPI, attention, upcoming) on both queries so a
+  // pending/failed organizations list can never render a false all-clear,
+  // empty upcoming list, or zero counts.
+  if (stats.isLoading || orgs.isLoading) return <LoadingState />;
+  if (stats.isError || !stats.data || orgs.isError)
+    return (
+      <ErrorState
+        title={t(stats.isError || !stats.data ? "platform.statsError" : "platform.listError")}
+        onRetry={() => {
+          void stats.refetch();
+          void orgs.refetch();
+        }}
+      />
+    );
 
   const s = stats.data;
   const attention: AttentionItem[] = [];
@@ -74,7 +91,7 @@ function PlatformContent() {
       key: "suspended",
       text: t("dash.attentionSuspended", { count: s.suspended_organizations }),
       to: "/platform/organizations",
-      action: t("dash.reviewOrganizations"),
+      action: t("dash.reviewSuspended"),
       tone: "destructive",
     });
   if (s.expiring_subscriptions > 0)
@@ -82,7 +99,7 @@ function PlatformContent() {
       key: "expiring",
       text: t("dash.attentionExpiring", { count: s.expiring_subscriptions }),
       to: "/platform/organizations",
-      action: t("dash.reviewOrganizations"),
+      action: t("dash.reviewExpiring"),
       tone: "warning",
     });
   const withoutSubscription = rows.filter(
@@ -93,7 +110,7 @@ function PlatformContent() {
       key: "no-subscription",
       text: t("dash.attentionNoSubscription", { count: withoutSubscription }),
       to: "/platform/organizations",
-      action: t("dash.reviewOrganizations"),
+      action: t("dash.reviewNoSubscription"),
       tone: "warning",
     });
   const pastDue = rows.filter((o) => o.currentSubscription?.status === "past_due").length;
@@ -102,7 +119,7 @@ function PlatformContent() {
       key: "past-due",
       text: t("dash.attentionPastDue", { count: pastDue }),
       to: "/platform/organizations",
-      action: t("dash.reviewOrganizations"),
+      action: t("dash.reviewPastDue"),
       tone: "destructive",
     });
 
@@ -114,6 +131,15 @@ function PlatformContent() {
     key: o.id,
     title: orgName(o, lang),
     subtitle: o.currentSubscription?.plan ? pickName(o.currentSubscription.plan, lang) : o.slug,
+    badge: o.currentSubscription
+      ? t(`platform.subscriptionStatus.${o.currentSubscription.status}`)
+      : undefined,
+    badgeTone:
+      o.currentSubscription?.status === "past_due"
+        ? ("destructive" as const)
+        : o.currentSubscription?.status === "trialing"
+          ? ("warning" as const)
+          : undefined,
     dateLabel: fmtDate(o.currentSubscription?.period_end, lang),
     daysLabel:
       days === 0
@@ -127,7 +153,7 @@ function PlatformContent() {
   }));
 
   const actions: QuickAction[] = [
-    ...(canManage
+    ...(canCreate
       ? [
           {
             key: "new",
@@ -155,8 +181,6 @@ function PlatformContent() {
           icon={Building2}
           label={t("platform.totalOrganizations")}
           value={s.total_organizations}
-          delta={seriesDelta(s.growth)}
-          deltaLabel={t("dash.vsLastMonth")}
         />
         <StatCard
           icon={CircleCheck}
@@ -204,6 +228,17 @@ function PlatformContent() {
             icon={TrendingUp}
             title={t("platform.growth")}
             hint={t("platform.growthHint")}
+            action={
+              <span className="flex items-center gap-2">
+                <span className="text-xs leading-5 text-muted-foreground">
+                  {t("dash.newOrganizationsVsLastMonth")}
+                </span>
+                <DeltaChip
+                  value={seriesDelta(s.growth)}
+                  label={t("dash.newOrganizationsVsLastMonth")}
+                />
+              </span>
+            }
           />
           <MiniBars
             points={s.growth.map((g) => ({ label: g.month, count: g.count }))}
@@ -227,22 +262,18 @@ function PlatformContent() {
             icon={Building2}
             title={t("dash.latestOrganizations")}
             action={
-              <Button asChild variant="ghost" size="sm">
+              <Button asChild variant="ghost" size="sm" className="min-h-11 px-4">
                 <Link to="/platform/organizations">{t("dash.viewAll")}</Link>
               </Button>
             }
           />
-          {orgs.isLoading ? (
-            <LoadingState />
-          ) : orgs.isError ? (
-            <ErrorState title={t("platform.listError")} onRetry={() => void orgs.refetch()} />
-          ) : recent.length === 0 ? (
+          {recent.length === 0 ? (
             <EmptyState
               title={t("platform.emptyTitle")}
               hint={t("platform.emptyHint")}
               action={
-                canManage ? (
-                  <Button asChild>
+                canCreate ? (
+                  <Button asChild className="min-h-11 px-4">
                     <Link to="/platform/organizations/new">{t("platform.newOrganization")}</Link>
                   </Button>
                 ) : undefined

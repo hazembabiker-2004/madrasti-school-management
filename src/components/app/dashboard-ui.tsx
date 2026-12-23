@@ -96,7 +96,8 @@ export function DeltaChip({
       <Icon className="size-3.5 rtl:-scale-x-100" aria-hidden />
       <span dir="ltr">
         {direction === "down" ? "−" : direction === "up" ? "+" : ""}
-        {formatted}%
+        {formatted}
+        {i18n.language === "ar" ? "٪" : "%"}
       </span>
       <span className="sr-only">{label}</span>
     </span>
@@ -181,8 +182,15 @@ export function AttentionQueue({
                 aria-hidden
               />
               <p className="min-w-0 flex-1 text-sm leading-6">{item.text}</p>
-              <Button asChild size="sm" variant="outline" className="ms-auto shrink-0 bg-card">
-                <Link to={item.to}>{item.action}</Link>
+              <Button
+                asChild
+                size="sm"
+                variant="outline"
+                className="ms-auto min-h-11 shrink-0 bg-card px-4"
+              >
+                <Link to={item.to} aria-label={`${item.action}: ${item.text}`}>
+                  {item.action}
+                </Link>
               </Button>
             </li>
           ))}
@@ -249,6 +257,9 @@ export type UpcomingRow = {
   key: string;
   title: string;
   subtitle?: string;
+  /** Visible status chip (e.g. subscription status) so states like past-due are never hidden. */
+  badge?: string | undefined;
+  badgeTone?: "warning" | "destructive" | undefined;
   dateLabel: string;
   daysLabel: string;
   urgent?: boolean;
@@ -293,13 +304,24 @@ export function UpcomingList({
                       {row.subtitle}
                     </span>
                   ) : null}
+                  {row.badge ? (
+                    <span
+                      className={cn(
+                        "mt-1 inline-flex rounded-full bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground",
+                        row.badgeTone === "warning" && "bg-warning/15 text-warning-text",
+                        row.badgeTone === "destructive" && "bg-destructive/10 text-destructive",
+                      )}
+                    >
+                      {row.badge}
+                    </span>
+                  ) : null}
                 </span>
                 <span className="shrink-0 text-end">
                   <span className="block text-sm font-semibold tabular-nums">{row.dateLabel}</span>
                   <span
                     className={cn(
                       "block text-xs tabular-nums text-muted-foreground",
-                      row.urgent && "font-semibold text-warning",
+                      row.urgent && "font-semibold text-warning-text",
                     )}
                   >
                     {row.daysLabel}

@@ -163,6 +163,7 @@
   --color-success-foreground: var(--success-foreground);
   --color-warning: var(--warning);
   --color-warning-foreground: var(--warning-foreground);
+  --color-warning-text: var(--warning-text);
   --font-sans: "IBM Plex Sans Arabic", "Inter", ui-sans-serif, system-ui, sans-serif;
 }
 
@@ -187,6 +188,8 @@
   --success-foreground: oklch(0.99 0.003 250);
   --warning: oklch(0.72 0.15 75);
   --warning-foreground: oklch(0.25 0.05 70);
+  /* Text-safe warning: 6.2:1 on white (AA for small text), unlike --warning (2.5:1). */
+  --warning-text: oklch(0.5 0.13 68);
   --chart-1: oklch(0.5 0.19 258);
   --sidebar: oklch(0.23 0.055 262);
   --sidebar-foreground: oklch(0.93 0.015 255);
@@ -218,6 +221,7 @@
   --success-foreground: oklch(0.17 0.03 262);
   --warning: oklch(0.78 0.15 78);
   --warning-foreground: oklch(0.22 0.04 70);
+  --warning-text: oklch(0.82 0.13 80);
   --chart-1: oklch(0.62 0.17 258);
   --sidebar: oklch(0.14 0.03 262);
   --sidebar-foreground: oklch(0.9 0.015 255);
@@ -235,21 +239,38 @@ body {
 /* --- Madrasti design system additions (original; see docs/design-system.md) --- */
 :root {
   --radius: 0.875rem;
-  --shadow-card: 0 1px 2px oklch(0.21 0.045 262 / 0.05), 0 12px 32px -16px oklch(0.21 0.045 262 / 0.18);
-  --shadow-pop: 0 4px 8px oklch(0.21 0.045 262 / 0.06), 0 20px 44px -16px oklch(0.21 0.045 262 / 0.28);
+  --shadow-card:
+    0 1px 2px oklch(0.21 0.045 262 / 0.05), 0 12px 32px -16px oklch(0.21 0.045 262 / 0.18);
+  --shadow-pop:
+    0 4px 8px oklch(0.21 0.045 262 / 0.06), 0 20px 44px -16px oklch(0.21 0.045 262 / 0.28);
 }
 .dark {
   --shadow-card: 0 1px 2px oklch(0 0 0 / 0.3), 0 12px 32px -16px oklch(0 0 0 / 0.55);
   --shadow-pop: 0 4px 8px oklch(0 0 0 / 0.35), 0 20px 44px -16px oklch(0 0 0 / 0.65);
 }
 @layer base {
-  html { scroll-behavior: smooth; }
-  body { line-height: 1.65; text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased; }
-  ::selection { background: oklch(0.5 0.19 258 / 0.22); }
-  :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+  html {
+    scroll-behavior: smooth;
+  }
+  body {
+    line-height: 1.65;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+  }
+  ::selection {
+    background: oklch(0.5 0.19 258 / 0.22);
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
   @media (prefers-reduced-motion: reduce) {
-    html { scroll-behavior: auto; }
-    *, *::before, *::after {
+    html {
+      scroll-behavior: auto;
+    }
+    *,
+    *::before,
+    *::after {
       animation-duration: 0.01ms !important;
       animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;
