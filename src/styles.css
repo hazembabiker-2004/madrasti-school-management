@@ -235,24 +235,134 @@ body {
 /* --- Madrasti design system additions (original; see docs/design-system.md) --- */
 :root {
   --radius: 0.875rem;
-  --shadow-card: 0 1px 2px oklch(0.21 0.045 262 / 0.05), 0 12px 32px -16px oklch(0.21 0.045 262 / 0.18);
-  --shadow-pop: 0 4px 8px oklch(0.21 0.045 262 / 0.06), 0 20px 44px -16px oklch(0.21 0.045 262 / 0.28);
+  --shadow-card:
+    0 1px 2px oklch(0.21 0.045 262 / 0.05), 0 12px 32px -16px oklch(0.21 0.045 262 / 0.18);
+  --shadow-pop:
+    0 4px 8px oklch(0.21 0.045 262 / 0.06), 0 20px 44px -16px oklch(0.21 0.045 262 / 0.28);
 }
 .dark {
   --shadow-card: 0 1px 2px oklch(0 0 0 / 0.3), 0 12px 32px -16px oklch(0 0 0 / 0.55);
   --shadow-pop: 0 4px 8px oklch(0 0 0 / 0.35), 0 20px 44px -16px oklch(0 0 0 / 0.65);
 }
 @layer base {
-  html { scroll-behavior: smooth; }
-  body { line-height: 1.65; text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased; }
-  ::selection { background: oklch(0.5 0.19 258 / 0.22); }
-  :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+  html {
+    scroll-behavior: smooth;
+  }
+  body {
+    line-height: 1.65;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+  }
+  ::selection {
+    background: oklch(0.5 0.19 258 / 0.22);
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
   @media (prefers-reduced-motion: reduce) {
-    html { scroll-behavior: auto; }
-    *, *::before, *::after {
+    html {
+      scroll-behavior: auto;
+    }
+    *,
+    *::before,
+    *::after {
       animation-duration: 0.01ms !important;
       animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;
     }
   }
+}
+
+/* --- Designer 10: mobile, accessibility, dark mode, motion --- */
+:root {
+  color-scheme: light;
+}
+.dark {
+  color-scheme: dark;
+}
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+  body {
+    overscroll-behavior-y: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  /* Prevent iOS focus zoom: form text stays >=16px on small screens. */
+  @media (max-width: 767px) {
+    input,
+    select,
+    textarea {
+      font-size: 1rem;
+    }
+  }
+  /* Respect device safe areas (notch / home indicator). */
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .pt-safe {
+    padding-top: env(safe-area-inset-top);
+  }
+  .no-scrollbar {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  /* Comfortable minimum touch target without forcing dense desktop tables. */
+  @media (pointer: coarse) {
+    button,
+    [role="button"],
+    a {
+      min-height: 2.75rem;
+    }
+    td button,
+    td a {
+      min-height: 2.5rem;
+    }
+  }
+  /* Windows High Contrast / forced-colors: keep focus and borders visible. */
+  @media (forced-colors: active) {
+    :focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: 2px;
+    }
+    button,
+    input,
+    select,
+    textarea {
+      border: 1px solid ButtonText;
+    }
+  }
+  /* Gentle entrance only when motion is welcome. */
+  @media (prefers-reduced-motion: no-preference) {
+    main {
+      animation: madrasti-rise 0.35s ease-out both;
+    }
+    @keyframes madrasti-rise {
+      from {
+        opacity: 0;
+        transform: translateY(6px);
+      }
+      to {
+        opacity: 1;
+        transform: none;
+      }
+    }
+  }
+  @media print {
+    aside,
+    header {
+      display: none !important;
+    }
+    body {
+      background: #fff;
+    }
+  }
+}
+.dark ::selection {
+  background: oklch(0.62 0.17 258 / 0.4);
 }

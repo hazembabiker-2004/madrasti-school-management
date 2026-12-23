@@ -99,17 +99,26 @@ export function AppShell({
     : [];
 
   return (
-    <div className="min-h-screen bg-background text-foreground lg:grid lg:grid-cols-[17rem_1fr]">
+    <div className="min-h-dvh bg-background text-foreground lg:grid lg:grid-cols-[17rem_1fr]">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:absolute focus:start-4 focus:top-4 focus:z-50 focus:rounded-xl focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-foreground"
+      >
+        {t("common.skipToContent")}
+      </a>
       <aside className="bg-sidebar text-sidebar-foreground lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col">
         <div className="flex items-center justify-between gap-3 px-5 py-5">
           <Brand />
         </div>
         <OrgSwitcher />
-        <nav aria-label={t("nav.overview")} className="px-3 pb-5 lg:flex-1">
+        <nav
+          aria-label={t("nav.overview")}
+          className="overflow-x-auto no-scrollbar px-3 pb-5 lg:flex-1 lg:overflow-visible"
+        >
           <p className="px-2 pb-2 text-xs font-semibold uppercase tracking-wide opacity-60">
             {t("nav.overview")}
           </p>
-          <ul className="flex gap-1 lg:flex-col">
+          <ul className="flex flex-nowrap gap-1 lg:flex-col">
             {overviewNav.map((item) => (
               <NavLink key={item.to} item={item} pathname={pathname} label={t(item.key)} />
             ))}
@@ -119,7 +128,7 @@ export function AppShell({
               <p className="px-2 pb-2 pt-6 text-xs font-semibold uppercase tracking-wide opacity-60">
                 {t("nav.platform")}
               </p>
-              <ul className="flex gap-1 lg:flex-col">
+              <ul className="flex flex-nowrap gap-1 lg:flex-col">
                 {platformNav.map((item) => (
                   <NavLink key={item.to} item={item} pathname={pathname} label={t(item.key)} />
                 ))}
@@ -131,7 +140,7 @@ export function AppShell({
               <p className="px-2 pb-2 pt-6 text-xs font-semibold uppercase tracking-wide opacity-60">
                 {t("nav.organization")}
               </p>
-              <ul className="flex gap-1 lg:flex-col">
+              <ul className="flex flex-nowrap gap-1 lg:flex-col">
                 {orgNav.map((item) => (
                   <NavLink key={item.to} item={item} pathname={pathname} label={t(item.key)} />
                 ))}
@@ -143,12 +152,12 @@ export function AppShell({
       </aside>
 
       <div className="min-w-0">
-        <header className="sticky top-0 z-20 flex items-center gap-2 border-b bg-background/85 px-4 py-3 backdrop-blur sm:px-6">
+        <header className="sticky top-0 z-20 flex items-center gap-2 border-b bg-background/85 px-4 py-3 pt-safe backdrop-blur sm:px-6">
           <button
             type="button"
             disabled
             title={`${t("common.search")} · ${t("common.soon")}`}
-            className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-xl border bg-card px-3 text-sm text-muted-foreground sm:max-w-md"
+            className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-xl border bg-card px-3 text-sm text-muted-foreground sm:max-w-md"
           >
             <Search className="size-4 shrink-0" aria-hidden />
             <span className="truncate">{t("common.search")}</span>
@@ -178,6 +187,7 @@ export function AppShell({
               variant="ghost"
               size="icon"
               aria-label={t("common.theme")}
+              aria-pressed={theme === "dark"}
               onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
             >
               {theme === "dark" ? (
@@ -193,7 +203,11 @@ export function AppShell({
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="mx-auto w-full max-w-6xl px-4 py-6 pb-safe outline-none sm:px-6 sm:py-8"
+        >
           <div className="mb-6">
             <h1 className="text-2xl font-bold leading-tight sm:text-3xl">{title}</h1>
             {subtitle ? (
@@ -222,7 +236,7 @@ function NavLink({ item, pathname, label }: { item: NavItem; pathname: string; l
         to={item.to}
         aria-current={active ? "page" : undefined}
         className={cn(
-          "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
+          "flex min-h-11 items-center gap-3 whitespace-nowrap rounded-xl px-3 py-2.5 text-sm font-medium transition-colors motion-safe:hover:translate-x-0.5 rtl:motion-safe:hover:-translate-x-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
           active
             ? "bg-sidebar-accent text-sidebar-accent-foreground"
             : "opacity-80 hover:bg-sidebar-accent/60 hover:opacity-100",
