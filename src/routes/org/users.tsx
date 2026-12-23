@@ -189,7 +189,7 @@ function Users({ orgId, membership }: { orgId: string; membership: Membership })
         </Alert>
       ) : null}
 
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3 rounded-3xl border bg-card p-3 shadow-[var(--shadow-card)]">
         <div className="relative min-w-56 flex-1">
           <Search
             className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
@@ -203,7 +203,7 @@ function Users({ orgId, membership }: { orgId: string; membership: Membership })
             }}
             placeholder={t("users.searchMembers")}
             aria-label={t("users.searchMembers")}
-            className="ps-9"
+            className="h-11 rounded-2xl ps-9"
           />
         </div>
         <Select
@@ -213,7 +213,7 @@ function Users({ orgId, membership }: { orgId: string; membership: Membership })
             setPage(1);
           }}
         >
-          <SelectTrigger className="w-44" aria-label={t("users.colStatus")}>
+          <SelectTrigger className="h-11 w-44 rounded-2xl" aria-label={t("users.colStatus")}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -262,7 +262,7 @@ function Users({ orgId, membership }: { orgId: string; membership: Membership })
           <p className="text-sm text-muted-foreground">
             {t("users.resultsCount", { count: filtered.length })}
           </p>
-          <div className="overflow-x-auto rounded-3xl border bg-card shadow-[var(--shadow-card)]">
+          <div className="max-h-[70dvh] overflow-auto rounded-3xl border bg-card shadow-[var(--shadow-card)]">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -283,7 +283,15 @@ function Users({ orgId, membership }: { orgId: string; membership: Membership })
                   return (
                     <TableRow key={member.id}>
                       <TableCell>
-                        <span className="font-semibold">{member.name}</span>
+                        <span className="flex items-center gap-2">
+                          <span
+                            aria-hidden
+                            className="grid size-9 shrink-0 place-items-center rounded-full bg-primary/10 text-sm font-bold text-primary"
+                          >
+                            {member.name.trim().charAt(0)}
+                          </span>
+                          <span className="font-semibold">{member.name}</span>
+                        </span>
                         <span className="block text-xs text-muted-foreground" dir="ltr">
                           {member.invite_email}
                         </span>
@@ -393,7 +401,7 @@ function Users({ orgId, membership }: { orgId: string; membership: Membership })
             </Table>
           </div>
           {pages > 1 ? (
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center justify-between gap-3 rounded-2xl border bg-card px-3 py-2">
               <Button
                 variant="outline"
                 size="sm"
@@ -560,7 +568,7 @@ function InviteDialog({
         if (!next) onClose();
       }}
     >
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-[92dvh] overflow-y-auto rounded-3xl sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{t("users.inviteTitle")}</DialogTitle>
           <DialogDescription>{t("users.inviteHint")}</DialogDescription>
@@ -766,7 +774,7 @@ function ManageDialog({
         if (!next) onClose();
       }}
     >
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-[92dvh] overflow-y-auto rounded-3xl sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>
             {t("users.manageTitle")} — {member.name}
@@ -775,7 +783,7 @@ function ManageDialog({
         </DialogHeader>
 
         <div className="space-y-6">
-          <section className="space-y-3">
+          <section className="space-y-3 rounded-2xl border bg-card p-4">
             <h3 className="font-semibold">{t("users.sectionRoles")}</h3>
             {member.roles.length === 0 ? (
               <p className="text-sm text-muted-foreground">{t("users.noRoles")}</p>
@@ -793,7 +801,7 @@ function ManageDialog({
                   return (
                     <li
                       key={assignment.id}
-                      className="flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2"
+                      className="flex flex-wrap items-center gap-2 rounded-2xl border bg-muted/30 px-3 py-2"
                     >
                       <span className="font-medium">
                         {role ? roleName(role) : assignment.role_id}
@@ -922,7 +930,7 @@ function ManageDialog({
             </Button>
           </section>
 
-          <section className="space-y-3">
+          <section className="space-y-3 rounded-2xl border bg-card p-4">
             <h3 className="font-semibold">{t("users.sectionAccess")}</h3>
             <p className="text-sm text-muted-foreground">{t("users.accessHint")}</p>
             <div className="grid gap-4 sm:grid-cols-2">
@@ -931,7 +939,10 @@ function ManageDialog({
                 {branches
                   .filter((b) => b.status === "active")
                   .map((b) => (
-                    <label key={b.id} className="flex items-center gap-2 text-sm">
+                    <label
+                      key={b.id}
+                      className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border bg-card px-3 py-2 text-sm transition hover:border-primary/50 has-[:checked]:border-primary has-[:checked]:bg-primary/5"
+                    >
                       <Checkbox
                         checked={member.branchAccess.includes(b.id)}
                         onCheckedChange={(checked) =>
@@ -957,7 +968,10 @@ function ManageDialog({
                 {departments
                   .filter((d) => d.status === "active")
                   .map((d) => (
-                    <label key={d.id} className="flex items-center gap-2 text-sm">
+                    <label
+                      key={d.id}
+                      className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border bg-card px-3 py-2 text-sm transition hover:border-primary/50 has-[:checked]:border-primary has-[:checked]:bg-primary/5"
+                    >
                       <Checkbox
                         checked={member.departmentAccess.includes(d.id)}
                         onCheckedChange={(checked) =>
@@ -981,7 +995,7 @@ function ManageDialog({
             </div>
           </section>
 
-          <section className="space-y-3">
+          <section className="space-y-3 rounded-2xl border bg-card p-4">
             <h3 className="font-semibold">{t("users.sectionOverrides")}</h3>
             <p className="text-sm text-muted-foreground">{t("users.overridesHint")}</p>
             {member.overrides.length === 0 ? (
@@ -993,7 +1007,7 @@ function ManageDialog({
                   return (
                     <li
                       key={override.id}
-                      className="flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2"
+                      className="flex flex-wrap items-center gap-2 rounded-2xl border bg-muted/30 px-3 py-2"
                     >
                       <Badge variant={override.effect === "grant" ? "default" : "destructive"}>
                         {t(override.effect === "grant" ? "users.effectGrant" : "users.effectDeny")}

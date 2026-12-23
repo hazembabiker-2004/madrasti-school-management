@@ -126,7 +126,7 @@ function Roles({ orgId }: { orgId: string }) {
         </Alert>
       ) : null}
 
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3 rounded-3xl border bg-card p-3 shadow-[var(--shadow-card)]">
         <div className="relative min-w-56 flex-1">
           <Search
             className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
@@ -140,7 +140,7 @@ function Roles({ orgId }: { orgId: string }) {
             }}
             placeholder={t("users.searchRoles")}
             aria-label={t("users.searchRoles")}
-            className="ps-9"
+            className="h-11 rounded-2xl ps-9"
           />
         </div>
         {canCreateRole(perms.rows) ? (
@@ -178,7 +178,7 @@ function Roles({ orgId }: { orgId: string }) {
               return (
                 <article
                   key={role.id}
-                  className="space-y-3 rounded-3xl border bg-card p-5 shadow-[var(--shadow-card)]"
+                  className="space-y-3 rounded-3xl border border-t-4 border-t-primary/60 bg-card p-5 shadow-[var(--shadow-card)] transition hover:-translate-y-0.5 hover:shadow-lg motion-reduce:transition-none motion-reduce:hover:translate-y-0"
                 >
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="text-lg font-bold">{roleName(role)}</h2>
@@ -223,7 +223,7 @@ function Roles({ orgId }: { orgId: string }) {
             })}
           </div>
           {pages > 1 ? (
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center justify-between gap-3 rounded-2xl border bg-card px-3 py-2">
               <Button
                 variant="outline"
                 size="sm"
@@ -372,7 +372,7 @@ function RoleDialog({
         if (!next) onClose();
       }}
     >
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-[92dvh] overflow-y-auto rounded-3xl sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{role ? t("users.editRole") : t("users.newRole")}</DialogTitle>
           <DialogDescription>{t("users.rolesSubtitle")}</DialogDescription>
@@ -479,7 +479,7 @@ function MatrixDialog({
         if (!next) onClose();
       }}
     >
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-[92dvh] overflow-y-auto rounded-3xl sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>
             {t("users.matrix")} — {roleName(role)}
@@ -488,7 +488,7 @@ function MatrixDialog({
         </DialogHeader>
         <div className="space-y-5">
           {groups.map((group) => (
-            <fieldset key={group.module} className="space-y-2">
+            <fieldset key={group.module} className="space-y-2 rounded-2xl border bg-muted/30 p-3">
               <legend className="pb-1 text-sm font-semibold">
                 {t(`users.module.${group.module}`, { defaultValue: group.module })}
               </legend>
@@ -501,11 +501,11 @@ function MatrixDialog({
                   return (
                     <label
                       key={permission.key}
-                      className="flex items-start gap-2 rounded-xl border px-3 py-2 text-sm"
+                      className="flex min-h-11 cursor-pointer items-start gap-2 rounded-xl border bg-card px-3 py-2 text-sm transition hover:border-primary/50 has-[:checked]:border-primary has-[:checked]:bg-primary/5 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60"
                       title={!isGranted && !allowed ? t("users.permissionHeldHint") : undefined}
                     >
                       <Checkbox
-                        className="mt-0.5"
+                        className="mt-0.5 size-4 accent-primary"
                         checked={isGranted}
                         disabled={pending || !allowed}
                         onCheckedChange={(checked) => onToggle(permission.key, checked === true)}
