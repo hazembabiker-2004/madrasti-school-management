@@ -679,5 +679,85 @@ begin
   execute 'reset role';
 
 
+  -- ===== 18. Least-privilege grants on phase 07-10 tables (F1 regression)
+  -- ci_bootstrap mirrors Supabase default privileges (all on new public
+  -- tables to anon/authenticated/service_role), so these assertions fail if
+  -- any phase 07-10 migration forgets its revoke. Runs as table owner.
+  select count(*) into n from information_schema.role_table_grants
+   where table_schema = 'public' and grantee = 'anon'
+     and table_name in ('academic_years','academic_terms','education_stages','grade_levels','subjects',
+      'guardians','students','student_guardians','staff_members','class_sections','enrollments',
+      'attendance_sessions','attendance_records','attendance_corrections',
+      'grade_assessments','grade_scores','grade_corrections',
+      'timetable_rooms','timetable_entries');
+  if n <> 0 then raise exception 'T18 anon holds % table grants on phase07-10 tables', n; end if; passed := passed + 1;
+  select count(*) into n from information_schema.column_privileges
+   where table_schema = 'public' and grantee = 'anon'
+     and table_name in ('academic_years','academic_terms','education_stages','grade_levels','subjects',
+      'guardians','students','student_guardians','staff_members','class_sections','enrollments',
+      'attendance_sessions','attendance_records','attendance_corrections',
+      'grade_assessments','grade_scores','grade_corrections',
+      'timetable_rooms','timetable_entries');
+  if n <> 0 then raise exception 'T18b anon holds % column grants on phase07-10 tables', n; end if; passed := passed + 1;
+  -- authenticated: table-level select only (plus the intended delete on
+  -- student_guardians); every other write is a column grant or an RPC.
+  select count(*) into n from information_schema.role_table_grants
+   where table_schema = 'public' and grantee = 'authenticated'
+     and table_name in ('academic_years','academic_terms','education_stages','grade_levels','subjects',
+      'guardians','students','student_guardians','staff_members','class_sections','enrollments',
+      'attendance_sessions','attendance_records','attendance_corrections',
+      'grade_assessments','grade_scores','grade_corrections',
+      'timetable_rooms','timetable_entries')
+     and privilege_type <> 'SELECT'
+     and not (table_name = 'student_guardians' and privilege_type = 'DELETE');
+  if n <> 0 then raise exception 'T18c authenticated holds % excess table grants on phase07-10 tables', n; end if; passed := passed + 1;
+  -- protected columns are never directly updatable (tenant/person identity,
+  -- audit columns), even where column-level updates are intended elsewhere.
+  select count(*) into n from information_schema.column_privileges
+   where table_schema = 'public' and grantee = 'authenticated'
+     and table_name in ('academic_years','academic_terms','education_stages','grade_levels','subjects',
+      'guardians','students','student_guardians','staff_members','class_sections','enrollments',
+      'attendance_sessions','attendance_records','attendance_corrections',
+      'grade_assessments','grade_scores','grade_corrections',
+      'timetable_rooms','timetable_entries')
+     and privilege_type = 'UPDATE'
+     and column_name in ('id','organization_id','person_id','created_at','updated_at','created_by');
+  if n <> 0 then raise exception 'T18d authenticated can update % protected columns on phase07-10 tables', n; end if; passed := passed + 1;
+  -- RPC-only tables (attendance/grades/timetable) and RPC-created people:
+  -- no direct insert/update/delete at table or column level.
+  select count(*) into n from information_schema.role_table_grants
+   where table_schema = 'public' and grantee = 'authenticated'
+     and privilege_type in ('INSERT','UPDATE','DELETE')
+     and table_name in ('attendance_sessions','attendance_records','attendance_corrections',
+       'grade_assessments','grade_scores','grade_corrections',
+       'timetable_rooms','timetable_entries');
+  if n <> 0 then raise exception 'T18e authenticated holds % write table grants on RPC-only tables', n; end if; passed := passed + 1;
+  select count(*) into n from information_schema.column_privileges
+   where table_schema = 'public' and grantee = 'authenticated'
+     and privilege_type in ('INSERT','UPDATE','DELETE')
+     and table_name in ('attendance_sessions','attendance_records','attendance_corrections',
+       'grade_assessments','grade_scores','grade_corrections',
+       'timetable_rooms','timetable_entries');
+  if n <> 0 then raise exception 'T18f authenticated holds % write column grants on RPC-only tables', n; end if; passed := passed + 1;
+  select count(*) into n from information_schema.column_privileges
+   where table_schema = 'public' and grantee = 'authenticated'
+     and privilege_type = 'INSERT'
+     and table_name in ('guardians','students','staff_members');
+  if n <> 0 then raise exception 'T18g authenticated can directly insert into RPC-created people tables (%)', n; end if; passed := passed + 1;
+  -- service_role keeps full access on all 19 tables.
+  select count(distinct table_name) into n from information_schema.role_table_grants
+   where table_schema = 'public' and grantee = 'service_role'
+     and table_name in ('academic_years','academic_terms','education_stages','grade_levels','subjects',
+      'guardians','students','student_guardians','staff_members','class_sections','enrollments',
+      'attendance_sessions','attendance_records','attendance_corrections',
+      'grade_assessments','grade_scores','grade_corrections',
+      'timetable_rooms','timetable_entries');
+  if n <> 19 then raise exception 'T18h service_role grants cover % of 19 phase07-10 tables', n; end if; passed := passed + 1;
+  -- trigger function execute is revoked from public/anon/authenticated.
+  if has_function_privilege('anon', 'public.guard_grade_score()', 'execute')
+     or has_function_privilege('authenticated', 'public.guard_grade_score()', 'execute') then
+    raise exception 'T18i guard_grade_score execute not revoked';
+  end if; passed := passed + 1;
+
   raise exception 'TESTS_PASSED % (all changes rolled back)', passed;
 end $$;

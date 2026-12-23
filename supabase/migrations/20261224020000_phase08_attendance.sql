@@ -464,6 +464,12 @@ create trigger attendance_records_set_updated_at before update on public.attenda
   for each row execute function public.set_updated_at();
 
 -- Read-only for authenticated; every write is an RPC above.
+-- Supabase default privileges grant all on new public tables to anon and
+-- authenticated; revoke them first so only the intended grant below applies.
+revoke all on public.attendance_sessions, public.attendance_records,
+  public.attendance_corrections from anon, authenticated;
+grant all on public.attendance_sessions, public.attendance_records,
+  public.attendance_corrections to service_role;
 grant select on public.attendance_sessions, public.attendance_records,
   public.attendance_corrections to authenticated;
 

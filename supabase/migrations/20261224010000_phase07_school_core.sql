@@ -584,6 +584,16 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------- grants (least privilege)
+-- Supabase default privileges grant all on new public tables to anon and
+-- authenticated; revoke them first so only the intended grants below apply.
+revoke all on public.academic_years, public.academic_terms, public.education_stages,
+  public.grade_levels, public.subjects, public.guardians, public.students,
+  public.student_guardians, public.staff_members, public.class_sections,
+  public.enrollments from anon, authenticated;
+grant all on public.academic_years, public.academic_terms, public.education_stages,
+  public.grade_levels, public.subjects, public.guardians, public.students,
+  public.student_guardians, public.staff_members, public.class_sections,
+  public.enrollments to service_role;
 grant select on public.academic_years, public.academic_terms, public.education_stages,
   public.grade_levels, public.subjects, public.guardians, public.students,
   public.student_guardians, public.staff_members, public.class_sections,

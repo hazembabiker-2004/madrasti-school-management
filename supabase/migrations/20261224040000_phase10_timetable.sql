@@ -317,6 +317,10 @@ begin
 end $$;
 
 -- Read-only for authenticated; every write is an RPC above.
+-- Supabase default privileges grant all on new public tables to anon and
+-- authenticated; revoke them first so only the intended grant below applies.
+revoke all on public.timetable_rooms, public.timetable_entries from anon, authenticated;
+grant all on public.timetable_rooms, public.timetable_entries to service_role;
 grant select on public.timetable_rooms, public.timetable_entries to authenticated;
 
 create policy timetable_rooms_read on public.timetable_rooms for select to authenticated

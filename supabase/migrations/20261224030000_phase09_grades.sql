@@ -121,6 +121,7 @@ end $$;
 create trigger grade_scores_guard_max
   before insert or update of score, assessment_id on public.grade_scores
   for each row execute function public.guard_grade_score();
+revoke execute on function public.guard_grade_score() from public, anon, authenticated;
 
 -- Immutable correction trail for scores changed after an assessment closes.
 create table public.grade_corrections (
@@ -513,6 +514,12 @@ create trigger grade_scores_set_updated_at before update on public.grade_scores
   for each row execute function public.set_updated_at();
 
 -- Read-only for authenticated; every write is an RPC above.
+-- Supabase default privileges grant all on new public tables to anon and
+-- authenticated; revoke them first so only the intended grant below applies.
+revoke all on public.grade_assessments, public.grade_scores,
+  public.grade_corrections from anon, authenticated;
+grant all on public.grade_assessments, public.grade_scores,
+  public.grade_corrections to service_role;
 grant select on public.grade_assessments, public.grade_scores,
   public.grade_corrections to authenticated;
 

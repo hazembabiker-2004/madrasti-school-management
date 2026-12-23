@@ -58,6 +58,13 @@ language sql immutable as $$
 $$;
 
 grant usage on schema public, auth, storage to anon, authenticated, service_role;
+
+-- Mirror Supabase default privileges: every new table in public is granted
+-- in full to anon, authenticated and service_role unless the migration that
+-- creates it revokes them. Without this, CI on vanilla Postgres cannot see
+-- least-privilege grant regressions (phase01_grants and phases 07-10 revoke).
+alter default privileges in schema public
+  grant all on tables to anon, authenticated, service_role;
 grant select, insert, update, delete on storage.objects to authenticated;
 grant select on storage.buckets to authenticated;
 grant all on all tables in schema auth, storage to service_role;
