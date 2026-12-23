@@ -90,6 +90,8 @@ export const en = {
     noAccessHint:
       "Your current account does not hold the required platform permission. If you own this platform and no admin is assigned yet, finish setup first.",
     statsError: "Could not load platform statistics.",
+    plansLoading: "Loading subscription plans…",
+    plansError: "Could not load subscription plans.",
     totalOrganizations: "Total organizations",
     activeOrganizations: "Active organizations",
     suspendedOrganizations: "Suspended organizations",
@@ -228,6 +230,8 @@ export const en = {
       period: "The period must be between 1 and 60 months.",
       status: "Choose a valid subscription status.",
       periodEnd: "Choose an end date today or later.",
+      periodEndTooFar: "The end date must be within five years from today.",
+      overrideTooLarge: "The maximum allowed is 100000, or leave it empty.",
       positiveInt: "Enter a positive whole number or leave it empty.",
     },
   },

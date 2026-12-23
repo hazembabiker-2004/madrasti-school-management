@@ -10,6 +10,17 @@ export type OrganizationSettings = Tables<"organization_settings">;
 export type Branch = Tables<"branches">;
 export type Department = Tables<"departments">;
 
+// Explicit column lists instead of select("*"), so a sensitive column added
+// to a table later is never shipped to the browser by default.
+const ORGANIZATION_COLUMNS =
+  "id, name, name_en, slug, status, country_code, currency_code, locale, timezone, contact_email, contact_phone, address, logo_path, created_by, created_at, updated_at, archived_at";
+const ORGANIZATION_SETTINGS_COLUMNS =
+  "organization_id, date_format, number_format, week_start, branding, updated_at";
+const BRANCH_COLUMNS =
+  "id, organization_id, name, code, address, phone, email, status, manager_membership_id, created_by, created_at, updated_at, archived_at";
+const DEPARTMENT_COLUMNS =
+  "id, organization_id, branch_id, name, code, status, created_by, created_at, updated_at";
+
 // RLS can turn a forbidden update into a silent zero-row write. Ask for the
 // row back and treat "nothing changed" as the permission error it is.
 function expectRow<T>(rows: T[] | null): T {
@@ -22,10 +33,10 @@ export function orgProfileOptions(orgId: string) {
     queryKey: ["org", orgId, "profile"],
     queryFn: async () => {
       const [org, settings] = await Promise.all([
-        supabase.from("organizations").select("*").eq("id", orgId).maybeSingle(),
+        supabase.from("organizations").select(ORGANIZATION_COLUMNS).eq("id", orgId).maybeSingle(),
         supabase
           .from("organization_settings")
-          .select("*")
+          .select(ORGANIZATION_SETTINGS_COLUMNS)
           .eq("organization_id", orgId)
           .maybeSingle(),
       ]);
@@ -45,7 +56,7 @@ export function branchesOptions(orgId: string) {
       unwrap(
         await supabase
           .from("branches")
-          .select("*")
+          .select(BRANCH_COLUMNS)
           .eq("organization_id", orgId)
           .order("created_at", { ascending: true }),
       ) as Branch[],
@@ -60,7 +71,7 @@ export function departmentsOptions(orgId: string) {
       unwrap(
         await supabase
           .from("departments")
-          .select("*")
+          .select(DEPARTMENT_COLUMNS)
           .eq("organization_id", orgId)
           .order("created_at", { ascending: true }),
       ) as Department[],
@@ -87,7 +98,7 @@ export async function updateOrganization(orgId: string, input: OrgProfileInput) 
         address: orNull(input.address),
       })
       .eq("id", orgId)
-      .select("*"),
+      .select(ORGANIZATION_COLUMNS),
   ) as Organization[];
   return expectRow(rows);
 }
@@ -102,7 +113,7 @@ export async function updateOrganizationSettings(orgId: string, input: OrgSettin
         week_start: input.weekStart,
       })
       .eq("organization_id", orgId)
-      .select("*"),
+      .select(ORGANIZATION_SETTINGS_COLUMNS),
   ) as OrganizationSettings[];
   return expectRow(rows);
 }
@@ -123,14 +134,19 @@ export async function createBranch(orgId: string, userId: string, input: BranchI
     await supabase
       .from("branches")
       .insert({ organization_id: orgId, created_by: userId, ...branchValues(input) })
-      .select("*")
+      .select(BRANCH_COLUMNS)
       .single(),
   ) as Branch;
 }
 
-export async function updateBranch(branchId: string, input: BranchInput) {
+export async function updateBranch(orgId: string, branchId: string, input: BranchInput) {
   const rows = unwrap(
-    await supabase.from("branches").update(branchValues(input)).eq("id", branchId).select("*"),
+    await supabase
+      .from("branches")
+      .update(branchValues(input))
+      .eq("id", branchId)
+      .eq("organization_id", orgId)
+      .select(BRANCH_COLUMNS),
   ) as Branch[];
   return expectRow(rows);
 }
@@ -149,18 +165,23 @@ export async function createDepartment(orgId: string, userId: string, input: Dep
     await supabase
       .from("departments")
       .insert({ organization_id: orgId, created_by: userId, ...departmentValues(input) })
-      .select("*")
+      .select(DEPARTMENT_COLUMNS)
       .single(),
   ) as Department;
 }
 
-export async function updateDepartment(departmentId: string, input: DepartmentInput) {
+export async function updateDepartment(
+  orgId: string,
+  departmentId: string,
+  input: DepartmentInput,
+) {
   const rows = unwrap(
     await supabase
       .from("departments")
       .update(departmentValues(input))
       .eq("id", departmentId)
-      .select("*"),
+      .eq("organization_id", orgId)
+      .select(DEPARTMENT_COLUMNS),
   ) as Department[];
   return expectRow(rows);
 }

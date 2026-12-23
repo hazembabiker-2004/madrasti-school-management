@@ -21,7 +21,7 @@ import { Brand } from "@/components/app/Brand";
 import { OrgSwitcher } from "@/components/org/OrgSwitcher";
 import { Button } from "@/components/ui/button";
 import { usePrefs } from "@/lib/prefs";
-import { hasPlatformPerm, isPlatformUser, PLATFORM_PERMS } from "@/lib/platform";
+import { hasPlatformPerm, PLATFORM_PERMS } from "@/lib/platform";
 import { useCtx, useSignOut } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
@@ -85,17 +85,17 @@ export function AppShell({
           <p className="px-2 pb-2 text-xs font-semibold uppercase tracking-wide opacity-60">
             {t("nav.overview")}
           </p>
-          <ul className="flex gap-1 lg:flex-col">
+          <ul className="flex flex-wrap gap-1 lg:flex-col">
             {overviewNav.map((item) => (
               <NavLink key={item.to} item={item} pathname={pathname} label={t(item.key)} />
             ))}
           </ul>
-          {isPlatformUser(perms) ? (
+          {platformNav.length > 0 ? (
             <>
               <p className="px-2 pb-2 pt-6 text-xs font-semibold uppercase tracking-wide opacity-60">
                 {t("nav.platform")}
               </p>
-              <ul className="flex gap-1 lg:flex-col">
+              <ul className="flex flex-wrap gap-1 lg:flex-col">
                 {platformNav.map((item) => (
                   <NavLink key={item.to} item={item} pathname={pathname} label={t(item.key)} />
                 ))}
@@ -107,7 +107,7 @@ export function AppShell({
               <p className="px-2 pb-2 pt-6 text-xs font-semibold uppercase tracking-wide opacity-60">
                 {t("nav.organization")}
               </p>
-              <ul className="flex gap-1 lg:flex-col">
+              <ul className="flex flex-wrap gap-1 lg:flex-col">
                 {orgNav.map((item) => (
                   <NavLink key={item.to} item={item} pathname={pathname} label={t(item.key)} />
                 ))}

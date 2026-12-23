@@ -234,16 +234,20 @@ export function filterDepartments<T extends DepartmentListItem>(
 
 /**
  * Whether the caller may save a branch form. Mirrors branches_update:
- * branches.update may edit but never archive; archiving (or touching an
- * archived branch) needs branches.archive.
+ * branches.update may edit a live branch but never archive one, and any
+ * save that touches an already-archived branch (editing it, or bringing
+ * it back to active/inactive) needs branches.archive. currentStatus is
+ * the branch's stored status, null when creating.
  */
 export function canSaveBranch(
   rows: readonly PermRow[] | null | undefined,
   branchId: string | null,
+  currentStatus: string | null,
   nextStatus: string,
 ): boolean {
   if (branchId === null) return hasPermAll(rows, ORG_PERMS.branchesCreate);
-  if (nextStatus === "archived") return hasPermIn(rows, ORG_PERMS.branchesArchive, branchId);
+  if (currentStatus === "archived" || nextStatus === "archived")
+    return hasPermIn(rows, ORG_PERMS.branchesArchive, branchId);
   return (
     hasPermIn(rows, ORG_PERMS.branchesUpdate, branchId) ||
     hasPermIn(rows, ORG_PERMS.branchesArchive, branchId)

@@ -106,7 +106,7 @@ function Branches({ orgId }: { orgId: string }) {
 
   const statusMutation = useMutation({
     mutationFn: (args: { branch: Branch; next: string }) =>
-      updateBranch(args.branch.id, {
+      updateBranch(orgId, args.branch.id, {
         name: args.branch.name,
         code: args.branch.code,
         address: args.branch.address ?? "",
@@ -125,9 +125,13 @@ function Branches({ orgId }: { orgId: string }) {
     },
   });
 
+  // An archived branch may only be touched with branches.archive, so the
+  // edit action itself is hidden from branches.update-only callers.
   const canEditRow = (b: Branch) =>
-    hasPermIn(perms.rows, ORG_PERMS.branchesUpdate, b.id) ||
-    hasPermIn(perms.rows, ORG_PERMS.branchesArchive, b.id);
+    b.status === "archived"
+      ? hasPermIn(perms.rows, ORG_PERMS.branchesArchive, b.id)
+      : hasPermIn(perms.rows, ORG_PERMS.branchesUpdate, b.id) ||
+        hasPermIn(perms.rows, ORG_PERMS.branchesArchive, b.id);
   const canArchiveRow = (b: Branch) =>
     b.status !== "archived" && hasPermIn(perms.rows, ORG_PERMS.branchesArchive, b.id);
   const canToggleRow = (b: Branch) =>
@@ -338,12 +342,14 @@ function Branches({ orgId }: { orgId: string }) {
           setEditing(null);
         }}
         onSave={async (input) => {
-          if (editing) await updateBranch(editing.id, input);
+          if (editing) await updateBranch(orgId, editing.id, input);
           else await createBranch(orgId, ctx.data?.user_id ?? "", input);
           setNotice(t("org.branchSaved"));
           await invalidate();
         }}
-        canSave={(input) => canSaveBranch(perms.rows, editing?.id ?? null, input.status)}
+        canSave={(input) =>
+          canSaveBranch(perms.rows, editing?.id ?? null, editing?.status ?? null, input.status)
+        }
       />
 
       <ConfirmAction

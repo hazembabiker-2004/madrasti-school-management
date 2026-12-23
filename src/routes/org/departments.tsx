@@ -112,7 +112,7 @@ function Departments({ orgId }: { orgId: string }) {
 
   const statusMutation = useMutation({
     mutationFn: (args: { department: Department; next: string }) =>
-      updateDepartment(args.department.id, {
+      updateDepartment(orgId, args.department.id, {
         name: args.department.name,
         code: args.department.code,
         branchId: args.department.branch_id ?? "",
@@ -328,7 +328,7 @@ function Departments({ orgId }: { orgId: string }) {
           setEditing(null);
         }}
         onSave={async (input) => {
-          if (editing) await updateDepartment(editing.id, input);
+          if (editing) await updateDepartment(orgId, editing.id, input);
           else await createDepartment(orgId, ctx.data?.user_id ?? "", input);
           setNotice(t("org.departmentSaved"));
           await invalidate();

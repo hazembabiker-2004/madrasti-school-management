@@ -4,6 +4,8 @@ import {
   filterOrganizations,
   hasPlatformPerm,
   isPlatformUser,
+  isUuid,
+  MAX_OVERRIDE_LIMIT,
   orgStatusVariant,
   parseOrgSummary,
   parsePlatformStats,
@@ -101,6 +103,31 @@ describe("validateAssignSubscription", () => {
         today,
       ),
     ).toEqual({});
+  });
+  it("caps the end date at five years from today", () => {
+    const base = { planId: "p1", status: "active", maxBranches: "", maxUsers: "" };
+    expect(validateAssignSubscription({ ...base, periodEnd: "2031-12-23" }, today)).toEqual({});
+    expect(validateAssignSubscription({ ...base, periodEnd: "2031-12-24" }, today).periodEnd).toBe(
+      "periodEndTooFar",
+    );
+    expect(validateAssignSubscription({ ...base, periodEnd: "2099-01-01" }, today).periodEnd).toBe(
+      "periodEndTooFar",
+    );
+  });
+  it("caps branch and user overrides", () => {
+    const base = { planId: "p1", status: "active", periodEnd: "2027-12-23" };
+    expect(
+      validateAssignSubscription(
+        { ...base, maxBranches: String(MAX_OVERRIDE_LIMIT), maxUsers: String(MAX_OVERRIDE_LIMIT) },
+        today,
+      ),
+    ).toEqual({});
+    const errors = validateAssignSubscription(
+      { ...base, maxBranches: String(MAX_OVERRIDE_LIMIT + 1), maxUsers: "999999999" },
+      today,
+    );
+    expect(errors.maxBranches).toBe("overrideTooLarge");
+    expect(errors.maxUsers).toBe("overrideTooLarge");
   });
   it("rejects past end dates, canceled status and bad overrides", () => {
     const errors = validateAssignSubscription(
@@ -203,5 +230,15 @@ describe("jsonb parsers", () => {
     expect(summary.members_active).toBe(5);
     expect(summary.branches_total).toBe(0);
     expect(summary.owners).toEqual([{ name: "حازم", email: "h@x.edu", status: "invited" }]);
+  });
+});
+
+describe("isUuid", () => {
+  it("accepts canonical UUIDs and rejects route junk", () => {
+    expect(isUuid("00000000-0000-4000-8000-000000000001")).toBe(true);
+    expect(isUuid("AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE")).toBe(true);
+    expect(isUuid("new")).toBe(false);
+    expect(isUuid("not-a-uuid")).toBe(false);
+    expect(isUuid("")).toBe(false);
   });
 });

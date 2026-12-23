@@ -37,18 +37,30 @@ describe("organization permission guards", () => {
   });
 
   it("mirrors branches_update: update cannot archive, archive can", () => {
-    expect(canSaveBranch(rows, "b1", "inactive")).toBe(true);
-    expect(canSaveBranch(rows, "b1", "archived")).toBe(false);
-    expect(canSaveBranch(rows, "b2", "archived")).toBe(true);
-    expect(canSaveBranch(rows, "b2", "active")).toBe(true);
-    expect(canSaveBranch(rows, null, "active")).toBe(false);
+    expect(canSaveBranch(rows, "b1", "active", "inactive")).toBe(true);
+    expect(canSaveBranch(rows, "b1", "active", "archived")).toBe(false);
+    expect(canSaveBranch(rows, "b2", "active", "archived")).toBe(true);
+    expect(canSaveBranch(rows, "b2", "inactive", "active")).toBe(true);
+    expect(canSaveBranch(rows, null, null, "active")).toBe(false);
     expect(
       canSaveBranch(
         [{ permission_key: "branches.create", org_wide: true, branch_ids: [] }],
         null,
+        null,
         "active",
       ),
     ).toBe(true);
+  });
+
+  it("touching an archived branch always needs branches.archive", () => {
+    // b1 is branches.update-only: neither editing an archived branch in
+    // place nor bringing it back may be saved.
+    expect(canSaveBranch(rows, "b1", "archived", "archived")).toBe(false);
+    expect(canSaveBranch(rows, "b1", "archived", "active")).toBe(false);
+    expect(canSaveBranch(rows, "b1", "archived", "inactive")).toBe(false);
+    // b2 holds branches.archive: unarchiving is allowed.
+    expect(canSaveBranch(rows, "b2", "archived", "active")).toBe(true);
+    expect(canSaveBranch(rows, "b2", "archived", "archived")).toBe(true);
   });
 });
 
