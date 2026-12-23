@@ -14,10 +14,14 @@ import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as OrgIndexRouteImport } from './routes/org/index'
+import { Route as OrgAuditRouteImport } from './routes/org/audit'
 import { Route as OrgBranchesRouteImport } from './routes/org/branches'
+import { Route as OrgBrandingRouteImport } from './routes/org/branding'
 import { Route as OrgDepartmentsRouteImport } from './routes/org/departments'
 import { Route as OrgProfileRouteImport } from './routes/org/profile'
+import { Route as OrgRegistrationRouteImport } from './routes/org/registration'
 import { Route as OrgRolesRouteImport } from './routes/org/roles'
+import { Route as OrgSubscriptionRouteImport } from './routes/org/subscription'
 import { Route as OrgUsersRouteImport } from './routes/org/users'
 import { Route as PlatformIndexRouteImport } from './routes/platform/index'
 import { Route as ApiPublicVersionRouteImport } from './routes/api/public/version'
@@ -50,9 +54,19 @@ const OrgIndexRoute = OrgIndexRouteImport.update({
   path: '/org/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const OrgAuditRoute = OrgAuditRouteImport.update({
+  id: '/org/audit',
+  path: '/org/audit',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const OrgBranchesRoute = OrgBranchesRouteImport.update({
   id: '/org/branches',
   path: '/org/branches',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OrgBrandingRoute = OrgBrandingRouteImport.update({
+  id: '/org/branding',
+  path: '/org/branding',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OrgDepartmentsRoute = OrgDepartmentsRouteImport.update({
@@ -65,9 +79,19 @@ const OrgProfileRoute = OrgProfileRouteImport.update({
   path: '/org/profile',
   getParentRoute: () => rootRouteImport,
 } as any)
+const OrgRegistrationRoute = OrgRegistrationRouteImport.update({
+  id: '/org/registration',
+  path: '/org/registration',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const OrgRolesRoute = OrgRolesRouteImport.update({
   id: '/org/roles',
   path: '/org/roles',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OrgSubscriptionRoute = OrgSubscriptionRouteImport.update({
+  id: '/org/subscription',
+  path: '/org/subscription',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OrgUsersRoute = OrgUsersRouteImport.update({
@@ -109,10 +133,14 @@ export interface FileRoutesByFullPath {
   '/dashboard': typeof DashboardRoute
   '/login': typeof LoginRoute
   '/setup': typeof SetupRoute
+  '/org/audit': typeof OrgAuditRoute
   '/org/branches': typeof OrgBranchesRoute
+  '/org/branding': typeof OrgBrandingRoute
   '/org/departments': typeof OrgDepartmentsRoute
   '/org/profile': typeof OrgProfileRoute
+  '/org/registration': typeof OrgRegistrationRoute
   '/org/roles': typeof OrgRolesRoute
+  '/org/subscription': typeof OrgSubscriptionRoute
   '/org/users': typeof OrgUsersRoute
   '/org/': typeof OrgIndexRoute
   '/platform/': typeof PlatformIndexRoute
@@ -126,10 +154,14 @@ export interface FileRoutesByTo {
   '/dashboard': typeof DashboardRoute
   '/login': typeof LoginRoute
   '/setup': typeof SetupRoute
+  '/org/audit': typeof OrgAuditRoute
   '/org/branches': typeof OrgBranchesRoute
+  '/org/branding': typeof OrgBrandingRoute
   '/org/departments': typeof OrgDepartmentsRoute
   '/org/profile': typeof OrgProfileRoute
+  '/org/registration': typeof OrgRegistrationRoute
   '/org/roles': typeof OrgRolesRoute
+  '/org/subscription': typeof OrgSubscriptionRoute
   '/org/users': typeof OrgUsersRoute
   '/org': typeof OrgIndexRoute
   '/platform': typeof PlatformIndexRoute
@@ -144,10 +176,14 @@ export interface FileRoutesById {
   '/dashboard': typeof DashboardRoute
   '/login': typeof LoginRoute
   '/setup': typeof SetupRoute
+  '/org/audit': typeof OrgAuditRoute
   '/org/branches': typeof OrgBranchesRoute
+  '/org/branding': typeof OrgBrandingRoute
   '/org/departments': typeof OrgDepartmentsRoute
   '/org/profile': typeof OrgProfileRoute
+  '/org/registration': typeof OrgRegistrationRoute
   '/org/roles': typeof OrgRolesRoute
+  '/org/subscription': typeof OrgSubscriptionRoute
   '/org/users': typeof OrgUsersRoute
   '/org/': typeof OrgIndexRoute
   '/platform/': typeof PlatformIndexRoute
@@ -163,10 +199,14 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/login'
     | '/setup'
+    | '/org/audit'
     | '/org/branches'
+    | '/org/branding'
     | '/org/departments'
     | '/org/profile'
+    | '/org/registration'
     | '/org/roles'
+    | '/org/subscription'
     | '/org/users'
     | '/org/'
     | '/platform/'
@@ -180,10 +220,14 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/login'
     | '/setup'
+    | '/org/audit'
     | '/org/branches'
+    | '/org/branding'
     | '/org/departments'
     | '/org/profile'
+    | '/org/registration'
     | '/org/roles'
+    | '/org/subscription'
     | '/org/users'
     | '/org'
     | '/platform'
@@ -197,10 +241,14 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/login'
     | '/setup'
+    | '/org/audit'
     | '/org/branches'
+    | '/org/branding'
     | '/org/departments'
     | '/org/profile'
+    | '/org/registration'
     | '/org/roles'
+    | '/org/subscription'
     | '/org/users'
     | '/org/'
     | '/platform/'
@@ -215,10 +263,14 @@ export interface RootRouteChildren {
   DashboardRoute: typeof DashboardRoute
   LoginRoute: typeof LoginRoute
   SetupRoute: typeof SetupRoute
+  OrgAuditRoute: typeof OrgAuditRoute
   OrgBranchesRoute: typeof OrgBranchesRoute
+  OrgBrandingRoute: typeof OrgBrandingRoute
   OrgDepartmentsRoute: typeof OrgDepartmentsRoute
   OrgProfileRoute: typeof OrgProfileRoute
+  OrgRegistrationRoute: typeof OrgRegistrationRoute
   OrgRolesRoute: typeof OrgRolesRoute
+  OrgSubscriptionRoute: typeof OrgSubscriptionRoute
   OrgUsersRoute: typeof OrgUsersRoute
   OrgIndexRoute: typeof OrgIndexRoute
   PlatformIndexRoute: typeof PlatformIndexRoute
@@ -265,11 +317,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/org/audit': {
+      id: '/org/audit'
+      path: '/org/audit'
+      fullPath: '/org/audit'
+      preLoaderRoute: typeof OrgAuditRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/org/branches': {
       id: '/org/branches'
       path: '/org/branches'
       fullPath: '/org/branches'
       preLoaderRoute: typeof OrgBranchesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/org/branding': {
+      id: '/org/branding'
+      path: '/org/branding'
+      fullPath: '/org/branding'
+      preLoaderRoute: typeof OrgBrandingRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/org/departments': {
@@ -286,11 +352,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgProfileRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/org/registration': {
+      id: '/org/registration'
+      path: '/org/registration'
+      fullPath: '/org/registration'
+      preLoaderRoute: typeof OrgRegistrationRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/org/roles': {
       id: '/org/roles'
       path: '/org/roles'
       fullPath: '/org/roles'
       preLoaderRoute: typeof OrgRolesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/org/subscription': {
+      id: '/org/subscription'
+      path: '/org/subscription'
+      fullPath: '/org/subscription'
+      preLoaderRoute: typeof OrgSubscriptionRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/org/users': {
@@ -343,10 +423,14 @@ const rootRouteChildren: RootRouteChildren = {
   DashboardRoute: DashboardRoute,
   LoginRoute: LoginRoute,
   SetupRoute: SetupRoute,
+  OrgAuditRoute: OrgAuditRoute,
   OrgBranchesRoute: OrgBranchesRoute,
+  OrgBrandingRoute: OrgBrandingRoute,
   OrgDepartmentsRoute: OrgDepartmentsRoute,
   OrgProfileRoute: OrgProfileRoute,
+  OrgRegistrationRoute: OrgRegistrationRoute,
   OrgRolesRoute: OrgRolesRoute,
+  OrgSubscriptionRoute: OrgSubscriptionRoute,
   OrgUsersRoute: OrgUsersRoute,
   OrgIndexRoute: OrgIndexRoute,
   PlatformIndexRoute: PlatformIndexRoute,
