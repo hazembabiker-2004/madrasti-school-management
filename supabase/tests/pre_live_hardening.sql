@@ -4,7 +4,8 @@
 -- everything back by raising at the end. Success ends with: TESTS_PASSED <n>.
 -- Run after the full migration stack (phase 01 core + grants, then
 -- supabase/migrations/*.sql in name order, including
--- 20261224043000_pre_live_hardening.sql) against a throwaway database.
+-- 20261224043000_pre_live_hardening.sql and
+-- 20261224043100_org_assets_storage_hardening.sql) against a throwaway database.
 -- Assumes the seeded starter/growth plans and feature catalogue; the
 -- starter/growth expectations are computed from the live plan rows, and a
 -- throwaway custom plan pins the gate semantics deterministically.
@@ -230,14 +231,14 @@ begin
   -- Owner A writes and reads inside organization A's folder.
   perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', email_a)::text, true);
   execute 'set local role authenticated';
-  insert into storage.objects (bucket_id, name) values ('org-assets', org_a::text || '/logo.png');
+  insert into storage.objects (bucket_id, name) values ('org-assets', org_a::text || '/logo-1.png');
   passed := passed + 1;
   select count(*) into n from storage.objects
-   where bucket_id = 'org-assets' and name = org_a::text || '/logo.png';
+   where bucket_id = 'org-assets' and name = org_a::text || '/logo-1.png';
   if n <> 1 then raise exception 'H4d owner A cannot read own logo object'; end if;
   passed := passed + 1;
   begin
-    insert into storage.objects (bucket_id, name) values ('org-assets', org_b::text || '/logo.png');
+    insert into storage.objects (bucket_id, name) values ('org-assets', org_b::text || '/logo-1.png');
     ok := false;
   exception when others then ok := true; end;
   if not ok then raise exception 'H4e owner A wrote into organization B folder'; end if;
@@ -249,20 +250,20 @@ begin
   perform set_config('request.jwt.claims', json_build_object('sub', ub, 'email', email_b)::text, true);
   execute 'set local role authenticated';
   select count(*) into n from storage.objects
-   where bucket_id = 'org-assets' and name = org_a::text || '/logo.png';
+   where bucket_id = 'org-assets' and name = org_a::text || '/logo-1.png';
   if n <> 0 then raise exception 'H4f owner B reads organization A logo object'; end if;
   passed := passed + 1;
-  update storage.objects set name = org_b::text || '/stolen.png'
-   where bucket_id = 'org-assets' and name = org_a::text || '/logo.png';
+  update storage.objects set name = org_b::text || '/logo-9.png'
+   where bucket_id = 'org-assets' and name = org_a::text || '/logo-1.png';
   get diagnostics n = row_count;
   if n <> 0 then raise exception 'H4g owner B moved organization A logo object'; end if;
   passed := passed + 1;
   delete from storage.objects
-   where bucket_id = 'org-assets' and name = org_a::text || '/logo.png';
+   where bucket_id = 'org-assets' and name = org_a::text || '/logo-1.png';
   get diagnostics n = row_count;
   if n <> 0 then raise exception 'H4h owner B deleted organization A logo object'; end if;
   passed := passed + 1;
-  insert into storage.objects (bucket_id, name) values ('org-assets', org_b::text || '/logo.png');
+  insert into storage.objects (bucket_id, name) values ('org-assets', org_b::text || '/logo-1.png');
   passed := passed + 1;
   execute 'reset role';
 
@@ -270,11 +271,11 @@ begin
   perform set_config('request.jwt.claims', json_build_object('sub', admin_id, 'email', admin_email)::text, true);
   execute 'set local role authenticated';
   select count(*) into n from storage.objects
-   where bucket_id = 'org-assets' and name = org_a::text || '/logo.png';
+   where bucket_id = 'org-assets' and name = org_a::text || '/logo-1.png';
   if n <> 1 then raise exception 'H4i platform viewer cannot read organization A logo object'; end if;
   passed := passed + 1;
   begin
-    insert into storage.objects (bucket_id, name) values ('org-assets', org_a::text || '/platform.png');
+    insert into storage.objects (bucket_id, name) values ('org-assets', org_a::text || '/logo-2.png');
     ok := false;
   exception when others then ok := true; end;
   if not ok then raise exception 'H4j platform viewer wrote into organization A folder'; end if;
@@ -284,20 +285,20 @@ begin
   -- Owner A renames inside own folder, cannot move into B, then deletes.
   perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', email_a)::text, true);
   execute 'set local role authenticated';
-  update storage.objects set name = org_a::text || '/logo-v2.png'
-   where bucket_id = 'org-assets' and name = org_a::text || '/logo.png';
+  update storage.objects set name = org_a::text || '/logo-2.png'
+   where bucket_id = 'org-assets' and name = org_a::text || '/logo-1.png';
   get diagnostics n = row_count;
   if n <> 1 then raise exception 'H4k owner A cannot rename own logo object'; end if;
   passed := passed + 1;
   begin
-    update storage.objects set name = org_b::text || '/logo-v2.png'
-     where bucket_id = 'org-assets' and name = org_a::text || '/logo-v2.png';
+    update storage.objects set name = org_b::text || '/logo-2.png'
+     where bucket_id = 'org-assets' and name = org_a::text || '/logo-2.png';
     ok := false;
   exception when others then ok := true; end;
   if not ok then raise exception 'H4l owner A moved own logo object into organization B folder'; end if;
   passed := passed + 1;
   delete from storage.objects
-   where bucket_id = 'org-assets' and name = org_a::text || '/logo-v2.png';
+   where bucket_id = 'org-assets' and name = org_a::text || '/logo-2.png';
   get diagnostics n = row_count;
   if n <> 1 then raise exception 'H4m owner A cannot delete own logo object'; end if;
   passed := passed + 1;
@@ -313,7 +314,7 @@ begin
   if not ok then raise exception 'H4n anon reads org-assets objects'; end if;
   passed := passed + 1;
   begin
-    insert into storage.objects (bucket_id, name) values ('org-assets', org_a::text || '/anon.png');
+    insert into storage.objects (bucket_id, name) values ('org-assets', org_a::text || '/logo-3.png');
     ok := false;
   exception when others then ok := true; end;
   if not ok then raise exception 'H4o anon wrote into organization A folder'; end if;
@@ -325,6 +326,147 @@ begin
   if not ok then raise exception 'H4p anon resolves organization ids'; end if;
   passed := passed + 1;
   execute 'reset role';
+
+  -- ===== H5. Storage hardening: strict names, cap, logo_path, member gate
+  -- Owner A: every malformed name is refused even inside the own folder.
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', email_a)::text, true);
+  execute 'set local role authenticated';
+  for n in 1..6 loop
+    begin
+      insert into storage.objects (bucket_id, name) values ('org-assets',
+        org_a::text || (array['/logo.svg', '/logo-1.svg', '/logo.png',
+          '/nested/logo-1.png', '//logo-1.png', '/logo-1.png.exe'])[n]);
+      ok := false;
+    exception when others then ok := true; end;
+    if not ok then raise exception 'H5 malformed logo name % accepted', n; end if;
+    passed := passed + 1;
+  end loop;
+  -- logo_path may only point at the organization's own logo object.
+  begin
+    update public.organizations set logo_path = org_b::text || '/logo-1.png' where id = org_a;
+    ok := false;
+  exception when others then ok := true; end;
+  if not ok then raise exception 'H5g logo_path accepted another organization path'; end if;
+  passed := passed + 1;
+  begin
+    update public.organizations set logo_path = 'https://example.invalid/logo.png' where id = org_a;
+    ok := false;
+  exception when others then ok := true; end;
+  if not ok then raise exception 'H5h logo_path accepted an external URL'; end if;
+  passed := passed + 1;
+  update public.organizations set logo_path = org_a::text || '/logo-1.png' where id = org_a;
+  get diagnostics n = row_count;
+  if n <> 1 then raise exception 'H5i own logo_path refused'; end if;
+  passed := passed + 1;
+  update public.organizations set logo_path = null where id = org_a;
+  -- Per-organization cap: 10 objects fit, the 11th is refused.
+  for n in 1..10 loop
+    insert into storage.objects (bucket_id, name)
+    values ('org-assets', org_a::text || '/logo-' || (100 + n)::text || '.webp');
+  end loop;
+  passed := passed + 1;
+  begin
+    insert into storage.objects (bucket_id, name)
+    values ('org-assets', org_a::text || '/logo-999.webp');
+    ok := false;
+  exception when others then ok := true; end;
+  if not ok then raise exception 'H5k eleventh logo object accepted over the cap'; end if;
+  passed := passed + 1;
+  delete from storage.objects
+   where bucket_id = 'org-assets' and name like org_a::text || '/logo-1%.webp';
+  get diagnostics n = row_count;
+  if n <> 10 then raise exception 'H5l cap cleanup deleted % objects', n; end if;
+  passed := passed + 1;
+  execute 'reset role';
+
+  -- Member of B without organizations.update (ue accepted an invitation
+  -- with no role): reads B's logo, cannot write or delete it.
+  perform set_config('request.jwt.claims', json_build_object('sub', ue, 'email', email_e)::text, true);
+  execute 'set local role authenticated';
+  select count(*) into n from storage.objects
+   where bucket_id = 'org-assets' and name = org_b::text || '/logo-1.png';
+  if n <> 1 then raise exception 'H5m plain member cannot read own organization logo'; end if;
+  passed := passed + 1;
+  begin
+    insert into storage.objects (bucket_id, name) values ('org-assets', org_b::text || '/logo-7.png');
+    ok := false;
+  exception when others then ok := true; end;
+  if not ok then raise exception 'H5n member without organizations.update wrote a logo'; end if;
+  passed := passed + 1;
+  delete from storage.objects
+   where bucket_id = 'org-assets' and name = org_b::text || '/logo-1.png';
+  get diagnostics n = row_count;
+  if n <> 0 then raise exception 'H5o member without organizations.update deleted a logo'; end if;
+  passed := passed + 1;
+  -- The count helper must not leak another organization's count via RPC.
+  select public.org_assets_object_count(org_a) >= 10 into ok;
+  if not ok then raise exception 'H5p object count leaked to a non-writer'; end if;
+  passed := passed + 1;
+  execute 'reset role';
+
+  -- Grants: the helper is not executable by anon/public; no org_assets
+  -- policy is open to anon/public (checked again after the new policies).
+  select count(*) into n from pg_policies
+   where schemaname = 'storage' and tablename = 'objects'
+     and policyname like 'org\_assets\_%'
+     and roles && array['anon', 'public']::name[];
+  if n <> 0 then raise exception 'H5q an org_assets policy is open to anon/public'; end if;
+  passed := passed + 1;
+  if has_function_privilege('anon', 'public.org_assets_object_count(uuid)', 'execute') then
+    raise exception 'H5r anon can execute org_assets_object_count';
+  end if;
+  passed := passed + 1;
+
+  -- Exactly the four reviewed permissive policies guard storage.objects;
+  -- the migration itself refuses to apply if a stray one appears (S4).
+  select count(*) into n from pg_policies
+   where schemaname = 'storage' and tablename = 'objects' and permissive = 'PERMISSIVE'
+     and policyname not in
+       ('org_assets_read', 'org_assets_insert', 'org_assets_update', 'org_assets_delete');
+  if n <> 0 then raise exception 'H5s % stray permissive storage.objects policies', n; end if;
+  passed := passed + 1;
+
+  -- Bucket administration is closed to anon and to organization owners:
+  -- default table grants exist, so denial must come from RLS (no policy
+  -- on storage.buckets), never from a missing grant.
+  execute 'set local role anon';
+  select count(*) into n from storage.buckets where id = 'org-assets';
+  if n <> 0 then raise exception 'H5t anon sees the org-assets bucket row'; end if;
+  passed := passed + 1;
+  begin
+    insert into storage.buckets (id, name, public) values ('evil', 'evil', true);
+    ok := false;
+  exception when others then ok := true; end;
+  if not ok then raise exception 'H5u anon created a public bucket'; end if;
+  passed := passed + 1;
+  update storage.buckets set public = true where id = 'org-assets';
+  get diagnostics n = row_count;
+  if n <> 0 then raise exception 'H5v anon made org-assets public'; end if;
+  passed := passed + 1;
+  execute 'reset role';
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', email_a)::text, true);
+  execute 'set local role authenticated';
+  update storage.buckets set public = true, file_size_limit = null,
+    allowed_mime_types = null where id = 'org-assets';
+  get diagnostics n = row_count;
+  if n <> 0 then raise exception 'H5w organization owner widened the bucket'; end if;
+  passed := passed + 1;
+  begin
+    insert into storage.buckets (id, name, public) values ('evil2', 'evil2', true);
+    ok := false;
+  exception when others then ok := true; end;
+  if not ok then raise exception 'H5x organization owner created a bucket'; end if;
+  passed := passed + 1;
+  execute 'reset role';
+
+  -- Platform logo has no object shape or policy yet: logo_path stays null.
+  begin
+    update public.platform_settings set logo_path = 'platform/logo-1.png' where id;
+    ok := false;
+  exception when others then ok := true; end;
+  if not ok then raise exception 'H5y platform logo_path accepted without a policy'; end if;
+  passed := passed + 1;
+
 
   raise exception 'TESTS_PASSED % (all changes rolled back)', passed;
 end $$;

@@ -251,9 +251,71 @@ export function validateLogoFile(file: { type: string; size: number }): string |
   return null;
 }
 
-/** Storage path required by the org-assets policies: <organization id>/<file>. */
+/**
+ * True when the leading bytes match the declared raster type. The bucket
+ * checks the declared content type only, so the app also checks the file
+ * signature: an HTML/SVG payload renamed to .png never reaches storage
+ * through this client. (A direct Storage API caller with
+ * organizations.update can still declare a false type; the object is then
+ * served under that image type from the private bucket, never as HTML.)
+ */
+export function logoSignatureMatches(mimeType: string, head: Uint8Array): boolean {
+  const starts = (bytes: number[], offset = 0) =>
+    bytes.every((byte, index) => head[offset + index] === byte);
+  if (mimeType === "image/png") return starts([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  if (mimeType === "image/jpeg") return starts([0xff, 0xd8, 0xff]);
+  if (mimeType === "image/webp")
+    return starts([0x52, 0x49, 0x46, 0x46]) && starts([0x57, 0x45, 0x42, 0x50], 8);
+  return false;
+}
+
+const ORG_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * Storage path required by the org-assets policies:
+ * <organization uuid>/logo-<stamp>.(png|jpg|webp). The SQL policies pin
+ * exactly this shape; an unknown MIME type must fail here instead of
+ * silently falling back to a .png name over non-PNG bytes.
+ */
 export function logoPath(orgId: string, mimeType: string, stamp: number): string {
-  return `${orgId}/logo-${stamp}.${LOGO_TYPES[mimeType] ?? "png"}`;
+  const ext = LOGO_TYPES[mimeType];
+  if (!ORG_ID_RE.test(orgId) || !ext || !Number.isSafeInteger(stamp) || stamp <= 0)
+    throw new Error("LOGO_PATH_INVALID");
+  return `${orgId}/logo-${stamp}.${ext}`;
+}
+
+/** True only for this organization's own logo object path, nothing else. */
+export function isLogoPath(orgId: string, path: string | null | undefined): path is string {
+  if (!path || !ORG_ID_RE.test(orgId)) return false;
+  return new RegExp(`^${orgId}/logo-[0-9]{1,20}\\.(png|jpg|webp)$`).test(path);
+}
+
+export type LogoObjectEntry = { name: string; created_at: string | null };
+
+/** Orphans younger than this may be a concurrent upload still in flight. */
+export const LOGO_ORPHAN_GRACE_MS = 60 * 60 * 1000;
+
+/**
+ * Paths safe to sweep from an organization's folder listing: valid logo
+ * objects that are not the referenced one and are older than the grace
+ * window. Foreign or malformed names are never returned, so the sweep
+ * can never delete another organization's (or an unexpected) object.
+ */
+export function selectOrphanLogoPaths(
+  orgId: string,
+  entries: readonly LogoObjectEntry[],
+  keepPath: string | null,
+  now: number = Date.now(),
+): string[] {
+  const orphans: string[] = [];
+  for (const entry of entries) {
+    const path = `${orgId}/${entry.name}`;
+    if (path === keepPath || !isLogoPath(orgId, path)) continue;
+    const created = entry.created_at ? Date.parse(entry.created_at) : Number.NaN;
+    if (!Number.isFinite(created) || now - created < LOGO_ORPHAN_GRACE_MS) continue;
+    orphans.push(path);
+  }
+  return orphans;
 }
 
 export const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;

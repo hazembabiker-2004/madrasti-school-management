@@ -47,6 +47,7 @@ create table if not exists storage.objects (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+alter table storage.buckets enable row level security;
 alter table storage.objects enable row level security;
 
 create or replace function storage.foldername(_name text) returns text[]
@@ -58,6 +59,9 @@ language sql immutable as $$
 $$;
 
 grant usage on schema public, auth, storage to anon, authenticated, service_role;
-grant select, insert, update, delete on storage.objects to authenticated;
-grant select on storage.buckets to authenticated;
+-- Mirror the live Supabase grants (read-only inventory 2026-12-24): anon and
+-- authenticated hold table grants on buckets/objects and RLS policies are
+-- the gate, so tests must prove denial by policy, not by missing grants.
+grant select, insert, update, delete on storage.objects to anon, authenticated;
+grant select, insert, update, delete on storage.buckets to anon, authenticated;
 grant all on all tables in schema auth, storage to service_role;

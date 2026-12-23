@@ -88,6 +88,9 @@ const KNOWN = [
   "INVALID_BIRTH_DATE",
   "NOT_FOUND",
   "FORBIDDEN",
+  "LOGO_TYPE_INVALID",
+  "LOGO_SIZE_INVALID",
+  "LOGO_PATH_INVALID",
 ] as const;
 
 export function errorKey(error: unknown): string {

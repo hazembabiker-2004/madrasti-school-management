@@ -6,7 +6,10 @@ import {
   filterSchemes,
   latestUsage,
   limitState,
+  isLogoPath,
   logoPath,
+  logoSignatureMatches,
+  selectOrphanLogoPaths,
   parseScopeKey,
   previewIdentifier,
   readBranding,
@@ -185,8 +188,53 @@ describe("branding", () => {
   });
 
   it("builds the storage path the org-assets policies expect", () => {
-    expect(logoPath("org-1", "image/jpeg", 123)).toBe("org-1/logo-123.jpg");
-    expect(logoPath("org-1", "image/webp", 123)).toBe("org-1/logo-123.webp");
+    const org = "123e4567-e89b-42d3-a456-426614174000";
+    expect(logoPath(org, "image/jpeg", 123)).toBe(`${org}/logo-123.jpg`);
+    expect(logoPath(org, "image/webp", 123)).toBe(`${org}/logo-123.webp`);
+    expect(logoPath(org, "image/png", 123)).toBe(`${org}/logo-123.png`);
+  });
+
+  it("refuses logo paths outside the pinned shape instead of falling back", () => {
+    const org = "123e4567-e89b-42d3-a456-426614174000";
+    expect(() => logoPath(org, "image/svg+xml", 123)).toThrow("LOGO_PATH_INVALID");
+    expect(() => logoPath("org-1", "image/png", 123)).toThrow("LOGO_PATH_INVALID");
+    expect(() => logoPath(org, "image/png", 0)).toThrow("LOGO_PATH_INVALID");
+    expect(isLogoPath(org, `${org}/logo-123.png`)).toBe(true);
+    expect(isLogoPath(org, `${org}/logo-123.svg`)).toBe(false);
+    expect(isLogoPath(org, `${org}/nested/logo-123.png`)).toBe(false);
+    expect(isLogoPath(org, `123e4567-e89b-42d3-a456-426614174001/logo-123.png`)).toBe(false);
+    expect(isLogoPath(org, "https://example.invalid/logo.png")).toBe(false);
+    expect(isLogoPath(org, null)).toBe(false);
+  });
+
+  it("selects only old, unreferenced, own-organization logo orphans", () => {
+    const org = "123e4567-e89b-42d3-a456-426614174000";
+    const now = Date.parse("2026-12-24T12:00:00Z");
+    const entries = [
+      { name: "logo-1.png", created_at: "2026-12-24T08:00:00Z" },
+      { name: "logo-2.png", created_at: "2026-12-24T08:00:00Z" },
+      { name: "logo-3.png", created_at: "2026-12-24T11:30:00Z" },
+      { name: "logo-4.svg", created_at: "2026-12-24T08:00:00Z" },
+      { name: "nested/logo-5.png", created_at: "2026-12-24T08:00:00Z" },
+      { name: "logo-6.png", created_at: null },
+    ];
+    expect(selectOrphanLogoPaths(org, entries, `${org}/logo-2.png`, now)).toEqual([
+      `${org}/logo-1.png`,
+    ]);
+  });
+
+  it("matches logo bytes to the declared raster type", () => {
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+    const jpg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    const webp = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50]);
+    const html = new TextEncoder().encode("<svg onload=alert(1)>");
+    expect(logoSignatureMatches("image/png", png)).toBe(true);
+    expect(logoSignatureMatches("image/jpeg", jpg)).toBe(true);
+    expect(logoSignatureMatches("image/webp", webp)).toBe(true);
+    expect(logoSignatureMatches("image/png", html)).toBe(false);
+    expect(logoSignatureMatches("image/png", jpg)).toBe(false);
+    expect(logoSignatureMatches("image/svg+xml", html)).toBe(false);
+    expect(logoSignatureMatches("image/webp", webp.slice(0, 8))).toBe(false);
   });
 
   it("reads only valid branding colors from free-form jsonb", () => {

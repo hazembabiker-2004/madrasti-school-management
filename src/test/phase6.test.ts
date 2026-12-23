@@ -98,3 +98,34 @@ describe("phase 06 database security closure", () => {
     ).toBe("positiveInt");
   });
 });
+
+describe("org-assets storage hardening migration", () => {
+  const hardening = readFileSync(
+    "supabase/migrations/20261224043100_org_assets_storage_hardening.sql",
+    "utf8",
+  );
+
+  it("keeps the bucket private, 2 MiB, raster-only, and repairs its name", () => {
+    expect(hardening).toContain("'org-assets', 'org-assets', false, 2097152");
+    expect(hardening).toContain("array['image/png','image/jpeg','image/webp']");
+    expect(hardening).not.toContain("image/svg");
+    expect(hardening).toContain("name = excluded.name");
+  });
+
+  it("pins object names and writes to organizations.update, never anon", () => {
+    expect(hardening).toContain("/logo-[0-9]{1,20}");
+    expect(hardening).toContain("'organizations.update'");
+    expect(hardening).not.toMatch(/for (select|insert|update|delete) to (anon|public)/);
+    expect(hardening).toContain(
+      "revoke execute on function public.org_assets_object_count(uuid) from public, anon",
+    );
+  });
+
+  it("caps objects per organization and fails closed on stray policies", () => {
+    expect(hardening).toContain("org_assets_object_count");
+    expect(hardening).toContain(") < 10");
+    expect(hardening).toContain("ORG_ASSETS_STRAY_POLICY");
+    expect(hardening).toContain("organizations_logo_path_own_object");
+    expect(hardening).toContain("platform_settings_logo_path_unset");
+  });
+});
