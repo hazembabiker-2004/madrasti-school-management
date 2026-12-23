@@ -4,6 +4,7 @@ import {
   Building2,
   CircleHelp,
   GitBranch,
+  KeyRound,
   LayoutDashboard,
   LogOut,
   Moon,
@@ -13,6 +14,7 @@ import {
   Settings2,
   ShieldCheck,
   Sun,
+  Users,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -71,6 +73,8 @@ export function AppShell({
         { to: "/org/profile", key: "nav.orgProfile", icon: Settings2 },
         { to: "/org/branches", key: "nav.branches", icon: GitBranch },
         { to: "/org/departments", key: "nav.departments", icon: Network },
+        { to: "/org/users", key: "nav.users", icon: Users },
+        { to: "/org/roles", key: "nav.roles", icon: KeyRound },
       ]
     : [];
 

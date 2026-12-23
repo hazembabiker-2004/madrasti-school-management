@@ -1,0 +1,286 @@
+import { describe, expect, it } from "vitest";
+
+import type { PermRow } from "@/lib/org";
+import {
+  activeOwnerCount,
+  canAssignRole,
+  canCreateRole,
+  canDeleteRole,
+  canEditRole,
+  canGrantPermission,
+  canInvite,
+  canManageAccess,
+  canManageOverride,
+  canRemoveRoleAssignment,
+  canRevokePermission,
+  canSetMemberStatus,
+  filterMembers,
+  groupPermissions,
+  memberStatusVariant,
+  roleWithinAuthority,
+  suggestRoleKey,
+  validateInvite,
+  validateRole,
+  type MemberLike,
+} from "@/lib/users";
+
+// Owner-like caller: everything organization-wide.
+const ownerRows: PermRow[] = [
+  "users.view",
+  "users.create",
+  "users.suspend",
+  "users.assign_roles",
+  "roles.view",
+  "roles.create",
+  "roles.update",
+  "roles.delete",
+  "roles.assign_permissions",
+  "permissions.manage",
+  "branches.view",
+].map((key) => ({ permission_key: key, org_wide: true, branch_ids: ["b1", "b2"] }));
+
+// Branch manager: assign_roles and users.view only inside branch b1.
+const branchRows: PermRow[] = [
+  { permission_key: "users.view", org_wide: false, branch_ids: ["b1"] },
+  { permission_key: "users.assign_roles", org_wide: false, branch_ids: ["b1"] },
+  { permission_key: "branches.view", org_wide: false, branch_ids: ["b1"] },
+];
+
+const ownerRole = { id: "r-owner", key: "owner", is_system: true, scope: "organization" };
+const customRole = { id: "r-custom", key: "custom", is_system: false, scope: "organization" };
+const rolePermissions = new Map<string, string[]>([
+  ["r-owner", ["users.view", "users.create", "roles.delete"]],
+  ["r-custom", ["users.view"]],
+  ["r-branch", ["branches.view"]],
+]);
+
+function member(partial: Partial<MemberLike>): MemberLike {
+  return {
+    id: "m1",
+    status: "active",
+    user_id: "u1",
+    invite_email: "a@school.edu",
+    name: "أحمد",
+    roles: [],
+    ...partial,
+  };
+}
+
+describe("role authority mirrors role_within_authority", () => {
+  it("requires every role permission at the same scope", () => {
+    expect(roleWithinAuthority(ownerRows, ["users.view", "roles.delete"], null)).toBe(true);
+    expect(roleWithinAuthority(branchRows, ["branches.view"], "b1")).toBe(true);
+    expect(roleWithinAuthority(branchRows, ["branches.view"], "b2")).toBe(false);
+    expect(roleWithinAuthority(branchRows, ["branches.view"], null)).toBe(false);
+    expect(roleWithinAuthority(ownerRows, undefined, null)).toBe(false);
+  });
+
+  it("assigning needs users.assign_roles plus authority; department scope needs org-wide", () => {
+    expect(canAssignRole(ownerRows, ["users.view"], "organization", null)).toBe(true);
+    expect(canAssignRole(branchRows, ["branches.view"], "branch", "b1")).toBe(true);
+    expect(canAssignRole(branchRows, ["branches.view"], "branch", "b2")).toBe(false);
+    expect(canAssignRole(branchRows, ["branches.view"], "branch", null)).toBe(false);
+    expect(canAssignRole(branchRows, ["branches.view"], "department", null)).toBe(false);
+    expect(canAssignRole(ownerRows, ["users.view"], "department", null)).toBe(true);
+    expect(canAssignRole(ownerRows, ["platform.organizations.view"], "organization", null)).toBe(
+      false,
+    );
+  });
+});
+
+describe("membership status mirrors set_membership_status", () => {
+  const ownerMember = member({
+    id: "m-owner",
+    roles: [
+      { role_id: "r-owner", scope_type: "organization", branch_id: null, department_id: null },
+    ],
+  });
+  const plain = member({ id: "m-plain" });
+  const base = {
+    rows: ownerRows,
+    selfMembershipId: "m-self",
+    ownerRoleIds: new Set(["r-owner"]),
+    rolePermissions,
+  };
+
+  it("counts only active/invited owners", () => {
+    expect(
+      activeOwnerCount(
+        [ownerMember, { ...ownerMember, id: "m2", status: "invited" }, plain],
+        new Set(["r-owner"]),
+      ),
+    ).toBe(2);
+    expect(activeOwnerCount([{ ...ownerMember, status: "suspended" }], new Set(["r-owner"]))).toBe(
+      0,
+    );
+  });
+
+  it("protects the last owner and oneself, allows ordinary changes", () => {
+    expect(
+      canSetMemberStatus({ ...base, member: ownerMember, nextStatus: "suspended", ownerCount: 1 }),
+    ).toBe(false);
+    expect(
+      canSetMemberStatus({ ...base, member: ownerMember, nextStatus: "archived", ownerCount: 2 }),
+    ).toBe(true);
+    expect(
+      canSetMemberStatus({
+        ...base,
+        member: member({ id: "m-self" }),
+        nextStatus: "suspended",
+        ownerCount: 2,
+      }),
+    ).toBe(false);
+    expect(
+      canSetMemberStatus({ ...base, member: plain, nextStatus: "suspended", ownerCount: 1 }),
+    ).toBe(true);
+    expect(
+      canSetMemberStatus({ ...base, member: plain, nextStatus: "active", ownerCount: 1 }),
+    ).toBe(false);
+    expect(
+      canSetMemberStatus({
+        ...base,
+        rows: branchRows,
+        member: plain,
+        nextStatus: "suspended",
+        ownerCount: 1,
+      }),
+    ).toBe(false);
+  });
+
+  it("removing the last owner assignment is refused", () => {
+    const assignment = {
+      role_id: "r-owner",
+      scope_type: "organization",
+      branch_id: null,
+      department_id: null,
+    };
+    expect(
+      canRemoveRoleAssignment({
+        rows: ownerRows,
+        assignment,
+        rolePermissionKeys: rolePermissions.get("r-owner"),
+        ownerRoleIds: new Set(["r-owner"]),
+        ownerAssignmentCount: 1,
+      }),
+    ).toBe(false);
+    expect(
+      canRemoveRoleAssignment({
+        rows: ownerRows,
+        assignment,
+        rolePermissionKeys: rolePermissions.get("r-owner"),
+        ownerRoleIds: new Set(["r-owner"]),
+        ownerAssignmentCount: 2,
+      }),
+    ).toBe(true);
+  });
+});
+
+describe("role management mirrors roles/role_permissions policies", () => {
+  it("system roles are never editable, deletable or re-permissioned", () => {
+    expect(canCreateRole(ownerRows)).toBe(true);
+    expect(canCreateRole(branchRows)).toBe(false);
+    expect(canEditRole(ownerRows, customRole)).toBe(true);
+    expect(canEditRole(ownerRows, ownerRole)).toBe(false);
+    expect(canDeleteRole(ownerRows, customRole, 0)).toBe(true);
+    expect(canDeleteRole(ownerRows, customRole, 3)).toBe(false);
+    expect(canDeleteRole(ownerRows, ownerRole, 0)).toBe(false);
+    expect(canGrantPermission(ownerRows, customRole, "users.view")).toBe(true);
+    expect(canGrantPermission(ownerRows, customRole, "organizations.manage")).toBe(false);
+    expect(canGrantPermission(ownerRows, ownerRole, "users.view")).toBe(false);
+    expect(canRevokePermission(ownerRows, customRole)).toBe(true);
+    expect(canRevokePermission(branchRows, customRole)).toBe(false);
+  });
+
+  it("invite and access grants need org-wide permissions", () => {
+    expect(canInvite(ownerRows)).toBe(true);
+    expect(canInvite(branchRows)).toBe(false);
+    expect(canManageAccess(ownerRows)).toBe(true);
+    expect(canManageAccess(branchRows)).toBe(false);
+  });
+
+  it("overrides: never on oneself, grants only for held permissions", () => {
+    const base = {
+      rows: ownerRows,
+      membershipId: "m1",
+      selfMembershipId: "m-self",
+      permissionKey: "users.view",
+      branchId: null,
+    };
+    expect(canManageOverride({ ...base, effect: "grant" })).toBe(true);
+    expect(canManageOverride({ ...base, effect: "deny" })).toBe(true);
+    expect(canManageOverride({ ...base, membershipId: "m-self", effect: "deny" })).toBe(false);
+    expect(
+      canManageOverride({ ...base, effect: "grant", permissionKey: "organizations.manage" }),
+    ).toBe(false);
+    expect(canManageOverride({ ...base, rows: branchRows, effect: "deny" })).toBe(false);
+  });
+});
+
+describe("invite and role form validation mirrors database checks", () => {
+  it("validates invite name, email and scope/branch pairing", () => {
+    expect(
+      validateInvite({
+        fullName: "سارة خالد",
+        email: "sara@school.edu",
+        roleId: "",
+        scopeType: "organization",
+        branchId: "",
+      }),
+    ).toEqual({});
+    expect(
+      validateInvite({
+        fullName: "س",
+        email: "not-an-email",
+        roleId: "r1",
+        scopeType: "branch",
+        branchId: "",
+      }),
+    ).toEqual({ fullName: "name", email: "email", branchId: "branchRequired" });
+    expect(
+      validateInvite({
+        fullName: "سارة خالد",
+        email: "sara@school.edu",
+        roleId: "",
+        scopeType: "department",
+        branchId: "b1",
+      }).scopeType,
+    ).toBe("scope");
+  });
+
+  it("validates role key shape, uniqueness and names", () => {
+    expect(suggestRoleKey("Head of Department!")).toBe("head_of_department");
+    expect(
+      validateRole({ key: "head_teacher", nameAr: "وكيل", nameEn: "Deputy", description: "" }, []),
+    ).toEqual({});
+    expect(
+      validateRole({ key: "Bad Key", nameAr: "و", nameEn: "D", description: "x".repeat(301) }, []),
+    ).toEqual({ key: "key", nameAr: "name", nameEn: "name", description: "tooLong" });
+    expect(
+      validateRole({ key: "admin", nameAr: "مدير", nameEn: "Admin", description: "" }, ["admin"])
+        .key,
+    ).toBe("keyTaken");
+  });
+});
+
+describe("member filtering and permission grouping", () => {
+  it("filters by status and name/email search", () => {
+    const members = [
+      member({ id: "1", name: "أحمد علي", invite_email: "ahmed@school.edu", status: "active" }),
+      member({ id: "2", name: "سارة", invite_email: "sara@school.edu", status: "invited" }),
+    ];
+    expect(filterMembers(members, "sara", "all").map((m) => m.id)).toEqual(["2"]);
+    expect(filterMembers(members, "", "active").map((m) => m.id)).toEqual(["1"]);
+    expect(filterMembers(members, "أحمد", "invited")).toEqual([]);
+    expect(memberStatusVariant("suspended")).toBe("destructive");
+  });
+
+  it("groups permissions by module in catalogue order", () => {
+    const groups = groupPermissions([
+      { key: "roles.view", module: "roles", sort_order: 50 },
+      { key: "users.view", module: "users", sort_order: 40 },
+      { key: "users.create", module: "users", sort_order: 41 },
+    ]);
+    expect(groups.map((g) => g.module)).toEqual(["users", "roles"]);
+    expect(groups[0]?.permissions.map((p) => p.key)).toEqual(["users.view", "users.create"]);
+  });
+});

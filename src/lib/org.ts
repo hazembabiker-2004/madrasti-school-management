@@ -13,6 +13,18 @@ export const ORG_PERMS = {
   branchesArchive: "branches.archive",
   departmentsView: "departments.view",
   departmentsManage: "departments.manage",
+  usersView: "users.view",
+  usersCreate: "users.create",
+  usersUpdate: "users.update",
+  usersSuspend: "users.suspend",
+  usersAssignRoles: "users.assign_roles",
+  rolesView: "roles.view",
+  rolesCreate: "roles.create",
+  rolesUpdate: "roles.update",
+  rolesDelete: "roles.delete",
+  rolesAssignPermissions: "roles.assign_permissions",
+  permissionsView: "permissions.view",
+  permissionsManage: "permissions.manage",
 } as const;
 
 export type OrgPerm = (typeof ORG_PERMS)[keyof typeof ORG_PERMS];
