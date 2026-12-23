@@ -758,5 +758,191 @@ begin
   execute 'reset role';
 
 
+  -- ===== 19. Least-privilege grants + default privileges (RLS/grants closure)
+  -- Renumbered from the grants T18 in PR #28: phase 11 already owns T18
+  -- (finance). ci_bootstrap mirrors live Supabase default privileges
+  -- (tables/sequences/functions/types in full to anon/authenticated/
+  -- service_role, plus PUBLIC EXECUTE on functions), so these assertions
+  -- fail if the baseline/any phase forgets its default-privilege revoke or
+  -- its per-object revoke. Checks use has_*_privilege (which sees PUBLIC
+  -- grants) and pg_default_acl directly -- information_schema grant views
+  -- are filtered by the caller and blind to PUBLIC, so they are not used.
+  -- Runs as table owner (reset role above). 9 assertions: 154 + 9 = 163.
+  -- T19a: anon (and therefore PUBLIC) holds no privilege on the 27
+  -- phase 07-11 tables, and no PUBLIC ACL entry exists on them.
+  select count(*) into n
+    from (values ('academic_years'),('academic_terms'),('education_stages'),('grade_levels'),
+      ('subjects'),('guardians'),('students'),('student_guardians'),('staff_members'),
+      ('class_sections'),('enrollments'),('attendance_sessions'),('attendance_records'),
+      ('attendance_corrections'),('grade_assessments'),('grade_scores'),('grade_corrections'),
+      ('timetable_rooms'),('timetable_entries'),('fee_items'),('student_discounts'),
+      ('student_invoices'),('invoice_lines'),('invoice_installments'),('student_payments'),
+      ('payment_allocations'),('finance_corrections')) v(t)
+    cross join (values ('select'),('insert'),('update'),('delete'),('truncate'),
+      ('references'),('trigger')) p(priv)
+   where has_table_privilege('anon', 'public.' || v.t, p.priv);
+  if n <> 0 then raise exception 'T19a anon/public holds % privileges on phase07-11 tables', n; end if;
+  select count(*) into n from pg_class c
+    join pg_namespace ns on ns.oid = c.relnamespace and ns.nspname = 'public'
+    cross join lateral aclexplode(c.relacl) a
+   where c.relname in ('academic_years','academic_terms','education_stages','grade_levels',
+      'subjects','guardians','students','student_guardians','staff_members','class_sections',
+      'enrollments','attendance_sessions','attendance_records','attendance_corrections',
+      'grade_assessments','grade_scores','grade_corrections','timetable_rooms','timetable_entries',
+      'fee_items','student_discounts','student_invoices','invoice_lines','invoice_installments',
+      'student_payments','payment_allocations','finance_corrections')
+     and a.grantee = 0;
+  if n <> 0 then raise exception 'T19a PUBLIC ACL entries on phase07-11 tables: %', n; end if; passed := passed + 1;
+  -- T19b: authenticated has no table-level write on the 27 tables (writes are
+  -- column grants in phase 07 or RPC-only in 08-11; sole exception is the
+  -- intended DELETE on student_guardians), no direct write columns on
+  -- RPC-only tables, no insert into RPC-created people, and protected
+  -- identity/audit columns are never directly updatable.
+  select count(*) into n
+    from (values ('academic_years'),('academic_terms'),('education_stages'),('grade_levels'),
+      ('subjects'),('guardians'),('students'),('student_guardians'),('staff_members'),
+      ('class_sections'),('enrollments'),('attendance_sessions'),('attendance_records'),
+      ('attendance_corrections'),('grade_assessments'),('grade_scores'),('grade_corrections'),
+      ('timetable_rooms'),('timetable_entries'),('fee_items'),('student_discounts'),
+      ('student_invoices'),('invoice_lines'),('invoice_installments'),('student_payments'),
+      ('payment_allocations'),('finance_corrections')) v(t)
+    cross join (values ('insert'),('update'),('delete'),('truncate'),
+      ('references'),('trigger')) p(priv)
+   where has_table_privilege('authenticated', 'public.' || v.t, p.priv)
+     and not (v.t = 'student_guardians' and p.priv = 'delete');
+  if n <> 0 then raise exception 'T19b authenticated holds % excess table privileges on phase07-11 tables', n; end if;
+  select count(*) into n from pg_attribute at
+    join pg_class c on c.oid = at.attrelid
+    join pg_namespace ns on ns.oid = c.relnamespace and ns.nspname = 'public'
+   where at.attnum > 0 and not at.attisdropped
+     and ((c.relname in ('attendance_sessions','attendance_records','attendance_corrections',
+            'grade_assessments','grade_scores','grade_corrections','timetable_rooms',
+            'timetable_entries','fee_items','student_discounts','student_invoices',
+            'invoice_lines','invoice_installments','student_payments','payment_allocations',
+            'finance_corrections')
+           and (has_column_privilege('authenticated', c.oid, at.attname, 'insert')
+             or has_column_privilege('authenticated', c.oid, at.attname, 'update')))
+       or (c.relname in ('guardians','students','staff_members')
+           and has_column_privilege('authenticated', c.oid, at.attname, 'insert'))
+       or (c.relname in ('academic_years','academic_terms','education_stages','grade_levels',
+            'subjects','guardians','students','student_guardians','staff_members','class_sections',
+            'enrollments','attendance_sessions','attendance_records','attendance_corrections',
+            'grade_assessments','grade_scores','grade_corrections','timetable_rooms',
+            'timetable_entries','fee_items','student_discounts','student_invoices',
+            'invoice_lines','invoice_installments','student_payments','payment_allocations',
+            'finance_corrections')
+           and at.attname in ('id','organization_id','person_id','created_at','updated_at','created_by')
+           and has_column_privilege('authenticated', c.oid, at.attname, 'update')));
+  if n <> 0 then raise exception 'T19b authenticated holds % excess column privileges on phase07-11 tables', n; end if; passed := passed + 1;
+  -- T19c: service_role keeps explicit full access on all 27 tables (it no
+  -- longer inherits it once default privileges are revoked -- phase 11 in
+  -- particular must grant it explicitly).
+  select count(*) into n
+    from (values ('academic_years'),('academic_terms'),('education_stages'),('grade_levels'),
+      ('subjects'),('guardians'),('students'),('student_guardians'),('staff_members'),
+      ('class_sections'),('enrollments'),('attendance_sessions'),('attendance_records'),
+      ('attendance_corrections'),('grade_assessments'),('grade_scores'),('grade_corrections'),
+      ('timetable_rooms'),('timetable_entries'),('fee_items'),('student_discounts'),
+      ('student_invoices'),('invoice_lines'),('invoice_installments'),('student_payments'),
+      ('payment_allocations'),('finance_corrections')) v(t)
+    cross join (values ('select'),('insert'),('update'),('delete')) p(priv)
+   where not has_table_privilege('service_role', 'public.' || v.t, p.priv);
+  if n <> 0 then raise exception 'T19c service_role missing % privileges on phase07-11 tables', n; end if; passed := passed + 1;
+  -- T19d: default privileges for the migration role grant nothing to
+  -- public/anon/authenticated on future tables/sequences/functions/types.
+  -- (Objects created by another role, e.g. supabase_admin via Dashboard,
+  -- keep that role's defaults; per-object revokes + T19a-c are the guard.)
+  select count(*) into n from pg_default_acl d
+   where d.defaclrole = (select oid from pg_roles where rolname = current_user)
+     and (d.defaclacl::text like '%anon=%' or d.defaclacl::text like '%authenticated=%'
+       or d.defaclacl::text like '{=%' or d.defaclacl::text like '%,=%');
+  if n <> 0 then raise exception 'T19d % default-privilege entries still grant public/anon/authenticated', n; end if; passed := passed + 1;
+  -- T19e: probe objects created now inherit nothing for anon/authenticated
+  -- (table, sequence, function, type), while service_role keeps its
+  -- explicit-by-default access. Dropped in T19f.
+  execute 'create table public.t19_probe (id integer)';
+  execute 'create sequence public.t19_probe_seq';
+  execute 'create function public.t19_probe_fn() returns integer language sql security definer set search_path = public, pg_temp as $f$ select 1 $f$';
+  execute 'create type public.t19_probe_type as enum (''a'')';
+  if has_table_privilege('anon', 'public.t19_probe', 'select')
+     or has_table_privilege('authenticated', 'public.t19_probe', 'select')
+     or has_sequence_privilege('anon', 'public.t19_probe_seq', 'usage')
+     or has_sequence_privilege('authenticated', 'public.t19_probe_seq', 'usage')
+     or has_function_privilege('anon', 'public.t19_probe_fn()', 'execute')
+     or has_function_privilege('authenticated', 'public.t19_probe_fn()', 'execute')
+     or has_type_privilege('anon', 'public.t19_probe_type', 'usage')
+     or has_type_privilege('authenticated', 'public.t19_probe_type', 'usage')
+     or not has_table_privilege('service_role', 'public.t19_probe', 'select')
+     or not has_sequence_privilege('service_role', 'public.t19_probe_seq', 'usage')
+     or not has_function_privilege('service_role', 'public.t19_probe_fn()', 'execute') then
+    raise exception 'T19e probe objects inherit wrong default privileges';
+  end if; passed := passed + 1;
+  -- T19f: rls_auto_enable EXECUTE is revoked from public/anon/authenticated
+  -- (live advisor WARNs) and ensure_rls still auto-enabled RLS on the probe
+  -- table created in T19e.
+  if has_function_privilege('anon', 'public.rls_auto_enable()', 'execute')
+     or has_function_privilege('authenticated', 'public.rls_auto_enable()', 'execute') then
+    raise exception 'T19f rls_auto_enable execute not revoked';
+  end if;
+  select count(*) into n from pg_class c
+    join pg_namespace ns on ns.oid = c.relnamespace and ns.nspname = 'public'
+   where c.relname = 't19_probe' and c.relrowsecurity;
+  if n <> 1 then raise exception 'T19f ensure_rls did not enable RLS on probe table'; end if;
+  execute 'drop table public.t19_probe';
+  execute 'drop sequence public.t19_probe_seq';
+  execute 'drop function public.t19_probe_fn()';
+  execute 'drop type public.t19_probe_type';
+  passed := passed + 1;
+  -- T19g: no public function is EXECUTE-able by anon; internal trigger/helper
+  -- functions are not EXECUTE-able by authenticated either; every
+  -- SECURITY DEFINER function pins search_path with pg_temp last (or
+  -- pg_catalog only, the platform helper) so temp tables cannot shadow.
+  select count(*) into n from pg_proc pr
+    join pg_namespace ns on ns.oid = pr.pronamespace and ns.nspname = 'public'
+   where has_function_privilege('anon', pr.oid, 'execute');
+  if n <> 0 then raise exception 'T19g anon can execute % public functions', n; end if;
+  select count(*) into n from pg_proc pr
+    join pg_namespace ns on ns.oid = pr.pronamespace and ns.nspname = 'public'
+   where pr.proname in ('set_updated_at','handle_new_user','audit_row_change',
+      'role_permissions_guard','user_roles_guard','protect_last_owner','enforce_plan_limits',
+      'stamp_branch_archive','caller_email_confirmed','guard_term_dates','guard_enrollment',
+      'sync_student_status','guard_grade_score','next_finance_number','refresh_invoice_payments',
+      'rls_auto_enable')
+     and has_function_privilege('authenticated', pr.oid, 'execute');
+  if n <> 0 then raise exception 'T19g authenticated can execute % internal functions', n; end if;
+  select count(*) into n from pg_proc pr
+    join pg_namespace ns on ns.oid = pr.pronamespace and ns.nspname = 'public'
+   where pr.prosecdef
+     and not exists (select 1 from unnest(coalesce(pr.proconfig, '{}')) cfg
+                      where cfg in ('search_path=public, pg_temp', 'search_path=pg_catalog'));
+  if n <> 0 then raise exception 'T19g % security-definer functions lack pg_temp-last search_path', n; end if; passed := passed + 1;
+  -- T19h: RLS is enabled on every public table (57 after phase 11), every
+  -- table has at least one policy, and no policy is granted to anon/public.
+  select count(*) into n from pg_class c
+    join pg_namespace ns on ns.oid = c.relnamespace and ns.nspname = 'public'
+   where c.relkind in ('r','p') and not c.relrowsecurity;
+  if n <> 0 then raise exception 'T19h % public tables without RLS', n; end if;
+  select count(*) into n from pg_class c
+    join pg_namespace ns on ns.oid = c.relnamespace and ns.nspname = 'public'
+   where c.relkind in ('r','p')
+     and not exists (select 1 from pg_policies pp
+                      where pp.schemaname = 'public' and pp.tablename = c.relname);
+  if n <> 0 then raise exception 'T19h % public tables without any policy', n; end if;
+  select count(*) into n from pg_policies pp
+   where pp.schemaname in ('public','storage')
+     and pp.roles && array['anon','public']::name[];
+  if n <> 0 then raise exception 'T19h % policies granted to anon/public', n; end if;
+  select count(*) into n from pg_class c
+    join pg_namespace ns on ns.oid = c.relnamespace and ns.nspname = 'public'
+   where c.relkind in ('r','p');
+  if n <> 57 then raise exception 'T19h expected 57 public tables after phase11, found %', n; end if; passed := passed + 1;
+  -- T19i: no sequence in public is usable by anon/authenticated.
+  select count(*) into n from pg_class c
+    join pg_namespace ns on ns.oid = c.relnamespace and ns.nspname = 'public'
+   where c.relkind = 'S'
+     and (has_sequence_privilege('anon', c.oid, 'usage,select,update')
+       or has_sequence_privilege('authenticated', c.oid, 'usage,select,update'));
+  if n <> 0 then raise exception 'T19i % public sequences usable by anon/authenticated', n; end if; passed := passed + 1;
+
   raise exception 'TESTS_PASSED % (all changes rolled back)', passed;
 end $$;

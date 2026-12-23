@@ -10,6 +10,23 @@
 -- through membership person_id) for view/record on their own section.
 -- =====================================================================
 
+-- Least-privilege default privileges (pre-live RLS/grants closure, vuln2):
+-- Supabase default privileges grant anon/authenticated full rights on future
+-- public tables/sequences and EXECUTE on future functions. Revoke those
+-- defaults for the migration role at the start of the baseline and of every
+-- phase, so objects created below (and later) inherit nothing; every object
+-- still gets explicit grants plus an explicit revoke below (belt and braces
+-- for objects created by another role, e.g. supabase_admin via Dashboard,
+-- whose default privileges this role cannot change). PUBLIC EXECUTE/USAGE
+-- defaults only yield to the global (no-schema) form; the in-schema form
+-- alone leaves =X/=U on new functions/types (verified on throwaway Postgres).
+alter default privileges in schema public revoke all on tables from public, anon, authenticated;
+alter default privileges in schema public revoke all on sequences from public, anon, authenticated;
+alter default privileges in schema public revoke execute on functions from anon, authenticated;
+alter default privileges revoke execute on functions from public;
+alter default privileges in schema public revoke usage on types from anon, authenticated;
+alter default privileges revoke usage on types from public;
+
 -- ---------------------------------------------------------------- permissions
 insert into public.permissions (key, module, scope, name_ar, name_en, sort_order) values
   ('attendance.view','attendance','organization','عرض الحضور والغياب','View attendance',150),
@@ -122,7 +139,7 @@ create index attendance_corrections_session_idx
 -- The caller is the homeroom teacher of this section: their active
 -- membership person is the section's homeroom staff member.
 create or replace function public.is_homeroom_teacher(_org uuid, _section uuid) returns boolean
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select exists (
     select 1
       from public.class_sections cs
@@ -140,7 +157,7 @@ $$;
 create or replace function public.can_attendance(
   _org uuid, _branch uuid, _section uuid, _perm text
 ) returns boolean
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select public.has_permission(_org, _perm, _branch)
       or (_perm in ('attendance.view', 'attendance.record')
           and public.has_permission_any(_org, _perm)
@@ -155,7 +172,7 @@ create or replace function public.open_attendance_session(
   _type text default 'daily', _period integer default null,
   _subject uuid default null, _teacher uuid default null
 ) returns uuid
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   _sec public.class_sections;
   _year public.academic_years;
@@ -225,7 +242,7 @@ end $$;
 -- {student_id, status|null, minutes_late|null, note|null}. Every student
 -- must be enrolled in the session's section/year; late needs minutes.
 create or replace function public.save_attendance(_session uuid, _marks jsonb) returns integer
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   _s public.attendance_sessions;
   _membership uuid;
@@ -288,7 +305,7 @@ end $$;
 
 -- Close the day: every roster student must be marked first.
 create or replace function public.close_attendance_session(_session uuid) returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _s public.attendance_sessions; _membership uuid; _total integer; _unmarked integer;
 begin
   select * into _s from public.attendance_sessions where id = _session;
@@ -311,7 +328,7 @@ end $$;
 -- Approve a closed session (branch-scoped attendance.approve; the homeroom
 -- path never approves its own sheet).
 create or replace function public.approve_attendance_session(_session uuid) returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _s public.attendance_sessions; _membership uuid;
 begin
   select * into _s from public.attendance_sessions where id = _session;
@@ -329,7 +346,7 @@ end $$;
 
 -- Reopen a closed (not yet approved) session for fixing marks.
 create or replace function public.reopen_attendance_session(_session uuid) returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _s public.attendance_sessions;
 begin
   select * into _s from public.attendance_sessions where id = _session;
@@ -352,7 +369,7 @@ create or replace function public.correct_attendance_record(
   _record uuid, _status text, _reason text,
   _minutes integer default null, _note text default null
 ) returns uuid
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   _r public.attendance_records;
   _s public.attendance_sessions;
@@ -400,7 +417,7 @@ create or replace function public.attendance_summary(
   late_count bigint, excused_count bigint, marked_count bigint,
   attendance_rate numeric
 )
-language plpgsql stable security definer set search_path = public as $$
+language plpgsql stable security definer set search_path = public, pg_temp as $$
 begin
   if public.current_membership(_org) is null
      or not public.has_permission_any(_org, 'attendance.view') then
@@ -464,6 +481,12 @@ create trigger attendance_records_set_updated_at before update on public.attenda
   for each row execute function public.set_updated_at();
 
 -- Read-only for authenticated; every write is an RPC above.
+-- Supabase default privileges grant all on new public tables to anon and
+-- authenticated; revoke them first so only the intended grant below applies.
+revoke all on public.attendance_sessions, public.attendance_records,
+  public.attendance_corrections from public, anon, authenticated;
+grant all on public.attendance_sessions, public.attendance_records,
+  public.attendance_corrections to service_role;
 grant select on public.attendance_sessions, public.attendance_records,
   public.attendance_corrections to authenticated;
 
@@ -503,7 +526,7 @@ create or replace function public.create_organization(
   _name text, _name_en text, _slug text, _country text, _currency text, _locale text, _timezone text,
   _owner_name text, _owner_email text, _plan_id uuid, _period_months integer default 12
 ) returns uuid
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _org uuid; _person uuid; _membership uuid; _owner_role uuid; _r record; _rid uuid;
 begin
   if not public.has_platform_permission('platform.organizations.manage')

@@ -16,6 +16,23 @@
 -- need not sum to 100 for a partial term to stay meaningful.
 -- =====================================================================
 
+-- Least-privilege default privileges (pre-live RLS/grants closure, vuln2):
+-- Supabase default privileges grant anon/authenticated full rights on future
+-- public tables/sequences and EXECUTE on future functions. Revoke those
+-- defaults for the migration role at the start of the baseline and of every
+-- phase, so objects created below (and later) inherit nothing; every object
+-- still gets explicit grants plus an explicit revoke below (belt and braces
+-- for objects created by another role, e.g. supabase_admin via Dashboard,
+-- whose default privileges this role cannot change). PUBLIC EXECUTE/USAGE
+-- defaults only yield to the global (no-schema) form; the in-schema form
+-- alone leaves =X/=U on new functions/types (verified on throwaway Postgres).
+alter default privileges in schema public revoke all on tables from public, anon, authenticated;
+alter default privileges in schema public revoke all on sequences from public, anon, authenticated;
+alter default privileges in schema public revoke execute on functions from anon, authenticated;
+alter default privileges revoke execute on functions from public;
+alter default privileges in schema public revoke usage on types from anon, authenticated;
+alter default privileges revoke usage on types from public;
+
 -- ---------------------------------------------------------------- permissions
 insert into public.permissions (key, module, scope, name_ar, name_en, sort_order) values
   ('grades.view','grades','organization','عرض الدرجات والنتائج','View grades and results',160),
@@ -107,7 +124,7 @@ create index grade_scores_student_idx
 
 -- Score ceiling is a cross-table rule, enforced for every write path.
 create or replace function public.guard_grade_score() returns trigger
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _max numeric;
 begin
   select max_score into _max from public.grade_assessments
@@ -121,6 +138,7 @@ end $$;
 create trigger grade_scores_guard_max
   before insert or update of score, assessment_id on public.grade_scores
   for each row execute function public.guard_grade_score();
+revoke execute on function public.guard_grade_score() from public, anon, authenticated;
 
 -- Immutable correction trail for scores changed after an assessment closes.
 create table public.grade_corrections (
@@ -149,7 +167,7 @@ create index grade_corrections_assessment_idx
 -- ---------------------------------------------------------------- access helpers
 -- The caller is the subject teacher of this assessment.
 create or replace function public.is_assessment_teacher(_org uuid, _assessment uuid) returns boolean
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select exists (
     select 1
       from public.grade_assessments a
@@ -167,7 +185,7 @@ $$;
 create or replace function public.can_grades(
   _org uuid, _branch uuid, _assessment uuid, _perm text
 ) returns boolean
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select public.has_permission(_org, _perm, _branch)
       or (_perm in ('grades.view', 'grades.record')
           and _assessment is not null
@@ -183,7 +201,7 @@ create or replace function public.create_grade_assessment(
   _title text, _kind text, _max_score numeric, _weight numeric,
   _date date default current_date, _teacher uuid default null
 ) returns uuid
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   _sec public.class_sections;
   _term_row public.academic_terms;
@@ -256,7 +274,7 @@ end $$;
 -- Bulk-save scores for an open assessment. _scores: jsonb array of
 -- {student_id, status|null, score|null, note|null}.
 create or replace function public.save_grade_scores(_assessment uuid, _scores jsonb) returns integer
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   _a public.grade_assessments;
   _membership uuid;
@@ -320,7 +338,7 @@ end $$;
 
 -- Close entry: every roster student must be marked first.
 create or replace function public.close_grade_assessment(_assessment uuid) returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _a public.grade_assessments; _membership uuid; _total integer; _unmarked integer;
 begin
   select * into _a from public.grade_assessments where id = _assessment;
@@ -341,7 +359,7 @@ begin
 end $$;
 
 create or replace function public.approve_grade_assessment(_assessment uuid) returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _a public.grade_assessments; _membership uuid;
 begin
   select * into _a from public.grade_assessments where id = _assessment;
@@ -358,7 +376,7 @@ begin
 end $$;
 
 create or replace function public.publish_grade_assessment(_assessment uuid) returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _a public.grade_assessments; _membership uuid;
 begin
   select * into _a from public.grade_assessments where id = _assessment;
@@ -376,7 +394,7 @@ end $$;
 
 -- Reopen a closed (not yet approved) assessment for fixing scores.
 create or replace function public.reopen_grade_assessment(_assessment uuid) returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _a public.grade_assessments;
 begin
   select * into _a from public.grade_assessments where id = _assessment;
@@ -399,7 +417,7 @@ create or replace function public.correct_grade_score(
   _score_row uuid, _status text, _reason text,
   _score numeric default null, _note text default null
 ) returns uuid
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   _r public.grade_scores;
   _a public.grade_assessments;
@@ -450,7 +468,7 @@ create or replace function public.grade_results(
   scored_count bigint, absent_count bigint, excused_count bigint,
   total_weight numeric
 )
-language plpgsql stable security definer set search_path = public as $$
+language plpgsql stable security definer set search_path = public, pg_temp as $$
 begin
   if public.current_membership(_org) is null
      or not public.has_permission_any(_org, 'grades.view') then
@@ -513,6 +531,12 @@ create trigger grade_scores_set_updated_at before update on public.grade_scores
   for each row execute function public.set_updated_at();
 
 -- Read-only for authenticated; every write is an RPC above.
+-- Supabase default privileges grant all on new public tables to anon and
+-- authenticated; revoke them first so only the intended grant below applies.
+revoke all on public.grade_assessments, public.grade_scores,
+  public.grade_corrections from public, anon, authenticated;
+grant all on public.grade_assessments, public.grade_scores,
+  public.grade_corrections to service_role;
 grant select on public.grade_assessments, public.grade_scores,
   public.grade_corrections to authenticated;
 
@@ -550,7 +574,7 @@ create or replace function public.create_organization(
   _name text, _name_en text, _slug text, _country text, _currency text, _locale text, _timezone text,
   _owner_name text, _owner_email text, _plan_id uuid, _period_months integer default 12
 ) returns uuid
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _org uuid; _person uuid; _membership uuid; _owner_role uuid; _r record; _rid uuid;
 begin
   if not public.has_platform_permission('platform.organizations.manage')

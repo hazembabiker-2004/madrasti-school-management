@@ -5,7 +5,25 @@
 -- protected columns (status, organization_id, is_system, created_by ...) cannot be written directly.
 -- Every later migration that creates a table must do the same for that table.
 -- =====================================================================
-revoke all on all tables in schema public from anon, authenticated;
+
+-- Least-privilege default privileges (pre-live RLS/grants closure, vuln2):
+-- Supabase default privileges grant anon/authenticated full rights on future
+-- public tables/sequences and EXECUTE on future functions. Revoke those
+-- defaults for the migration role at the start of the baseline and of every
+-- phase, so objects created below (and later) inherit nothing; every object
+-- still gets explicit grants plus an explicit revoke below (belt and braces
+-- for objects created by another role, e.g. supabase_admin via Dashboard,
+-- whose default privileges this role cannot change). PUBLIC EXECUTE/USAGE
+-- defaults only yield to the global (no-schema) form; the in-schema form
+-- alone leaves =X/=U on new functions/types (verified on throwaway Postgres).
+alter default privileges in schema public revoke all on tables from public, anon, authenticated;
+alter default privileges in schema public revoke all on sequences from public, anon, authenticated;
+alter default privileges in schema public revoke execute on functions from anon, authenticated;
+alter default privileges revoke execute on functions from public;
+alter default privileges in schema public revoke usage on types from anon, authenticated;
+alter default privileges revoke usage on types from public;
+
+revoke all on all tables in schema public from public, anon, authenticated;
 
 -- ---------------------------------------------------------------- table privileges
 grant all on all tables in schema public to service_role;

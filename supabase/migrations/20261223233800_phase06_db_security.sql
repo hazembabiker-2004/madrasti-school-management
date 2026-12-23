@@ -4,6 +4,37 @@
 -- Legacy docs/sql + drizzle copies are frozen and checked for drift in CI.
 -- =====================================================================
 
+-- Least-privilege default privileges (pre-live RLS/grants closure, vuln2):
+-- Supabase default privileges grant anon/authenticated full rights on future
+-- public tables/sequences and EXECUTE on future functions. Revoke those
+-- defaults for the migration role at the start of the baseline and of every
+-- phase, so objects created below (and later) inherit nothing; every object
+-- still gets explicit grants plus an explicit revoke below (belt and braces
+-- for objects created by another role, e.g. supabase_admin via Dashboard,
+-- whose default privileges this role cannot change). PUBLIC EXECUTE/USAGE
+-- defaults only yield to the global (no-schema) form; the in-schema form
+-- alone leaves =X/=U on new functions/types (verified on throwaway Postgres).
+alter default privileges in schema public revoke all on tables from public, anon, authenticated;
+alter default privileges in schema public revoke all on sequences from public, anon, authenticated;
+alter default privileges in schema public revoke execute on functions from anon, authenticated;
+alter default privileges revoke execute on functions from public;
+alter default privileges in schema public revoke usage on types from anon, authenticated;
+alter default privileges revoke usage on types from public;
+
+-- Supabase platform helper: SECURITY DEFINER event-trigger function that
+-- auto-enables RLS on new public tables. It must not be callable through the
+-- API (advisors: anon/authenticated_security_definer_function_executable).
+-- Revoking EXECUTE does not stop the ensure_rls event trigger (verified on
+-- throwaway Postgres, incl. tables created by another role). Guarded so the
+-- baseline also applies where the platform helper is absent (vanilla CI
+-- simulates it in ci_bootstrap.sql).
+do $$
+begin
+  if to_regprocedure('public.rls_auto_enable()') is not null then
+    execute 'revoke execute on function public.rls_auto_enable() from public, anon, authenticated';
+  end if;
+end $$;
+
 -- ---------------------------------------------------------------- bootstrap lock
 -- The first platform admin may only be claimed by the confirmed-email account
 -- the operator allowlisted beforehand through a privileged channel
@@ -27,7 +58,7 @@ grant select (id, platform_name_ar, platform_name_en, logo_path, default_languag
 -- Confirmed-email check against auth.users, not the JWT alone: a JWT can be
 -- issued for an unconfirmed address when email confirmation is disabled.
 create or replace function public.caller_email_confirmed() returns boolean
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select exists (
     select 1 from auth.users u
     where u.id = (select auth.uid())
@@ -38,7 +69,7 @@ $$;
 revoke execute on function public.caller_email_confirmed() from public, anon, authenticated;
 
 create or replace function public.claim_platform_admin() returns boolean
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _uid uuid := auth.uid(); _role uuid; _allowed text;
 begin
   if _uid is null then raise exception 'NOT_AUTHENTICATED' using errcode = '42501'; end if;
@@ -72,7 +103,7 @@ grant execute on function public.claim_platform_admin() to authenticated, servic
 -- ---------------------------------------------------------------- invitations
 -- Invitations are accepted only by the confirmed owner of the invited email.
 create or replace function public.accept_invitations() returns integer
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _uid uuid := auth.uid(); _email text := lower(nullif(auth.jwt()->>'email', '')); _n integer := 0;
 begin
   if _uid is null then raise exception 'NOT_AUTHENTICATED' using errcode = '42501'; end if;
@@ -102,7 +133,7 @@ create or replace function public.create_organization(
   _name text, _name_en text, _slug text, _country text, _currency text, _locale text, _timezone text,
   _owner_name text, _owner_email text, _plan_id uuid, _period_months integer default 12
 ) returns uuid
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _org uuid; _person uuid; _membership uuid; _owner_role uuid; _r record; _rid uuid;
 begin
   -- Creating a tenant also creates its first subscription and owner, so a
@@ -168,7 +199,7 @@ revoke execute on function public.create_organization(text,text,text,text,text,t
 grant execute on function public.create_organization(text,text,text,text,text,text,text,text,text,uuid,integer) to authenticated, service_role;
 
 create or replace function public.platform_set_organization_status(_org uuid, _status text) returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 begin
   if not public.has_platform_permission('platform.organizations.manage')
      or not public.has_platform_permission('platform.organizations.view') then
@@ -187,7 +218,7 @@ create or replace function public.platform_assign_subscription(
   _org uuid, _plan_id uuid, _status text, _period_end date,
   _max_branches integer default null, _max_users integer default null
 ) returns uuid
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _id uuid;
 begin
   if not public.has_platform_permission('platform.subscriptions.manage')

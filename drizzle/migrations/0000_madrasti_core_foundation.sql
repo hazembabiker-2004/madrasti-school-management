@@ -1,12 +1,44 @@
 -- =====================================================================
 -- MADRASTI · Phase 01 · Core SaaS foundation: schema
 -- =====================================================================
+
+-- Least-privilege default privileges (pre-live RLS/grants closure, vuln2):
+-- Supabase default privileges grant anon/authenticated full rights on future
+-- public tables/sequences and EXECUTE on future functions. Revoke those
+-- defaults for the migration role at the start of the baseline and of every
+-- phase, so objects created below (and later) inherit nothing; every object
+-- still gets explicit grants plus an explicit revoke below (belt and braces
+-- for objects created by another role, e.g. supabase_admin via Dashboard,
+-- whose default privileges this role cannot change). PUBLIC EXECUTE/USAGE
+-- defaults only yield to the global (no-schema) form; the in-schema form
+-- alone leaves =X/=U on new functions/types (verified on throwaway Postgres).
+alter default privileges in schema public revoke all on tables from public, anon, authenticated;
+alter default privileges in schema public revoke all on sequences from public, anon, authenticated;
+alter default privileges in schema public revoke execute on functions from anon, authenticated;
+alter default privileges revoke execute on functions from public;
+alter default privileges in schema public revoke usage on types from anon, authenticated;
+alter default privileges revoke usage on types from public;
+
+-- Supabase platform helper: SECURITY DEFINER event-trigger function that
+-- auto-enables RLS on new public tables. It must not be callable through the
+-- API (advisors: anon/authenticated_security_definer_function_executable).
+-- Revoking EXECUTE does not stop the ensure_rls event trigger (verified on
+-- throwaway Postgres, incl. tables created by another role). Guarded so the
+-- baseline also applies where the platform helper is absent (vanilla CI
+-- simulates it in ci_bootstrap.sql).
+do $$
+begin
+  if to_regprocedure('public.rls_auto_enable()') is not null then
+    execute 'revoke execute on function public.rls_auto_enable() from public, anon, authenticated';
+  end if;
+end $$;
+
 create or replace function public.set_updated_at() returns trigger
-language plpgsql set search_path = public as $$
+language plpgsql set search_path = public, pg_temp as $$
 begin new.updated_at = now(); return new; end $$;
 
 create or replace function public.try_uuid(_v text) returns uuid
-language plpgsql immutable set search_path = public as $$
+language plpgsql immutable set search_path = public, pg_temp as $$
 begin return _v::uuid; exception when others then return null; end $$;
 
 -- ---------------------------------------------------------------- platform
@@ -500,7 +532,7 @@ end $$;
 
 -- ---------------------------------------------------------------- permission engine
 create or replace function public.has_platform_permission(_perm text) returns boolean
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select exists (
     select 1
     from public.user_roles ur
@@ -514,14 +546,14 @@ language sql stable security definer set search_path = public as $$
 $$;
 
 create or replace function public.my_org_ids() returns setof uuid
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select m.organization_id from public.organization_memberships m
   where m.user_id = (select auth.uid()) and m.status = 'active'
 $$;
 
 -- Active membership of the caller in an organization that is itself active.
 create or replace function public.current_membership(_org uuid) returns uuid
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select m.id
   from public.organization_memberships m
   join public.organizations o on o.id = m.organization_id
@@ -534,7 +566,7 @@ $$;
 -- Does the caller hold _perm in _org? With _branch null the permission must be organization-wide;
 -- with a branch, a role scoped to that branch (or to a department of it) also counts.
 create or replace function public.has_permission(_org uuid, _perm text, _branch uuid default null) returns boolean
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   with m as (select public.current_membership(_org) as id)
   select coalesce((
     select m.id is not null
@@ -563,7 +595,7 @@ $$;
 
 -- Does the caller hold _perm in _org at any scope (organization, branch or department)?
 create or replace function public.has_permission_any(_org uuid, _perm text) returns boolean
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   with m as (select public.current_membership(_org) as id)
   select coalesce((
     select m.id is not null
@@ -586,7 +618,7 @@ $$;
 
 -- A role may only be handed out by someone who already holds every permission in it.
 create or replace function public.role_within_authority(_org uuid, _role uuid, _branch uuid default null) returns boolean
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select exists (select 1 from public.roles r where r.id = _role and r.organization_id = _org and r.scope = 'organization')
     and not exists (
       select 1 from public.role_permissions rp
@@ -594,12 +626,12 @@ language sql stable security definer set search_path = public as $$
 $$;
 
 create or replace function public.role_is_editable(_role uuid) returns boolean
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select exists (select 1 from public.roles r where r.id = _role and not r.is_system and r.scope = 'organization')
 $$;
 
 create or replace function public.has_support_access(_org uuid) returns boolean
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select exists (
     select 1 from public.support_access_grants g
     where g.organization_id = _org and g.grantee_user_id = (select auth.uid())
@@ -608,7 +640,7 @@ language sql stable security definer set search_path = public as $$
 $$;
 
 create or replace function public.can_see_branch(_org uuid, _branch uuid) returns boolean
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select public.has_permission(_org, 'branches.view', _branch)
     or (public.has_permission_any(_org, 'branches.view') and exists (
       select 1 from public.user_branch_access a
@@ -618,7 +650,7 @@ $$;
 -- Effective permissions of the caller in one organization, for rendering the interface.
 create or replace function public.my_permissions(_org uuid)
 returns table (permission_key text, org_wide boolean, branch_ids uuid[])
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select p.key,
          public.has_permission(_org, p.key),
          coalesce((select array_agg(b.id) from public.branches b
@@ -628,13 +660,13 @@ language sql stable security definer set search_path = public as $$
 $$;
 
 create or replace function public.platform_needs_setup() returns boolean
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select not exists (select 1 from public.user_roles where organization_id is null)
 $$;
 
 -- Everything the app needs to know about the signed-in person, in one call.
 create or replace function public.my_context() returns jsonb
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select jsonb_build_object(
     'user_id', (select auth.uid()),
     'account', (select jsonb_build_object('email', ua.email, 'display_name', ua.display_name,
@@ -657,7 +689,7 @@ $$;
 
 -- ---------------------------------------------------------------- account lifecycle
 create or replace function public.handle_new_user() returns trigger
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 begin
   begin
     insert into public.user_accounts (id, email, display_name)
@@ -674,7 +706,7 @@ create trigger on_auth_user_created after insert on auth.users
 
 -- Links pending invitations to the signed-in account by its verified email address.
 create or replace function public.accept_invitations() returns integer
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _uid uuid := auth.uid(); _email text := lower(nullif(auth.jwt()->>'email', '')); _n integer := 0;
 begin
   if _uid is null then raise exception 'NOT_AUTHENTICATED' using errcode = '42501'; end if;
@@ -693,7 +725,7 @@ end $$;
 
 -- One-time bootstrap: the first signed-in account may become the platform super admin.
 create or replace function public.claim_platform_admin() returns boolean
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _uid uuid := auth.uid(); _role uuid;
 begin
   if _uid is null then raise exception 'NOT_AUTHENTICATED' using errcode = '42501'; end if;
@@ -712,7 +744,7 @@ create or replace function public.create_organization(
   _name text, _name_en text, _slug text, _country text, _currency text, _locale text, _timezone text,
   _owner_name text, _owner_email text, _plan_id uuid, _period_months integer default 12
 ) returns uuid
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _org uuid; _person uuid; _membership uuid; _owner_role uuid; _r record; _rid uuid;
 begin
   if not public.has_platform_permission('platform.organizations.manage') then
@@ -765,7 +797,7 @@ begin
 end $$;
 
 create or replace function public.platform_set_organization_status(_org uuid, _status text) returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 begin
   if not public.has_platform_permission('platform.organizations.manage') then
     raise exception 'FORBIDDEN' using errcode = '42501';
@@ -781,7 +813,7 @@ create or replace function public.platform_assign_subscription(
   _org uuid, _plan_id uuid, _status text, _period_end date,
   _max_branches integer default null, _max_users integer default null
 ) returns uuid
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _id uuid;
 begin
   if not public.has_platform_permission('platform.subscriptions.manage') then
@@ -800,7 +832,7 @@ begin
 end $$;
 
 create or replace function public.platform_dashboard_stats() returns jsonb
-language plpgsql stable security definer set search_path = public as $$
+language plpgsql stable security definer set search_path = public, pg_temp as $$
 begin
   if not public.has_platform_permission('platform.organizations.view') then
     raise exception 'FORBIDDEN' using errcode = '42501';
@@ -822,7 +854,7 @@ begin
 end $$;
 
 create or replace function public.platform_organization_summary(_org uuid) returns jsonb
-language plpgsql stable security definer set search_path = public as $$
+language plpgsql stable security definer set search_path = public, pg_temp as $$
 begin
   if not public.has_platform_permission('platform.organizations.view') then
     raise exception 'FORBIDDEN' using errcode = '42501';
@@ -847,7 +879,7 @@ create or replace function public.invite_member(
   _org uuid, _full_name text, _email text, _role_id uuid,
   _scope_type text default 'organization', _branch_id uuid default null
 ) returns uuid
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _person uuid; _membership uuid; _mail text := lower(btrim(_email));
 begin
   if not public.has_permission(_org, 'users.create') then raise exception 'FORBIDDEN' using errcode = '42501'; end if;
@@ -873,7 +905,7 @@ begin
 end $$;
 
 create or replace function public.set_membership_status(_membership uuid, _status text) returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare m public.organization_memberships; _new text;
 begin
   select * into m from public.organization_memberships where id = _membership;
@@ -903,7 +935,7 @@ end $$;
 create or replace function public.generate_identifier(
   _scheme uuid, _branch uuid default null, _department uuid default null, _person uuid default null
 ) returns text
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare s public.identifier_schemes; _bcode text; _dcode text; _year text; _scope text := '';
         _val bigint; _ident text; _parts text[]; _tz text; _try integer := 0;
 begin
@@ -966,7 +998,7 @@ end $$;
 create or replace function public.assign_manual_identifier(
   _scheme uuid, _identifier text, _branch uuid default null, _person uuid default null
 ) returns uuid
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare s public.identifier_schemes; _id uuid;
 begin
   select * into s from public.identifier_schemes where id = _scheme;
@@ -993,7 +1025,7 @@ end $$;
 
 -- ---------------------------------------------------------------- integrity triggers
 create or replace function public.role_permissions_guard() returns trigger
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare r public.roles; p public.permissions;
 begin
   select * into r from public.roles where id = new.role_id;
@@ -1008,7 +1040,7 @@ create trigger role_permissions_guard before insert or update on public.role_per
   for each row execute function public.role_permissions_guard();
 
 create or replace function public.user_roles_guard() returns trigger
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare r public.roles;
 begin
   select * into r from public.roles where id = new.role_id;
@@ -1023,7 +1055,7 @@ create trigger user_roles_guard before insert or update on public.user_roles
 
 -- An organization can never be left without an owner.
 create or replace function public.protect_last_owner() returns trigger
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 begin
   if old.organization_id is not null
      and exists (select 1 from public.roles r where r.id = old.role_id and r.key = 'owner')
@@ -1041,7 +1073,7 @@ create trigger user_roles_protect_last_owner before delete on public.user_roles
 
 -- Plan limits are enforced in the database, not in the interface.
 create or replace function public.enforce_plan_limits() returns trigger
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _max integer; _count integer; _found boolean;
 begin
   perform 1 from public.organizations where id = new.organization_id for update;
@@ -1071,7 +1103,7 @@ create trigger memberships_enforce_limits before insert or update of status on p
   for each row execute function public.enforce_plan_limits();
 
 create or replace function public.stamp_branch_archive() returns trigger
-language plpgsql set search_path = public as $$
+language plpgsql set search_path = public, pg_temp as $$
 begin
   new.archived_at := case when new.status = 'archived' then coalesce(old.archived_at, now()) else null end;
   return new;
@@ -1081,7 +1113,7 @@ create trigger branches_stamp_archive before update of status on public.branches
 
 -- ---------------------------------------------------------------- audit trail
 create or replace function public.audit_row_change() returns trigger
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _row jsonb; _old jsonb; _org uuid; _meta jsonb := '{}'::jsonb; _changed text[]; _corr uuid;
 begin
   if tg_op = 'DELETE' then _row := to_jsonb(old); else _row := to_jsonb(new); end if;

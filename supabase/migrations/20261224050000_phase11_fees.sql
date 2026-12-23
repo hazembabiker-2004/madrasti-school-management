@@ -11,6 +11,23 @@
 -- sequential per organization under an advisory transaction lock.
 -- =====================================================================
 
+-- Least-privilege default privileges (pre-live RLS/grants closure, vuln2):
+-- Supabase default privileges grant anon/authenticated full rights on future
+-- public tables/sequences and EXECUTE on future functions. Revoke those
+-- defaults for the migration role at the start of the baseline and of every
+-- phase, so objects created below (and later) inherit nothing; every object
+-- still gets explicit grants plus an explicit revoke below (belt and braces
+-- for objects created by another role, e.g. supabase_admin via Dashboard,
+-- whose default privileges this role cannot change). PUBLIC EXECUTE/USAGE
+-- defaults only yield to the global (no-schema) form; the in-schema form
+-- alone leaves =X/=U on new functions/types (verified on throwaway Postgres).
+alter default privileges in schema public revoke all on tables from public, anon, authenticated;
+alter default privileges in schema public revoke all on sequences from public, anon, authenticated;
+alter default privileges in schema public revoke execute on functions from anon, authenticated;
+alter default privileges revoke execute on functions from public;
+alter default privileges in schema public revoke usage on types from anon, authenticated;
+alter default privileges revoke usage on types from public;
+
 -- ---------------------------------------------------------------- permissions
 insert into public.permissions (key, module, scope, name_ar, name_en, sort_order) values
   ('finance.view','finance','organization','عرض الرسوم والمالية','View fees and finance',180),
@@ -222,7 +239,7 @@ create index finance_corrections_entity_idx
 -- Next sequential document number per organization (INV-2026-00001).
 create or replace function public.next_finance_number(_org uuid, _prefix text, _table text)
 returns text
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _n bigint;
 begin
   perform pg_advisory_xact_lock(hashtext(_org::text || _prefix));
@@ -239,7 +256,7 @@ revoke execute on function public.next_finance_number(uuid, text, text)
 
 -- Recompute installment/invoice paid state from completed payments.
 create or replace function public.refresh_invoice_payments(_invoice uuid) returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _paid numeric(14,2);
 begin
   update public.invoice_installments i
@@ -275,7 +292,7 @@ create or replace function public.save_fee_item(
   _org uuid, _id uuid, _branch uuid, _grade_level uuid, _year uuid,
   _name text, _code text, _category text, _amount numeric
 ) returns uuid
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _item uuid;
 begin
   if not public.has_permission(_org, 'finance.manage', _branch) then
@@ -321,7 +338,7 @@ end $$;
 
 create or replace function public.set_fee_item_status(_item uuid, _status text)
 returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _i public.fee_items%rowtype;
 begin
   select * into _i from public.fee_items where id = _item;
@@ -337,7 +354,7 @@ create or replace function public.save_student_discount(
   _org uuid, _id uuid, _student uuid, _year uuid,
   _kind text, _value numeric, _reason text
 ) returns uuid
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _s public.students%rowtype; _d uuid;
 begin
   select * into _s from public.students where id = _student and organization_id = _org;
@@ -372,7 +389,7 @@ end $$;
 
 create or replace function public.set_discount_status(_discount uuid, _status text)
 returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _d public.student_discounts%rowtype;
 begin
   select * into _d from public.student_discounts where id = _discount;
@@ -394,7 +411,7 @@ create or replace function public.create_student_invoice(
   _interval_months integer default 1, _issue boolean default true,
   _notes text default null
 ) returns uuid
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   _s public.students%rowtype;
   _currency text;
@@ -508,7 +525,7 @@ begin
 end $$;
 
 create or replace function public.issue_student_invoice(_invoice uuid) returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _inv public.student_invoices%rowtype;
 begin
   select * into _inv from public.student_invoices where id = _invoice;
@@ -524,7 +541,7 @@ end $$;
 -- Cancel only before any completed payment; reason is audited.
 create or replace function public.cancel_student_invoice(_invoice uuid, _reason text)
 returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _inv public.student_invoices%rowtype;
 begin
   select * into _inv from public.student_invoices where id = _invoice;
@@ -552,7 +569,7 @@ create or replace function public.record_student_payment(
   _invoice uuid, _amount numeric, _method text default 'cash',
   _reference text default null, _received_on date default current_date
 ) returns uuid
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   _inv public.student_invoices%rowtype;
   _payment uuid;
@@ -604,7 +621,7 @@ end $$;
 -- Void a payment with a reason; balances recompute from what remains.
 create or replace function public.void_student_payment(_payment uuid, _reason text)
 returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _p public.student_payments%rowtype;
 begin
   select * into _p from public.student_payments where id = _payment;
@@ -628,7 +645,7 @@ end $$;
 -- Finance dashboard totals, restricted to branches the caller can view.
 create or replace function public.finance_summary(_org uuid, _year uuid default null)
 returns jsonb
-language plpgsql stable security definer set search_path = public as $$
+language plpgsql stable security definer set search_path = public, pg_temp as $$
 declare _result jsonb;
 begin
   if not public.has_permission_any(_org, 'finance.view') then
@@ -712,6 +729,9 @@ end $$;
 revoke all on public.fee_items, public.student_discounts, public.student_invoices,
   public.invoice_lines, public.invoice_installments, public.student_payments,
   public.payment_allocations, public.finance_corrections from public, anon, authenticated;
+grant all on public.fee_items, public.student_discounts, public.student_invoices,
+  public.invoice_lines, public.invoice_installments, public.student_payments,
+  public.payment_allocations, public.finance_corrections to service_role;
 grant select on public.fee_items, public.student_discounts, public.student_invoices,
   public.invoice_lines, public.invoice_installments, public.student_payments,
   public.payment_allocations, public.finance_corrections to authenticated;
@@ -779,7 +799,7 @@ create or replace function public.create_organization(
   _name text, _name_en text, _slug text, _country text, _currency text, _locale text, _timezone text,
   _owner_name text, _owner_email text, _plan_id uuid, _period_months integer default 12
 ) returns uuid
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _org uuid; _person uuid; _membership uuid; _owner_role uuid; _r record; _rid uuid;
 begin
   if not public.has_platform_permission('platform.organizations.manage')
