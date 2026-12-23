@@ -120,7 +120,10 @@ async function send(path: string, init: RequestInit, versionCheckSeq?: number): 
   const token = tokenProvider ? await tokenProvider() : null;
   if (token) headers.set("Authorization", "Bearer " + token);
   // A path without a leading slash would parse as URL userinfo and send the token to another host.
-  const response = await fetch(apiBaseUrl() + (path.startsWith("/") ? path : "/" + path), { ...init, headers });
+  const response = await fetch(apiBaseUrl() + (path.startsWith("/") ? path : "/" + path), {
+    ...init,
+    headers,
+  });
   if (response.status === 426) {
     // A version check that started before the last successful one answers for an older server state.
     if (versionCheckSeq !== undefined && versionCheckSeq < lastOkSeq) return response;

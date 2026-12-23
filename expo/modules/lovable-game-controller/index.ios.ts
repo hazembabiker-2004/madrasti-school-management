@@ -15,7 +15,15 @@ import type { ViewProps } from "react-native";
 import { getUIRuntimeHolder } from "react-native-worklets";
 
 import { PAD, SOURCES } from "./types";
-import type { Availability, ButtonEvent, ButtonName, ControllerInfo, PadElement, PadSource, StickEvent } from "./types";
+import type {
+  Availability,
+  ButtonEvent,
+  ButtonName,
+  ControllerInfo,
+  PadElement,
+  PadSource,
+  StickEvent,
+} from "./types";
 
 export { BUTTONS, PAD } from "./types";
 export type {
@@ -41,7 +49,10 @@ type NativeModule = {
   getPad(): PadObject;
   addListener(event: "onStick", listener: (event: StickEvent) => void): { remove(): void };
   addListener(event: "onButton", listener: (event: ButtonEvent) => void): { remove(): void };
-  addListener(event: "onControllerChange", listener: (event: { source: PadSource }) => void): { remove(): void };
+  addListener(
+    event: "onControllerChange",
+    listener: (event: { source: PadSource }) => void,
+  ): { remove(): void };
 };
 
 const native = requireOptionalNativeModule<NativeModule>("LovableGameController");
@@ -63,12 +74,16 @@ export function getPadId(): number {
 export function readPad(padId: number): number[] {
   "worklet";
   if (!padId) return [];
-  const g = globalThis as any;
+  const g = globalThis as typeof globalThis & {
+    __lovablePadId?: number;
+    __lovablePad?: PadObject;
+    expo: { SharedObject: { __resolveInWorklet(id: number): PadObject } };
+  };
   if (g.__lovablePadId !== padId) {
     g.__lovablePad = g.expo.SharedObject.__resolveInWorklet(padId);
     g.__lovablePadId = padId;
   }
-  return g.__lovablePad.read();
+  return g.__lovablePad?.read() ?? [];
 }
 
 export function padSource(snapshot: number[]): PadSource {

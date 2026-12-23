@@ -69,7 +69,10 @@ export function fmtDate(value: string | null | undefined, lang: Lang, withTime =
 
 export function fmtMoney(amount: number, currency: string, lang: Lang): string {
   try {
-    return new Intl.NumberFormat(lang === "ar" ? "ar-SD-u-nu-latn" : "en-GB", { style: "currency", currency }).format(amount);
+    return new Intl.NumberFormat(lang === "ar" ? "ar-SD-u-nu-latn" : "en-GB", {
+      style: "currency",
+      currency,
+    }).format(amount);
   } catch {
     return `${amount} ${currency}`;
   }

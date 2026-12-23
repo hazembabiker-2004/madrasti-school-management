@@ -13,7 +13,12 @@ export function BrandMark({ className }: { className?: string }) {
         strokeLinejoin="round"
         className="stroke-sidebar-foreground"
       />
-      <path d="M32 20v26" strokeWidth="3.5" strokeLinecap="round" className="stroke-sidebar-primary" />
+      <path
+        d="M32 20v26"
+        strokeWidth="3.5"
+        strokeLinecap="round"
+        className="stroke-sidebar-primary"
+      />
     </svg>
   );
 }

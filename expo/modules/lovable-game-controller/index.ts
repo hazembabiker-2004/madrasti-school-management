@@ -5,7 +5,15 @@
 import type { ComponentType } from "react";
 import type { ViewProps } from "react-native";
 
-import type { Availability, ButtonEvent, ButtonName, ControllerInfo, PadElement, PadSource, StickEvent } from "./types";
+import type {
+  Availability,
+  ButtonEvent,
+  ButtonName,
+  ControllerInfo,
+  PadElement,
+  PadSource,
+  StickEvent,
+} from "./types";
 
 export { BUTTONS, PAD } from "./types";
 export type {
@@ -44,7 +52,9 @@ export const GameController = {
   now: () => performance.now() / 1000,
   onStick: (_listener: (event: StickEvent) => void): { remove(): void } | undefined => none,
   onButton: (_listener: (event: ButtonEvent) => void): { remove(): void } | undefined => none,
-  onControllerChange: (_listener: (event: { source: PadSource }) => void): { remove(): void } | undefined => none,
+  onControllerChange: (
+    _listener: (event: { source: PadSource }) => void,
+  ): { remove(): void } | undefined => none,
 };
 
 export function useVirtualController(

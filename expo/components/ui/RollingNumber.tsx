@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { Text, useWindowDimensions, View, type TextStyle } from "react-native";
 import Animated, {
   FadeOut,
@@ -44,7 +44,7 @@ const roll = { dampingRatio: 1, duration: tempo.card };
 type DigitProps = { digit: number; up: boolean; height: number; style: TextStyle; rollIn: boolean };
 
 function Digit({ digit, up, height, style, rollIn }: DigitProps) {
-  const rest = (d: number) => -(10 + d) * height;
+  const rest = useCallback((d: number) => -(10 + d) * height, [height]);
   const y = useSharedValue(rest(rollIn ? 0 : digit));
   const shown = useRef(rollIn ? 0 : digit);
   useEffect(() => {
@@ -60,7 +60,7 @@ function Digit({ digit, up, height, style, rollIn }: DigitProps) {
       "worklet";
       if (finished && wraps) y.value = -(10 + digit) * height;
     });
-  }, [digit, up, height, y]);
+  }, [digit, up, height, rest, y]);
   const column = useAnimatedStyle(() => ({ transform: [{ translateY: y.value }] }));
   return (
     <View style={{ height, overflow: "hidden" }}>
@@ -121,9 +121,19 @@ export function RollingNumber({
       <View style={{ flexDirection: "row" }}>
         {chars.map((ch, i) => (
           // Keyed from the right, so each place keeps its column as the number grows or shrinks.
-          <Animated.View key={chars.length - i} layout={LinearTransition.springify().dampingRatio(1).duration(roll.duration)} exiting={FadeOut.duration(120)}>
+          <Animated.View
+            key={chars.length - i}
+            layout={LinearTransition.springify().dampingRatio(1).duration(roll.duration)}
+            exiting={FadeOut.duration(120)}
+          >
             {ch >= "0" && ch <= "9" ? (
-              <Digit digit={Number(ch)} up={up} height={height} style={style} rollIn={mounted.current} />
+              <Digit
+                digit={Number(ch)}
+                up={up}
+                height={height}
+                style={style}
+                rollIn={mounted.current}
+              />
             ) : (
               <Text allowFontScaling={false} style={style}>
                 {ch}
@@ -134,7 +144,12 @@ export function RollingNumber({
       </View>
       {unit ? (
         <Text
-          style={{ fontSize: Math.max(13, size * 0.45), fontWeight: "500", color: theme.mutedForeground, marginLeft: 4 }}
+          style={{
+            fontSize: Math.max(13, size * 0.45),
+            fontWeight: "500",
+            color: theme.mutedForeground,
+            marginLeft: 4,
+          }}
         >
           {unit}
         </Text>
