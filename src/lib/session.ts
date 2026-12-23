@@ -47,6 +47,8 @@ export function useOrgPerms(orgId: string) {
   const rows = q.data ?? [];
   return {
     loading: q.isLoading,
+    error: q.isError,
+    rows,
     /** Holds the permission somewhere in the organization (any branch). */
     can: (key: string) => rows.some((r) => r.permission_key === key),
     /** Holds the permission for the whole organization. */
