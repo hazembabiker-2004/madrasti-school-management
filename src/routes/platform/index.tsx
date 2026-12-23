@@ -8,15 +8,27 @@ import {
   CirclePause,
   CreditCard,
   Plus,
+  TrendingUp,
   Users,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import {
+  AttentionQueue,
+  MiniBars,
+  Panel,
+  PanelHeader,
+  QuickActions,
+  UpcomingList,
+  type AttentionItem,
+  type QuickAction,
+} from "@/components/app/dashboard-ui";
 import { RequirePlatform } from "@/components/app/RequirePlatform";
 import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
 import { OrgStatusBadge, StatCard } from "@/components/platform/shared";
 import { Button } from "@/components/ui/button";
-import { orgName, usePrefs } from "@/lib/prefs";
+import { initials, seriesDelta, sharePercent, upcoming } from "@/lib/dashboard";
+import { fmtDate, orgName, pickName, usePrefs } from "@/lib/prefs";
 import { hasPlatformPerm, PLATFORM_PERMS } from "@/lib/platform";
 import { organizationsOptions, platformStatsOptions } from "@/lib/platform-api";
 import { useCtx } from "@/lib/session";
@@ -36,47 +48,142 @@ function PlatformPage() {
 }
 
 function PlatformContent() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { lang } = usePrefs();
   const ctx = useCtx();
   const stats = useQuery(platformStatsOptions);
   const orgs = useQuery(organizationsOptions);
   const canManage = hasPlatformPerm(ctx.data?.platform_permissions, PLATFORM_PERMS.manage);
-  const recent = (orgs.data ?? []).slice(0, 5);
-  const maxGrowth = Math.max(1, ...(stats.data?.growth.map((g) => g.count) ?? [1]));
+  const rows = orgs.data ?? [];
+  const recent = rows.slice(0, 5);
+  const formatValue = (value: number) =>
+    new Intl.NumberFormat(i18n.language === "ar" ? "ar-SD-u-nu-latn" : "en-GB", {
+      maximumFractionDigits: 1,
+    }).format(value);
+  const shareLabel = (part: number, total: number) =>
+    t("dash.shareOfTotal", { percent: formatValue(Math.round(sharePercent(part, total))) });
 
   if (stats.isLoading) return <LoadingState />;
   if (stats.isError || !stats.data)
     return <ErrorState title={t("platform.statsError")} onRetry={() => void stats.refetch()} />;
 
   const s = stats.data;
+  const attention: AttentionItem[] = [];
+  if (s.suspended_organizations > 0)
+    attention.push({
+      key: "suspended",
+      text: t("dash.attentionSuspended", { count: s.suspended_organizations }),
+      to: "/platform/organizations",
+      action: t("dash.reviewOrganizations"),
+      tone: "destructive",
+    });
+  if (s.expiring_subscriptions > 0)
+    attention.push({
+      key: "expiring",
+      text: t("dash.attentionExpiring", { count: s.expiring_subscriptions }),
+      to: "/platform/organizations",
+      action: t("dash.reviewOrganizations"),
+      tone: "warning",
+    });
+  const withoutSubscription = rows.filter(
+    (o) => o.status === "active" && !o.currentSubscription,
+  ).length;
+  if (withoutSubscription > 0)
+    attention.push({
+      key: "no-subscription",
+      text: t("dash.attentionNoSubscription", { count: withoutSubscription }),
+      to: "/platform/organizations",
+      action: t("dash.reviewOrganizations"),
+      tone: "warning",
+    });
+  const pastDue = rows.filter((o) => o.currentSubscription?.status === "past_due").length;
+  if (pastDue > 0)
+    attention.push({
+      key: "past-due",
+      text: t("dash.attentionPastDue", { count: pastDue }),
+      to: "/platform/organizations",
+      action: t("dash.reviewOrganizations"),
+      tone: "destructive",
+    });
+
+  const renewals = upcoming(
+    rows.filter((o) => o.currentSubscription),
+    (o) => o.currentSubscription?.period_end,
+    5,
+  ).map(({ item: o, days }) => ({
+    key: o.id,
+    title: orgName(o, lang),
+    subtitle: o.currentSubscription?.plan ? pickName(o.currentSubscription.plan, lang) : o.slug,
+    dateLabel: fmtDate(o.currentSubscription?.period_end, lang),
+    daysLabel:
+      days === 0
+        ? t("dash.renewsToday")
+        : days === 1
+          ? t("dash.renewsTomorrow")
+          : t("dash.renewsInDays", { count: days }),
+    urgent: days <= 30,
+    to: "/platform/organizations/$orgId",
+    params: { orgId: o.id },
+  }));
+
+  const actions: QuickAction[] = [
+    ...(canManage
+      ? [
+          {
+            key: "new",
+            icon: Plus,
+            label: t("platform.newOrganization"),
+            hint: t("dash.newOrganizationHint"),
+            to: "/platform/organizations/new",
+            primary: true,
+          } satisfies QuickAction,
+        ]
+      : []),
+    {
+      key: "organizations",
+      icon: Building2,
+      label: t("platform.organizationsTitle"),
+      hint: t("dash.organizationsHint"),
+      to: "/platform/organizations",
+    },
+  ];
+
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Button asChild variant="outline">
-          <Link to="/platform/organizations">{t("platform.organizationsTitle")}</Link>
-        </Button>
-        {canManage ? (
-          <Button asChild>
-            <Link to="/platform/organizations/new">
-              <Plus className="size-4" aria-hidden />
-              {t("platform.newOrganization")}
-            </Link>
-          </Button>
-        ) : null}
-      </div>
-
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           icon={Building2}
           label={t("platform.totalOrganizations")}
           value={s.total_organizations}
+          delta={seriesDelta(s.growth)}
+          deltaLabel={t("dash.vsLastMonth")}
         />
         <StatCard
           icon={CircleCheck}
           label={t("platform.activeOrganizations")}
           value={s.active_organizations}
+          share={sharePercent(s.active_organizations, s.total_organizations)}
+          shareLabel={shareLabel(s.active_organizations, s.total_organizations)}
+          hint={shareLabel(s.active_organizations, s.total_organizations)}
         />
+        <StatCard
+          icon={CreditCard}
+          label={t("platform.activeSubscriptions")}
+          value={s.active_subscriptions}
+          share={sharePercent(s.active_subscriptions, s.total_organizations)}
+          shareLabel={shareLabel(s.active_subscriptions, s.total_organizations)}
+          hint={shareLabel(s.active_subscriptions, s.total_organizations)}
+        />
+        <StatCard
+          icon={CalendarClock}
+          label={t("platform.expiringSubscriptions")}
+          value={s.expiring_subscriptions}
+          hint={t("platform.expiringHint")}
+          tone={s.expiring_subscriptions > 0 ? "warning" : undefined}
+        />
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-3">
         <StatCard
           icon={CirclePause}
           label={t("platform.suspendedOrganizations")}
@@ -88,48 +195,43 @@ function PlatformContent() {
           label={t("platform.archivedOrganizations")}
           value={s.archived_organizations}
         />
-        <StatCard
-          icon={CreditCard}
-          label={t("platform.activeSubscriptions")}
-          value={s.active_subscriptions}
-        />
-        <StatCard
-          icon={CalendarClock}
-          label={t("platform.expiringSubscriptions")}
-          value={s.expiring_subscriptions}
-          hint={t("platform.expiringHint")}
-          tone={s.expiring_subscriptions > 0 ? "warning" : undefined}
-        />
         <StatCard icon={Users} label={t("platform.totalUsers")} value={s.total_users} />
       </div>
 
-      <div className="grid gap-6 xl:grid-cols-2">
-        <section className="rounded-3xl border bg-card p-6 shadow-[var(--shadow-card)]">
-          <h2 className="font-bold">{t("platform.growth")}</h2>
-          <p className="mt-1 text-sm text-muted-foreground">{t("platform.growthHint")}</p>
-          <div className="mt-6 flex h-36 items-end gap-3" dir="ltr">
-            {s.growth.map((g) => (
-              <div key={g.month} className="flex flex-1 flex-col items-center gap-2">
-                <span className="text-xs font-semibold">{g.count}</span>
-                <div
-                  className="w-full rounded-t-xl bg-primary/80"
-                  style={{ height: `${Math.max(4, (g.count / maxGrowth) * 96)}px` }}
-                  role="img"
-                  aria-label={`${g.month}: ${g.count}`}
-                />
-                <span className="text-[11px] text-muted-foreground">{g.month}</span>
-              </div>
-            ))}
-          </div>
-        </section>
+      <div className="grid items-start gap-6 xl:grid-cols-5">
+        <Panel className="xl:col-span-3">
+          <PanelHeader
+            icon={TrendingUp}
+            title={t("platform.growth")}
+            hint={t("platform.growthHint")}
+          />
+          <MiniBars
+            points={s.growth.map((g) => ({ label: g.month, count: g.count }))}
+            averageLabel={t("dash.monthlyAverage")}
+            formatValue={formatValue}
+          />
+        </Panel>
+        <div className="xl:col-span-2">
+          <AttentionQueue
+            title={t("org.needsAttention")}
+            items={attention}
+            allClearTitle={t("dash.allClear")}
+            allClearHint={t("dash.allClearHint")}
+          />
+        </div>
+      </div>
 
-        <section className="rounded-3xl border bg-card p-6 shadow-[var(--shadow-card)]">
-          <div className="mb-4 flex items-center justify-between gap-3">
-            <h2 className="font-bold">{t("platform.organizationsTitle")}</h2>
-            <Button asChild variant="ghost" size="sm">
-              <Link to="/platform/organizations">{t("platform.organizationsTitle")}</Link>
-            </Button>
-          </div>
+      <div className="grid items-start gap-6 xl:grid-cols-5">
+        <Panel className="xl:col-span-3">
+          <PanelHeader
+            icon={Building2}
+            title={t("dash.latestOrganizations")}
+            action={
+              <Button asChild variant="ghost" size="sm">
+                <Link to="/platform/organizations">{t("dash.viewAll")}</Link>
+              </Button>
+            }
+          />
           {orgs.isLoading ? (
             <LoadingState />
           ) : orgs.isError ? (
@@ -153,13 +255,23 @@ function PlatformContent() {
                   <Link
                     to="/platform/organizations/$orgId"
                     params={{ orgId: o.id }}
-                    className="flex items-center justify-between gap-3 py-3 transition-colors hover:text-primary"
+                    className="flex items-center gap-3 rounded-xl px-2 py-3 transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    <span className="min-w-0">
-                      <span className="block truncate font-semibold">{orgName(o, lang)}</span>
+                    <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-accent text-sm font-bold text-accent-foreground">
+                      {initials(orgName(o, lang))}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-semibold leading-6">
+                        {orgName(o, lang)}
+                      </span>
                       <span className="block truncate text-sm text-muted-foreground" dir="ltr">
                         {o.slug}
                       </span>
+                    </span>
+                    <span className="hidden shrink-0 text-sm text-muted-foreground sm:block">
+                      {o.currentSubscription?.plan
+                        ? pickName(o.currentSubscription.plan, lang)
+                        : t("platform.noPlan")}
                     </span>
                     <OrgStatusBadge status={o.status} />
                   </Link>
@@ -167,7 +279,17 @@ function PlatformContent() {
               ))}
             </ul>
           )}
-        </section>
+        </Panel>
+        <div className="space-y-6 xl:col-span-2">
+          <UpcomingList
+            title={t("dash.upcoming")}
+            hint={t("dash.upcomingHint")}
+            rows={renewals}
+            emptyTitle={t("dash.noUpcoming")}
+            emptyHint={t("dash.noUpcomingHint")}
+          />
+          <QuickActions title={t("org.quickActions")} actions={actions} />
+        </div>
       </div>
     </div>
   );

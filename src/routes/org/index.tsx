@@ -1,15 +1,33 @@
 import { useQuery } from "@tanstack/react-query";
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { Building2, GitBranch, Network, Settings2, TriangleAlert, Zap } from "lucide-react";
+import { createFileRoute } from "@tanstack/react-router";
+import {
+  BookOpenCheck,
+  Building2,
+  ClipboardCheck,
+  CreditCard,
+  GitBranch,
+  GraduationCap,
+  Network,
+  Settings2,
+  Users,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import {
+  AttentionQueue,
+  Panel,
+  QuickActions,
+  UpcomingList,
+  type AttentionItem,
+  type QuickAction,
+} from "@/components/app/dashboard-ui";
 import { ErrorState, LoadingState } from "@/components/app/states";
 import { RequireOrg } from "@/components/org/RequireOrg";
 import { OrgStatusBadge, StatCard } from "@/components/platform/shared";
-import { Button } from "@/components/ui/button";
+import { initials, latest, sharePercent } from "@/lib/dashboard";
 import { hasPerm, ORG_PERMS } from "@/lib/org";
 import { branchesOptions, departmentsOptions, orgProfileOptions } from "@/lib/org-api";
-import { orgName, usePrefs } from "@/lib/prefs";
+import { fmtDate, orgName, usePrefs } from "@/lib/prefs";
 import { useOrgPerms } from "@/lib/session";
 
 export const Route = createFileRoute("/org/")({
@@ -27,7 +45,7 @@ function OrgHomePage() {
 }
 
 function OrgHome({ orgId }: { orgId: string }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { lang } = usePrefs();
   const perms = useOrgPerms(orgId);
   const profile = useQuery(orgProfileOptions(orgId));
@@ -44,117 +62,253 @@ function OrgHome({ orgId }: { orgId: string }) {
 
   const branchRows = branches.data ?? [];
   const departmentRows = departments.data ?? [];
-  const attention: { text: string; to: string; action: string }[] = [];
+  const activeBranches = branchRows.filter((b) => b.status === "active").length;
+  const activeDepartments = departmentRows.filter((d) => d.status === "active").length;
+  const formatValue = (value: number) =>
+    new Intl.NumberFormat(i18n.language === "ar" ? "ar-SD-u-nu-latn" : "en-GB", {
+      maximumFractionDigits: 1,
+    }).format(value);
+  const shareLabel = (part: number, total: number) =>
+    t("dash.shareOfTotal", { percent: formatValue(Math.round(sharePercent(part, total))) });
+
+  const attention: AttentionItem[] = [];
   if (canBranches && !branches.isLoading && branchRows.length === 0)
     attention.push({
+      key: "no-branches",
       text: t("org.noBranchesYet"),
       to: "/org/branches",
       action: t("org.newBranch"),
+      tone: "warning",
     });
   if (canDepartments && !departments.isLoading && departmentRows.length === 0)
     attention.push({
+      key: "no-departments",
       text: t("org.noDepartmentsYet"),
       to: "/org/departments",
       action: t("org.newDepartment"),
+      tone: "warning",
     });
+  const inactiveBranches = branchRows.filter((b) => b.status === "inactive").length;
+  if (canBranches && inactiveBranches > 0)
+    attention.push({
+      key: "inactive-branches",
+      text: t("dash.attentionInactiveBranches", { count: inactiveBranches }),
+      to: "/org/branches",
+      action: t("dash.reviewOrganizations"),
+      tone: "warning",
+    });
+  const inactiveDepartments = departmentRows.filter((d) => d.status === "inactive").length;
+  if (canDepartments && inactiveDepartments > 0)
+    attention.push({
+      key: "inactive-departments",
+      text: t("dash.attentionInactiveDepartments", { count: inactiveDepartments }),
+      to: "/org/departments",
+      action: t("dash.reviewOrganizations"),
+      tone: "warning",
+    });
+
+  const additions = latest(
+    [
+      ...(canBranches
+        ? branchRows.map((b) => ({
+            key: `branch-${b.id}`,
+            title: b.name,
+            subtitle: t("dash.branch"),
+            createdAt: b.created_at,
+            to: "/org/branches",
+          }))
+        : []),
+      ...(canDepartments
+        ? departmentRows.map((d) => ({
+            key: `department-${d.id}`,
+            title: d.name,
+            subtitle: t("dash.department"),
+            createdAt: d.created_at,
+            to: "/org/departments",
+          }))
+        : []),
+    ],
+    (item) => item.createdAt,
+    5,
+  ).map((item) => ({
+    key: item.key,
+    title: item.title,
+    subtitle: item.subtitle,
+    dateLabel: fmtDate(item.createdAt, lang),
+    daysLabel: "",
+    to: item.to,
+  }));
+
+  const actions: QuickAction[] = [
+    {
+      key: "profile",
+      icon: Settings2,
+      label: t("org.openProfile"),
+      hint: t("dash.openProfileHint"),
+      to: "/org/profile",
+    },
+    ...(canBranches
+      ? [
+          {
+            key: "branches",
+            icon: GitBranch,
+            label: t("org.openBranches"),
+            hint: t("dash.openBranchesHint"),
+            to: "/org/branches",
+          } satisfies QuickAction,
+        ]
+      : []),
+    ...(canDepartments
+      ? [
+          {
+            key: "departments",
+            icon: Network,
+            label: t("org.openDepartments"),
+            hint: t("dash.openDepartmentsHint"),
+            to: "/org/departments",
+          } satisfies QuickAction,
+        ]
+      : []),
+    ...(hasPerm(perms.rows, ORG_PERMS.usersView)
+      ? [
+          {
+            key: "users",
+            icon: Users,
+            label: t("dash.openUsers"),
+            hint: t("dash.openUsersHint"),
+            to: "/org/users",
+          } satisfies QuickAction,
+        ]
+      : []),
+    ...(hasPerm(perms.rows, ORG_PERMS.academicsView)
+      ? [
+          {
+            key: "academics",
+            icon: BookOpenCheck,
+            label: t("dash.openAcademics"),
+            hint: t("dash.openAcademicsHint"),
+            to: "/org/academics",
+          } satisfies QuickAction,
+        ]
+      : []),
+    ...(hasPerm(perms.rows, ORG_PERMS.studentsView)
+      ? [
+          {
+            key: "students",
+            icon: GraduationCap,
+            label: t("dash.openStudents"),
+            hint: t("dash.openStudentsHint"),
+            to: "/org/students",
+          } satisfies QuickAction,
+        ]
+      : []),
+    ...(hasPerm(perms.rows, ORG_PERMS.attendanceView)
+      ? [
+          {
+            key: "attendance",
+            icon: ClipboardCheck,
+            label: t("dash.openAttendance"),
+            hint: t("dash.openAttendanceHint"),
+            to: "/org/attendance",
+          } satisfies QuickAction,
+        ]
+      : []),
+    ...(hasPerm(perms.rows, ORG_PERMS.subscriptionsView)
+      ? [
+          {
+            key: "subscription",
+            icon: CreditCard,
+            label: t("dash.openSubscription"),
+            hint: t("dash.openSubscriptionHint"),
+            to: "/org/subscription",
+          } satisfies QuickAction,
+        ]
+      : []),
+  ];
 
   return (
     <div className="space-y-6">
-      <section className="rounded-3xl border bg-card p-6 shadow-[var(--shadow-card)]">
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="grid size-11 place-items-center rounded-2xl bg-accent text-accent-foreground">
-            <Building2 className="size-5" aria-hidden />
+      <Panel className="bg-gradient-to-bl from-card via-card to-accent/60">
+        <div className="flex flex-wrap items-center gap-4">
+          <span className="grid size-14 shrink-0 place-items-center rounded-3xl bg-primary text-lg font-bold text-primary-foreground shadow-[var(--shadow-card)]">
+            {initials(orgName(organization, lang)) || <Building2 className="size-6" aria-hidden />}
           </span>
-          <div className="min-w-0">
-            <h2 className="truncate text-xl font-bold">{orgName(organization, lang)}</h2>
+          <div className="min-w-0 flex-1">
+            <h2 className="truncate text-2xl font-bold leading-8">{orgName(organization, lang)}</h2>
             <p className="text-sm text-muted-foreground" dir="ltr">
               {organization.slug}
             </p>
+            <ul className="mt-3 flex flex-wrap gap-2 text-xs font-medium text-muted-foreground">
+              {[organization.country_code, organization.currency_code, organization.timezone].map(
+                (meta) => (
+                  <li key={meta} className="rounded-full bg-muted px-2.5 py-1" dir="ltr">
+                    {meta}
+                  </li>
+                ),
+              )}
+            </ul>
           </div>
-          <span className="ms-auto">
+          <span className="ms-auto shrink-0">
             <OrgStatusBadge status={organization.status} />
           </span>
         </div>
-      </section>
+      </Panel>
 
-      {attention.length > 0 ? (
-        <section className="rounded-3xl border border-warning/40 bg-card p-6 shadow-[var(--shadow-card)]">
-          <h2 className="flex items-center gap-2 font-bold">
-            <TriangleAlert className="size-5 text-warning" aria-hidden />
-            {t("org.needsAttention")}
-          </h2>
-          <ul className="mt-3 space-y-3">
-            {attention.map((item) => (
-              <li key={item.to} className="flex flex-wrap items-center gap-3">
-                <p className="text-sm leading-6 text-muted-foreground">{item.text}</p>
-                <Button asChild size="sm" className="ms-auto">
-                  <Link to={item.to}>{item.action}</Link>
-                </Button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {canBranches ? (
-          <>
-            <StatCard
-              icon={GitBranch}
-              label={t("org.branchesActive")}
-              value={branchRows.filter((b) => b.status === "active").length}
-            />
-            <StatCard icon={GitBranch} label={t("org.branchesTotal")} value={branchRows.length} />
-          </>
-        ) : null}
-        {canDepartments ? (
-          <>
-            <StatCard
-              icon={Network}
-              label={t("org.departmentsActive")}
-              value={departmentRows.filter((d) => d.status === "active").length}
-            />
-            <StatCard
-              icon={Network}
-              label={t("org.departmentsTotal")}
-              value={departmentRows.length}
-            />
-          </>
-        ) : null}
-      </div>
-
-      <section className="rounded-3xl border bg-card p-6 shadow-[var(--shadow-card)]">
-        <h2 className="mb-4 flex items-center gap-2 font-bold">
-          <span className="grid size-9 place-items-center rounded-xl bg-accent text-accent-foreground">
-            <Zap className="size-4" aria-hidden />
-          </span>
-          {t("org.quickActions")}
-        </h2>
-        <div className="flex flex-wrap gap-3">
-          <Button asChild variant="outline">
-            <Link to="/org/profile">
-              <Settings2 className="size-4" aria-hidden />
-              {t("org.openProfile")}
-            </Link>
-          </Button>
+      {canBranches || canDepartments ? (
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {canBranches ? (
-            <Button asChild variant="outline">
-              <Link to="/org/branches">
-                <GitBranch className="size-4" aria-hidden />
-                {t("org.openBranches")}
-              </Link>
-            </Button>
+            <>
+              <StatCard
+                icon={GitBranch}
+                label={t("org.branchesActive")}
+                value={activeBranches}
+                share={sharePercent(activeBranches, branchRows.length)}
+                shareLabel={shareLabel(activeBranches, branchRows.length)}
+                hint={shareLabel(activeBranches, branchRows.length)}
+              />
+              <StatCard icon={GitBranch} label={t("org.branchesTotal")} value={branchRows.length} />
+            </>
           ) : null}
           {canDepartments ? (
-            <Button asChild variant="outline">
-              <Link to="/org/departments">
-                <Network className="size-4" aria-hidden />
-                {t("org.openDepartments")}
-              </Link>
-            </Button>
+            <>
+              <StatCard
+                icon={Network}
+                label={t("org.departmentsActive")}
+                value={activeDepartments}
+                share={sharePercent(activeDepartments, departmentRows.length)}
+                shareLabel={shareLabel(activeDepartments, departmentRows.length)}
+                hint={shareLabel(activeDepartments, departmentRows.length)}
+              />
+              <StatCard
+                icon={Network}
+                label={t("org.departmentsTotal")}
+                value={departmentRows.length}
+              />
+            </>
           ) : null}
         </div>
-      </section>
+      ) : null}
+
+      <div className="grid items-start gap-6 xl:grid-cols-5">
+        <div className="xl:col-span-3">
+          <QuickActions title={t("org.quickActions")} actions={actions} />
+        </div>
+        <div className="space-y-6 xl:col-span-2">
+          <AttentionQueue
+            title={t("org.needsAttention")}
+            items={attention}
+            allClearTitle={t("dash.allClear")}
+            allClearHint={t("dash.allClearHint")}
+          />
+          <UpcomingList
+            title={t("dash.latestAdditions")}
+            hint={t("dash.latestAdditionsHint")}
+            rows={additions}
+            emptyTitle={t("dash.noAdditions")}
+            emptyHint={t("dash.noAdditionsHint")}
+          />
+        </div>
+      </div>
     </div>
   );
 }
