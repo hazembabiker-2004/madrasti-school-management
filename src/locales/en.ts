@@ -1550,6 +1550,7 @@ export const en = {
     GRADE_LEVEL_NOT_FOUND: "Grade level not found.",
     ENTRY_NOT_FOUND: "The timetable lesson does not exist.",
     TERM_NOT_FOUND: "Term not found.",
+    INVALID_LOGO: "Choose a valid PNG, JPG or WebP image.",
     generic: "Something went wrong. Please try again.",
     FORBIDDEN: "You do not have permission to do this.",
     ALREADY_CLAIMED: "A platform admin has already been assigned.",

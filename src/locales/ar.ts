@@ -1491,6 +1491,7 @@ export const ar = {
     GRADE_LEVEL_NOT_FOUND: "الصف غير موجود.",
     ENTRY_NOT_FOUND: "حصة الجدول غير موجودة.",
     TERM_NOT_FOUND: "الفصل الدراسي غير موجود.",
+    INVALID_LOGO: "اختر صورة PNG أو JPG أو WebP صالحة.",
     generic: "حدث خطأ غير متوقع. حاول مرة أخرى.",
     FORBIDDEN: "ليست لديك صلاحية لتنفيذ هذا الإجراء.",
     ALREADY_CLAIMED: "تم تعيين مدير للمنصة من قبل.",

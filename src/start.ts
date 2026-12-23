@@ -13,6 +13,7 @@ const errorMiddleware = createMiddleware().server(async ({ next }) => {
     console.error(error);
     return new Response(renderErrorPage(), {
       status: 500,
+      // Security headers are added once, by the server entry wrapper.
       headers: { "content-type": "text/html; charset=utf-8" },
     });
   }

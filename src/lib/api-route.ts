@@ -204,6 +204,7 @@ async function readInput(request: Request, method: ApiMethod, params: unknown): 
   let fromRequest: unknown = undefined;
   if (method === "GET" || method === "DELETE") {
     const raw = new URL(request.url).searchParams.get("input");
+    if (raw !== null && raw.length > 8192) throw apiError(413, "Request input too large");
     if (raw !== null) fromRequest = JSON.parse(raw);
   } else {
     const text = await readBody(request);
@@ -312,7 +313,11 @@ function respond(entry: ApiOperationEntry, cors: Record<string, string>) {
         if (!takesNone) raw = {};
       }
       const parsedInput = inputSchema.safeParse(raw);
-      if (!parsedInput.success) return json({ error: "Invalid input", issues: parsedInput.error.issues }, 400);
+      if (!parsedInput.success) {
+        // Schema issues can echo caller input and internal field names.
+        console.warn(`[api] ${operation.name}: invalid input`, parsedInput.error.issues);
+        return json({ error: "Invalid input" }, 400);
+      }
       let input: unknown = parsedInput.data;
       for (let i = picked; i >= 0; i--) {
         const up = older[i]?.up;

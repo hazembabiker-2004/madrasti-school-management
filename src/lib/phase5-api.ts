@@ -2,7 +2,13 @@ import { queryOptions } from "@tanstack/react-query";
 
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
-import { logoPath, type Branding, type SchemeInput } from "@/lib/phase5";
+import {
+  logoPath,
+  sniffLogoType,
+  validateLogoFile,
+  type Branding,
+  type SchemeInput,
+} from "@/lib/phase5";
 import { likeTerm, PAGE_SIZE, unwrap } from "@/lib/session";
 
 export type IdentifierScheme = Tables<"identifier_schemes">;
@@ -379,6 +385,11 @@ export async function signedLogoUrl(path: string): Promise<string | null> {
  * orphan is left behind.
  */
 export async function uploadLogo(orgId: string, file: File, previousPath: string | null) {
+  // Defense in depth at the write boundary: declared type/size plus magic
+  // bytes must agree, whatever the calling form already checked.
+  if (validateLogoFile(file)) throw new Error("INVALID_LOGO");
+  const head = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+  if (sniffLogoType(head) !== file.type) throw new Error("INVALID_LOGO");
   const path = logoPath(orgId, file.type, Date.now());
   const uploaded = await supabase.storage
     .from(LOGO_BUCKET)
