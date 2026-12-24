@@ -42,6 +42,25 @@ export function sessionIdentityChanged(
   return previousUserId !== null && previousUserId !== nextUserId;
 }
 
+/**
+ * Remembers the last session identity seen, independent of any component's
+ * mount cycle. `RequireAuth` keeps one instance at module level: if the gate
+ * unmounts (e.g. the visitor sits on /login) while account A's rows are
+ * cached, and account B signs in from another tab, the gate's first remount
+ * still compares B against A and drops the cache instead of treating B as a
+ * first sight. `observe` returns true when the cache must be dropped.
+ */
+export function createSessionIdentityTracker() {
+  let knownUserId: string | null = null;
+  return {
+    observe(nextUserId: string | null): boolean {
+      const changed = sessionIdentityChanged(knownUserId, nextUserId);
+      knownUserId = nextUserId;
+      return changed;
+    },
+  };
+}
+
 export function isAlreadyClaimed(error: unknown): boolean {
   const message = (error as { message?: unknown } | null)?.message;
   return typeof message === "string" && message.includes("ALREADY_CLAIMED");
