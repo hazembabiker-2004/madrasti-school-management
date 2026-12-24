@@ -1,3 +1,7 @@
+import {
+  NotoSansArabic_400Regular,
+  NotoSansArabic_700Bold,
+} from "@expo-google-fonts/noto-sans-arabic";
 import { useFonts } from "expo-font";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
@@ -9,12 +13,14 @@ import { SessionProvider } from "@/lib/madrasti/session";
 
 export default function RootLayout() {
   const colors = useMadrastiColors();
-  // Bundled Arabic font (OFL-1.1, see assets/fonts/README.md). If loading
-  // fails the app still renders with the platform Arabic fallback rather
-  // than hanging on a blank screen.
+  // Arabic font from @expo-google-fonts/noto-sans-arabic (OFL-1.1, see
+  // assets/fonts/README.md), registered under the family names used by
+  // components/madrasti/ui.tsx. If loading fails the app still renders
+  // with the platform Arabic fallback rather than hanging on a blank
+  // screen.
   const [fontsLoaded, fontError] = useFonts({
-    NotoSansArabic: require("../assets/fonts/NotoSansArabic-Regular.ttf"),
-    "NotoSansArabic-Bold": require("../assets/fonts/NotoSansArabic-Bold.ttf"),
+    NotoSansArabic: NotoSansArabic_400Regular,
+    "NotoSansArabic-Bold": NotoSansArabic_700Bold,
   });
 
   if (!fontsLoaded && !fontError) {

@@ -1,7 +1,7 @@
 // Wave-2 component tests (independent Unit Testing): shared states, brand,
 // status badges, school/platform shared widgets and the ui primitives they
 // are built from. No network, no live browser: jsdom + Testing Library only.
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { Building2 } from "lucide-react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -42,12 +42,24 @@ import i18n from "@/lib/i18n";
 import { ar } from "@/locales/ar";
 import { en } from "@/locales/en";
 
+// i18next emits `languageChanged` even when the language is unchanged, and
+// react-i18next subscribers re-render on it. The afterEach hook runs before
+// Testing Library's auto-cleanup unmounts the tree, so an unwrapped
+// changeLanguage updates still-mounted components outside act(...) and React
+// warns. Wrap every language switch in act so the update is flushed as part
+// of the test, exactly as a user-driven language change would be.
+const setLanguage = async (lng: "ar" | "en") => {
+  await act(async () => {
+    await i18n.changeLanguage(lng);
+  });
+};
+
 beforeEach(async () => {
-  await i18n.changeLanguage("ar");
+  await setLanguage("ar");
 });
 
 afterEach(async () => {
-  await i18n.changeLanguage("ar");
+  await setLanguage("ar");
 });
 
 describe("shared states (loading / empty / error)", () => {
@@ -95,7 +107,7 @@ describe("Brand", () => {
   });
 
   it("renders an explicit subtitle and follows the active language", async () => {
-    await i18n.changeLanguage("en");
+    await setLanguage("en");
     render(<Brand subtitle="Khartoum branch" />);
     expect(screen.getByText(en.common.appName)).toBeInTheDocument();
     expect(screen.getByText("Khartoum branch")).toBeInTheDocument();

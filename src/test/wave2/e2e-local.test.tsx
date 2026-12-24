@@ -5,7 +5,7 @@
 // invitation claiming, navigation, RPC argument mapping, error unwrapping
 // and multi-step money/attendance flows — without contacting any server.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ComponentType } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -195,8 +195,17 @@ function fillLogin(email: string, password: string) {
   fireEvent.change(screen.getByLabelText(ar.auth.password), { target: { value: password } });
 }
 
+// Wrap language switches in act(...): i18next emits `languageChanged` even
+// when unchanged, and still-mounted subscribers re-render on it outside
+// act(...) otherwise (React warning). Same pattern as components.test.tsx.
+const setLanguage = async (lng: "ar" | "en") => {
+  await act(async () => {
+    await i18n.changeLanguage(lng);
+  });
+};
+
 beforeEach(async () => {
-  await i18n.changeLanguage("ar");
+  await setLanguage("ar");
   fake.state.rpcCalls = [];
   fake.state.feeItems.clear();
   fake.state.invoices.clear();

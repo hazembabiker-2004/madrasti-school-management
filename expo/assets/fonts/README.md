@@ -1,22 +1,23 @@
-# Bundled Arabic font
+# Arabic font
 
-`NotoSansArabic-Regular.ttf` and `NotoSansArabic-Bold.ttf` are Noto Sans
-Arabic, licensed under the SIL Open Font License 1.1 (OFL-1.1), bundled
-so Arabic text renders identically offline on Android and iOS instead of
-depending on each platform's fallback font. They are loaded in
-`app/_layout.tsx` via `expo-font` and referenced through the
-`fontFamily` tokens in `components/madrasti/ui.tsx`.
+Noto Sans Arabic comes from the `@expo-google-fonts/noto-sans-arabic`
+package (SIL Open Font License 1.1, OFL-1.1), not from font binaries
+committed to this repository. There are no `.ttf` files under
+`assets/fonts/` in the repository, so a fresh clone and an EAS build
+need nothing beyond `bun install`.
+
+`app/_layout.tsx` loads `NotoSansArabic_400Regular` and
+`NotoSansArabic_700Bold` from the package via `expo-font`'s
+`useFonts`, registered under the family names `NotoSansArabic` and
+`NotoSansArabic-Bold` that the `fontFamily` tokens in
+`components/madrasti/ui.tsx` reference. Arabic text therefore renders
+identically offline on Android and iOS instead of depending on each
+platform's fallback font.
 
 Notes for the release owner:
 
 - The web app uses IBM Plex Sans Arabic (Google Fonts). Switching the
-  app to the same family means adding the
-  `@expo-google-fonts/ibm-plex-sans-arabic` dependency (or licensed
-  IBM Plex files) and changing the two `require` paths and family
-  names — see `docs/expo-parity.md`. That is a product decision, not a
-  code blocker.
-- These are binary files. The text-only GitHub snapshot push used for
-  this repository cannot carry them (the same limitation the generated
-  icon PNG works around in `scripts/generate-icon.mjs`), so they must
-  reach the repository through a normal git commit before an EAS build
-  from a fresh clone. A build from this working tree includes them.
+  app to the same family means swapping this package for
+  `@expo-google-fonts/ibm-plex-sans-arabic` and changing the two
+  imports in `app/_layout.tsx` — see `docs/expo-parity.md`. That is a
+  product decision, not a code blocker.

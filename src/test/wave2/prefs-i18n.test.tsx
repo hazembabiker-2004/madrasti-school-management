@@ -52,9 +52,18 @@ function sourceFiles(dir: string): string[] {
   });
 }
 
+// Wrap language switches in act(...): i18next emits `languageChanged` even
+// when unchanged, and still-mounted subscribers re-render on it outside
+// act(...) otherwise (React warning). Same pattern as components.test.tsx.
+const setLanguage = async (lng: "ar" | "en") => {
+  await act(async () => {
+    await i18n.changeLanguage(lng);
+  });
+};
+
 beforeEach(async () => {
   localStorage.clear();
-  await i18n.changeLanguage("ar");
+  await setLanguage("ar");
   usePrefs.setState({ lang: "ar", theme: "light" });
   document.documentElement.lang = "ar";
   document.documentElement.dir = "rtl";
@@ -62,7 +71,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await i18n.changeLanguage("ar");
+  await setLanguage("ar");
 });
 
 describe("i18n contract (ar is the default and the fallback)", () => {
@@ -131,7 +140,7 @@ describe("i18n contract (ar is the default and the fallback)", () => {
 
   it("resolves a known key in both languages through the real i18n instance", async () => {
     expect(i18n.t("common.appName")).toBe(ar.common.appName);
-    await i18n.changeLanguage("en");
+    await setLanguage("en");
     expect(i18n.t("common.appName")).toBe(en.common.appName);
   });
 });
