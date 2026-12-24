@@ -105,6 +105,11 @@ const ar = {
     "أنت مسجّل حالياً بـ{current}. هذا الرابط سيُدخلك بحساب مختلف ({incoming}) ويستبدل جلستك الحالية. تابع فقط إن كان هذا حسابك وطلبت الرابط بنفسك.",
   setPasswordConfirmUnknown:
     "أنت مسجّل حالياً بـ{current}. هذا الرابط سيُدخلك بحساب آخر ويستبدل جلستك الحالية. تابع فقط إن كنت طلبت الرابط بنفسك لهذا الحساب.",
+  setPasswordConfirmSessionKnown:
+    "لديك جلسة قائمة حالياً. هذا الرابط سيُدخلك بحساب مختلف ({incoming}) ويستبدل جلستك الحالية. تابع فقط إن كان هذا حسابك وطلبت الرابط بنفسك.",
+  setPasswordConfirmSessionUnknown:
+    "لديك جلسة قائمة حالياً. هذا الرابط سيُدخلك بحساب آخر ويستبدل جلستك الحالية. تابع فقط إن كنت طلبت الرابط بنفسك لهذا الحساب.",
+  setPasswordLinkQueued: "وصل رابط آخر وينتظر: سيُعرض بعد حسم الرابط الحالي، ولن يحلّ محلّه صامتاً.",
   setPasswordConfirmFreshKnown:
     "هذا الرابط سيُدخلك بحساب ({incoming}) لتعيين كلمة مروره. تابع فقط إن كان هذا حسابك وطلبت الرابط أو الدعوة بنفسك؛ إن وصلك من شخص آخر فألغِ ولا تُدخل كلمة مرور.",
   setPasswordConfirmFreshUnknown:
@@ -254,6 +259,12 @@ const en: Record<MessageKey, string> = {
     "You are currently signed in as {current}. This link will sign you in as a different account ({incoming}) and replace your current session. Continue only if this is your account and you requested the link yourself.",
   setPasswordConfirmUnknown:
     "You are currently signed in as {current}. This link will sign you in as another account and replace your current session. Continue only if you requested this link yourself for that account.",
+  setPasswordConfirmSessionKnown:
+    "You already have an active session. This link will sign you in as a different account ({incoming}) and replace your current session. Continue only if this is your account and you requested the link yourself.",
+  setPasswordConfirmSessionUnknown:
+    "You already have an active session. This link will sign you in as another account and replace your current session. Continue only if you requested this link yourself for that account.",
+  setPasswordLinkQueued:
+    "Another link arrived and is waiting: it will be shown after you decide on the current link, never silently replacing it.",
   setPasswordConfirmFreshKnown:
     "This link will sign you in as ({incoming}) to set its password. Continue only if this is your account and you requested the link or invitation yourself; if someone else sent it, cancel and do not enter a password.",
   setPasswordConfirmFreshUnknown:

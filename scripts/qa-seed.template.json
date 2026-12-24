@@ -1,0 +1,244 @@
+{
+  "authUsers": [
+    {
+      "email": "qa300-owner-a@example.invalid",
+      "id": "QA300-PLACEHOLDER-USER-OWNER-A",
+      "key": "QA300-USER-OWNER-A"
+    },
+    {
+      "email": "qa300-admin-a@example.invalid",
+      "id": "QA300-PLACEHOLDER-USER-ADMIN-A",
+      "key": "QA300-USER-ADMIN-A"
+    },
+    {
+      "email": "qa300-academic-admin-a@example.invalid",
+      "id": "QA300-PLACEHOLDER-USER-ACADEMIC-ADMIN-A",
+      "key": "QA300-USER-ACADEMIC-ADMIN-A"
+    },
+    {
+      "email": "qa300-branch-manager-a@example.invalid",
+      "id": "QA300-PLACEHOLDER-USER-BRANCH-MANAGER-A",
+      "key": "QA300-USER-BRANCH-MANAGER-A"
+    },
+    {
+      "email": "qa300-accountant-a@example.invalid",
+      "id": "QA300-PLACEHOLDER-USER-ACCOUNTANT-A",
+      "key": "QA300-USER-ACCOUNTANT-A"
+    },
+    {
+      "email": "qa300-registrar-a@example.invalid",
+      "id": "QA300-PLACEHOLDER-USER-REGISTRAR-A",
+      "key": "QA300-USER-REGISTRAR-A"
+    },
+    {
+      "email": "qa300-teacher-a@example.invalid",
+      "id": "QA300-PLACEHOLDER-USER-TEACHER-A",
+      "key": "QA300-USER-TEACHER-A"
+    },
+    {
+      "email": "qa300-viewer-a@example.invalid",
+      "id": "QA300-PLACEHOLDER-USER-VIEWER-A",
+      "key": "QA300-USER-VIEWER-A"
+    },
+    {
+      "email": "qa300-owner-b@example.invalid",
+      "id": "QA300-PLACEHOLDER-USER-OWNER-B",
+      "key": "QA300-USER-OWNER-B"
+    },
+    {
+      "email": "qa300-branch-manager-b@example.invalid",
+      "id": "QA300-PLACEHOLDER-USER-BRANCH-MANAGER-B",
+      "key": "QA300-USER-BRANCH-MANAGER-B"
+    },
+    {
+      "email": "qa300-viewer-b@example.invalid",
+      "id": "QA300-PLACEHOLDER-USER-VIEWER-B",
+      "key": "QA300-USER-VIEWER-B"
+    },
+    {
+      "email": "qa300-no-role@example.invalid",
+      "id": "QA300-PLACEHOLDER-USER-NO-ROLE",
+      "key": "QA300-USER-NO-ROLE"
+    }
+  ],
+  "identities": [
+    {
+      "authUserKey": null,
+      "branchKey": null,
+      "key": "QA300-IDENTITY-PLATFORM-ADMIN",
+      "kind": "platform_admin",
+      "organizationKey": null,
+      "role": "platform_super_admin",
+      "scope": "platform"
+    },
+    {
+      "authUserKey": "QA300-USER-OWNER-A",
+      "branchKey": null,
+      "key": "QA300-IDENTITY-OWNER-A",
+      "kind": "org_role",
+      "organizationKey": "QA300-ORG-A",
+      "role": "owner",
+      "scope": "organization"
+    },
+    {
+      "authUserKey": "QA300-USER-ADMIN-A",
+      "branchKey": null,
+      "key": "QA300-IDENTITY-ADMIN-A",
+      "kind": "org_role",
+      "organizationKey": "QA300-ORG-A",
+      "role": "admin",
+      "scope": "organization"
+    },
+    {
+      "authUserKey": "QA300-USER-ACADEMIC-ADMIN-A",
+      "branchKey": null,
+      "key": "QA300-IDENTITY-ACADEMIC-ADMIN-A",
+      "kind": "org_role",
+      "organizationKey": "QA300-ORG-A",
+      "role": "academic_admin",
+      "scope": "organization"
+    },
+    {
+      "authUserKey": "QA300-USER-BRANCH-MANAGER-A",
+      "branchKey": "QA300-BRANCH-A1",
+      "key": "QA300-IDENTITY-BRANCH-MANAGER-A",
+      "kind": "org_role",
+      "organizationKey": "QA300-ORG-A",
+      "role": "branch_manager",
+      "scope": "branch"
+    },
+    {
+      "authUserKey": "QA300-USER-ACCOUNTANT-A",
+      "branchKey": null,
+      "key": "QA300-IDENTITY-ACCOUNTANT-A",
+      "kind": "org_role",
+      "organizationKey": "QA300-ORG-A",
+      "role": "accountant",
+      "scope": "organization"
+    },
+    {
+      "authUserKey": "QA300-USER-REGISTRAR-A",
+      "branchKey": null,
+      "key": "QA300-IDENTITY-REGISTRAR-A",
+      "kind": "org_role",
+      "organizationKey": "QA300-ORG-A",
+      "role": "registrar",
+      "scope": "organization"
+    },
+    {
+      "authUserKey": "QA300-USER-TEACHER-A",
+      "branchKey": "QA300-BRANCH-A2",
+      "key": "QA300-IDENTITY-TEACHER-A",
+      "kind": "org_role",
+      "organizationKey": "QA300-ORG-A",
+      "role": "teacher",
+      "scope": "branch"
+    },
+    {
+      "authUserKey": "QA300-USER-VIEWER-A",
+      "branchKey": null,
+      "key": "QA300-IDENTITY-VIEWER-A",
+      "kind": "org_role",
+      "organizationKey": "QA300-ORG-A",
+      "role": "viewer",
+      "scope": "organization"
+    },
+    {
+      "authUserKey": "QA300-USER-OWNER-B",
+      "branchKey": null,
+      "key": "QA300-IDENTITY-OWNER-B",
+      "kind": "org_role",
+      "organizationKey": "QA300-ORG-B",
+      "role": "owner",
+      "scope": "organization"
+    },
+    {
+      "authUserKey": "QA300-USER-BRANCH-MANAGER-B",
+      "branchKey": "QA300-BRANCH-B1",
+      "key": "QA300-IDENTITY-BRANCH-MANAGER-B",
+      "kind": "org_role",
+      "organizationKey": "QA300-ORG-B",
+      "role": "branch_manager",
+      "scope": "branch"
+    },
+    {
+      "authUserKey": "QA300-USER-VIEWER-B",
+      "branchKey": null,
+      "key": "QA300-IDENTITY-VIEWER-B",
+      "kind": "org_role",
+      "organizationKey": "QA300-ORG-B",
+      "role": "viewer",
+      "scope": "organization"
+    },
+    {
+      "authUserKey": "QA300-USER-NO-ROLE",
+      "branchKey": null,
+      "key": "QA300-IDENTITY-NO-ROLE",
+      "kind": "no_role",
+      "organizationKey": null,
+      "role": null,
+      "scope": "none"
+    },
+    {
+      "authUserKey": null,
+      "branchKey": null,
+      "key": "QA300-IDENTITY-ANONYMOUS",
+      "kind": "anonymous",
+      "organizationKey": null,
+      "role": null,
+      "scope": "none"
+    }
+  ],
+  "organizations": [
+    {
+      "branches": [
+        { "key": "QA300-BRANCH-A1", "name": "QA300-فرع أ1" },
+        { "key": "QA300-BRANCH-A2", "name": "QA300-فرع أ2" }
+      ],
+      "counts": {
+        "attendanceSheets": 1,
+        "branches": 2,
+        "classrooms": 3,
+        "invoices": 10,
+        "logoObjects": 1,
+        "notifications": 1,
+        "staff": 5,
+        "students": 30,
+        "studentsPerBranch": 15,
+        "timetableWeeks": 1
+      },
+      "dataMarker": "QA300-A",
+      "id": "QA300-PLACEHOLDER-ORG-A",
+      "key": "QA300-ORG-A",
+      "name": "QA300-مدرسة أ",
+      "plan": "growth",
+      "slug": "qa300-org-a"
+    },
+    {
+      "branches": [
+        { "key": "QA300-BRANCH-B1", "name": "QA300-فرع ب1" },
+        { "key": "QA300-BRANCH-B2", "name": "QA300-فرع ب2" }
+      ],
+      "counts": {
+        "attendanceSheets": 1,
+        "branches": 2,
+        "classrooms": 3,
+        "invoices": 10,
+        "logoObjects": 1,
+        "notifications": 1,
+        "staff": 5,
+        "students": 30,
+        "studentsPerBranch": 15,
+        "timetableWeeks": 1
+      },
+      "dataMarker": "QA300-B",
+      "id": "QA300-PLACEHOLDER-ORG-B",
+      "key": "QA300-ORG-B",
+      "name": "QA300-مدرسة ب",
+      "plan": "growth",
+      "slug": "qa300-org-b"
+    }
+  ],
+  "schema": "qa300-seed/v1",
+  "seedKey": "QA300-SEED-001"
+}

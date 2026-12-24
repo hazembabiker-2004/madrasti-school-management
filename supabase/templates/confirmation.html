@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <meta name="supported-color-schemes" content="light" />
+    <title>تأكيد بريدك في مدرستي</title>
+  </head>
+  <body style="margin: 0; padding: 0; background-color: #f6f1e7">
+    <div style="display: none; max-height: 0; overflow: hidden; opacity: 0">
+      أكّد بريدك الإلكتروني لإكمال إعداد حسابك في مدرستي.
+    </div>
+    <table
+      role="presentation"
+      width="100%"
+      cellpadding="0"
+      cellspacing="0"
+      style="background-color: #f6f1e7; padding: 24px 12px"
+    >
+      <tr>
+        <td align="center">
+          <table
+            role="presentation"
+            dir="rtl"
+            width="560"
+            cellpadding="0"
+            cellspacing="0"
+            style="
+              max-width: 560px;
+              width: 100%;
+              background-color: #fffdf8;
+              border: 1px solid #d8cfbb;
+              border-radius: 10px;
+              overflow: hidden;
+              font-family: &quot;IBM Plex Sans Arabic&quot;, Tahoma, Arial, sans-serif;
+              color: #1e2b26;
+              text-align: right;
+            "
+          >
+            <tr>
+              <td
+                style="
+                  background-color: #173b2a;
+                  padding: 20px 28px;
+                  border-bottom: 3px double #8a6414;
+                "
+              >
+                <span
+                  style="
+                    display: inline-block;
+                    width: 34px;
+                    height: 34px;
+                    line-height: 34px;
+                    text-align: center;
+                    border: 1px solid #d9b45c;
+                    border-radius: 6px;
+                    color: #fffdf8;
+                    font-size: 20px;
+                    font-weight: 700;
+                    vertical-align: middle;
+                  "
+                  >م</span
+                >
+                <span
+                  style="color: #fffdf8; font-size: 20px; font-weight: 700; vertical-align: middle"
+                  >&nbsp;مدرستي</span
+                >
+                <span style="color: #b9c2b4; font-size: 13px; vertical-align: middle"
+                  >&nbsp;| دفتر المدرسة</span
+                >
+              </td>
+            </tr>
+            <tr>
+              <td style="padding: 28px; border-right: 2px solid #a83a28">
+                <p style="margin: 0 0 14px">
+                  <span
+                    style="
+                      display: inline-block;
+                      border: 1.5px solid #a83a28;
+                      border-radius: 6px;
+                      color: #a83a28;
+                      font-size: 12px;
+                      font-weight: 700;
+                      padding: 3px 10px;
+                    "
+                    >تأكيد البريد</span
+                  >
+                </p>
+                <h1 style="margin: 0 0 14px; font-size: 24px; line-height: 1.5; color: #173b2a">
+                  أكّد بريدك الإلكتروني
+                </h1>
+                <p style="margin: 0 0 12px; font-size: 16px; line-height: 1.9">
+                  لإكمال إعداد حسابك في «مدرستي»، أكّد أن هذا البريد يخصّك بالضغط على الزر التالي. بعد
+                  التأكيد تستطيع تسجيل الدخول ومتابعة شؤون مدرستك.
+                </p>
+                <p style="margin: 0 0 22px; font-size: 14px; line-height: 1.8; color: #4f5d54">
+                  هذا الرابط مخصّص للبريد
+                  <span dir="ltr" style="unicode-bidi: embed">{{ .Email }}</span>، فلا تشاركه مع أي
+                  شخص آخر. قد تنتهي صلاحيته، وعندها اطلب رابطاً جديداً من إدارة مدرستك.
+                </p>
+                <p style="margin: 0 0 22px">
+                  <a
+                    href="{{ .ConfirmationURL }}"
+                    style="
+                      display: inline-block;
+                      background-color: #175c3a;
+                      color: #fffdf8;
+                      font-size: 16px;
+                      font-weight: 700;
+                      text-decoration: none;
+                      padding: 13px 30px;
+                      border-radius: 6px;
+                    "
+                    >تأكيد البريد الإلكتروني</a
+                  >
+                </p>
+                <p style="margin: 0 0 8px; font-size: 13px; line-height: 1.8; color: #4f5d54">
+                  إن لم يعمل الزر، انسخ هذا الرابط والصقه في متصفحك:
+                </p>
+                <p
+                  dir="ltr"
+                  style="
+                    margin: 0 0 22px;
+                    font-size: 12px;
+                    line-height: 1.7;
+                    word-break: break-all;
+                    text-align: left;
+                  "
+                >
+                  <a href="{{ .ConfirmationURL }}" style="color: #175c3a">{{ .ConfirmationURL }}</a>
+                </p>
+                <p
+                  style="
+                    margin: 0;
+                    padding-top: 16px;
+                    border-top: 1px solid #e4dcc8;
+                    font-size: 14px;
+                    line-height: 1.9;
+                    color: #4f5d54;
+                  "
+                >
+                  إن لم تطلب إنشاء حساب أو تأكيد هذا البريد، تجاهل هذه الرسالة ولن يتغيّر شيء في
+                  حسابك.
+                </p>
+              </td>
+            </tr>
+            <tr>
+              <td
+                style="
+                  padding: 16px 28px;
+                  background-color: #f6f1e7;
+                  border-top: 3px double #8a6414;
+                  font-size: 12px;
+                  line-height: 1.8;
+                  color: #4f5d54;
+                "
+              >
+                <a
+                  href="{{ .SiteURL }}"
+                  style="color: #175c3a; font-weight: 700; text-decoration: none"
+                  >مدرستي | Madrasti</a
+                >
+                &nbsp;·&nbsp;<span dir="ltr" lang="en"
+                  >Confirm your email address to finish setting up your Madrasti account.</span
+                >
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>

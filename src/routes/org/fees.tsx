@@ -2296,10 +2296,13 @@ function StatementDialog({
             {t("finance.close")}
           </Button>
           <Button
-            disabled={
-              (invoices.length === 0 && payments.length === 0) ||
-              (Boolean(selected) && (lines.isPending || lines.isError))
-            }
+            // Product decision (g31-01, documented in teamA report):
+            // an official zero-balance statement IS printable -- a
+            // guardian may need proof of no dues. The sheet is
+            // explicit, not blank: letterhead, student, zero balance,
+            // and the printed "no invoices" / "no payments" states.
+            // Only unresolved invoice lines still block printing.
+            disabled={Boolean(selected) && (lines.isPending || lines.isError)}
             onClick={() => window.print()}
           >
             <Printer className="me-2 size-4" />

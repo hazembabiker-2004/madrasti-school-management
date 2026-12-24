@@ -1,0 +1,37 @@
+# gitleaks configuration for the CI secret-scan job (stage 1: only the
+# commits a PR/push introduces) and for the local pre-commit hook when
+# gitleaks is installed. Default rules stay fully on; the allowlist
+# below is deliberately narrow:
+#   - the two throwaway Postgres lines of the disposable CI service
+#     container in .github/workflows/ci.yml, matched as whole lines
+#     (anchored at both ends) so the rest of ci.yml stays scanned.
+# There is intentionally NO path exemption for the .env.example
+# files: by repository rule they hold variable names with empty
+# values, so they scan clean on their own, and exempting the path
+# would let a real secret renamed into .env.example pass both the
+# pre-commit name guard and this scan. Verified locally 2026-12-24
+# with the pinned gitleaks: both example files plus the two CI
+# lines scan clean, and a dummy token appended to .env.example is
+# caught (redacted) precisely because the path is not exempt.
+# The two lines are also NOT path-scoped to ci.yml, deliberately:
+# probed locally 2026-12-24 with the pinned 8.30.1, adding
+# paths + condition = "AND" to an allowlist exempts the whole file
+# at fragment intake (a non-matching regex still passed), which is
+# wider, not narrower. The anchored whole-line regexes alone are
+# the narrowest form this version honours: a second secret appended
+# on the same line is caught (probed), and the exact dummy lines
+# are the only thing exempt anywhere.
+# Widening this list needs a Tech Lead review with the false positive
+# shown redacted; never allowlist a real credential pattern.
+title = "Madrasti gitleaks (stage 1)"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Disposable CI Postgres lines only, whole-line anchored"
+regexTarget = "line"
+regexes = [
+  '''^\s*POSTGRES_PASSWORD:\s*postgres\s*$''',
+  '''^\s*DATABASE_URL:\s*postgres://postgres:postgres@localhost:5432/postgres\s*$''',
+]

@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Madrasti pre-commit hook: the early, local layer against committing
+# secrets. Install once per clone (documented in docs/ci.md):
+#
+#   git config core.hooksPath scripts
+#
+# It rejects staging any env file in any directory: ".env*" names
+# (including ".envrc"), "*.env" / "*.env.*" names (e.g. "prod.env",
+# "secrets.env.local"), in any letter case (".ENV" counts) — except
+# names ending in ".env.example", whose staged content is then
+# checked line by line: blank lines, comments and "NAME=" with an
+# empty value only (the exact file a pasted real value lands in by
+# mistake; gitleaks also scans it, the allowlist grants no path
+# exemption). Staged
+# deletions are allowed: removing an env file is the cleanup path,
+# not a leak. If gitleaks is installed it also scans the staged
+# changes with the same narrow allowlist CI uses
+# (.github/gitleaks.toml) and --redact, so no matched value prints.
+#
+# Fail closed: if git cannot list the staged files, or gitleaks is
+# present and errors or finds a leak, the commit is refused. A missing
+# gitleaks only skips the scan layer (with a notice) — the env-name
+# guard above always runs, and the CI secret-scan job is the binding
+# gate. Like every local hook this can be bypassed with --no-verify;
+# that is why CI re-checks the same range.
+set -euo pipefail
+
+repo_root="$(git rev-parse --show-toplevel)"
+
+# List staged paths NUL-separated into a temp file first: reading
+# from a process substitution would swallow a `git diff` failure
+# (bash does not propagate its exit status) and wave the commit
+# through with an empty list. Fail closed instead.
+staged_file="$(mktemp)"
+trap 'rm -f "${staged_file}"' EXIT
+if ! git diff --cached --name-only --diff-filter=ACMRT -z >"${staged_file}"; then
+  echo "pre-commit: cannot list staged files; refusing the commit (fail closed)." >&2
+  exit 1
+fi
+
+staged=()
+while IFS= read -r -d '' path; do
+  staged+=("${path}")
+done <"${staged_file}"
+
+rejected=0
+example_file="$(mktemp)"
+trap 'rm -f "${staged_file}" "${example_file}"' EXIT
+for path in ${staged[@]+"${staged[@]}"}; do
+  base="${path##*/}"
+  lower="$(printf '%s' "${base}" | tr '[:upper:]' '[:lower:]')"
+  case "${lower}" in
+    .env.example | *.env.example)
+      # Names only, checked against the staged blob (":path"), not
+      # the worktree: what is committed is what is checked. Any
+      # non-empty value, malformed line or unreadable blob refuses
+      # the commit; the offending line itself is never printed.
+      if ! git show ":${path}" >"${example_file}" 2>/dev/null; then
+        echo "pre-commit: cannot read staged '${path}'; refusing the commit (fail closed)." >&2
+        rejected=1
+        continue
+      fi
+      line_no=0
+      while IFS= read -r line || [ -n "${line}" ]; do
+        line_no=$((line_no + 1))
+        line="${line%$'\r'}"
+        case "${line}" in
+          '' | '#'*) ;;
+          *)
+            if ! printf '%s' "${line}" |
+              grep -Eq '^[[:space:]]*$|^[[:space:]]*#|^[[:space:]]*(export[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*=[[:space:]]*$'; then
+              echo "pre-commit: refusing to commit '${path}' line ${line_no}: *.env.example holds variable names with empty values only." >&2
+              rejected=1
+            fi
+            ;;
+        esac
+      done <"${example_file}"
+      ;;
+    .env* | *.env | *.env.*)
+      echo "pre-commit: refusing to commit '${path}': env files stay out of git (only *.env.example, names without values, is allowed)." >&2
+      rejected=1
+      ;;
+  esac
+done
+if [ "${rejected}" -ne 0 ]; then
+  exit 1
+fi
+
+if command -v gitleaks >/dev/null 2>&1; then
+  config_args=()
+  if [ -f "${repo_root}/.github/gitleaks.toml" ]; then
+    config_args=(--config "${repo_root}/.github/gitleaks.toml")
+  fi
+  gitleaks git --pre-commit --staged --no-banner --redact --exit-code 1 \
+    ${config_args[@]+"${config_args[@]}"} "${repo_root}"
+else
+  echo "pre-commit: gitleaks not installed; env-name guard ran, staged secret scan skipped (CI secret-scan still applies)." >&2
+fi

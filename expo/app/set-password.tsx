@@ -46,6 +46,16 @@ import { supabase } from "@/lib/madrasti/supabase";
  *    on the project's SMTP/site-url configuration, which is an operator
  *    step outside this screen.
  */
+type PendingLink = {
+  link: NonNullable<AuthLink>;
+  // Explicit session-existence flag: an existing user may have no
+  // e-mail on the session, and that must never read as a fresh
+  // sign-in. currentEmail is display-only.
+  hasExistingUser: boolean;
+  currentEmail: string;
+  incomingEmail: string | null;
+};
+
 export default function SetPasswordScreen() {
   const { locale, configured, session, ready } = useSession();
   const colors = useMadrastiColors();
@@ -58,13 +68,20 @@ export default function SetPasswordScreen() {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [requested, setRequested] = useState(false);
-  const [pending, setPending] = useState<{
-    link: NonNullable<AuthLink>;
-    currentEmail: string;
-    incomingEmail: string | null;
-  } | null>(null);
+  const [pending, setPending] = useState<PendingLink | null>(null);
+  const [queuedLinks, setQueuedLinks] = useState(0);
   const seenUrls = useRef(new Set<string>());
   const linkQueue = useRef<Promise<void>>(Promise.resolve());
+  // Mirrors of pending/waiting for the serialized queue tasks, which
+  // run outside render and must see the latest confirmation state.
+  const pendingRef = useRef<PendingLink | null>(null);
+  const waitingUrlsRef = useRef<string[]>([]);
+  const aliveRef = useRef(true);
+
+  function updatePending(next: PendingLink | null) {
+    pendingRef.current = next;
+    setPending(next);
+  }
 
   async function consumeLink(link: NonNullable<AuthLink>) {
     const incoming = link.kind === "tokens" ? decodeAuthTokenIdentity(link.accessToken) : null;
@@ -82,57 +99,96 @@ export default function SetPasswordScreen() {
     // server actually signed in; a forged token payload ends here.
     if (result.error || !user || (incoming && user.id !== incoming.userId)) {
       if (!result.error && user) await supabase.auth.signOut({ scope: "local" });
-      setPending(null);
+      updatePending(null);
       setLinkState("failed");
       return;
     }
-    setPending(null);
+    updatePending(null);
     setLinkState("none");
   }
 
-  useEffect(() => {
-    let alive = true;
-    async function handle(url: string | null | undefined) {
-      if (url) {
-        if (seenUrls.current.has(url)) return;
-        seenUrls.current.add(url);
-      }
-      const link = parseAuthLink(url);
-      if (!link) {
-        if (!alive) return;
-        if (looksLikeAuthLink(url)) setLinkState("failed");
-        else setLinkState((state) => (state === "checking" ? "none" : state));
-        return;
-      }
-      const { data } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
-      if (!alive) return;
-      const existing = data.session?.user ?? null;
-      const incoming = link.kind === "tokens" ? decodeAuthTokenIdentity(link.accessToken) : null;
-      if (authLinkNeedsConfirmation(existing?.id, incoming)) {
-        setPending({
-          link,
-          currentEmail: existing?.email ?? "",
-          incomingEmail: incoming?.email ?? null,
-        });
-        setLinkState("none");
-        return;
-      }
-      await consumeLink(link);
+  async function processLink(url: string | null | undefined) {
+    const link = parseAuthLink(url);
+    if (!link) {
+      if (!aliveRef.current) return;
+      if (looksLikeAuthLink(url)) setLinkState("failed");
+      else setLinkState((state) => (state === "checking" ? "none" : state));
+      return;
     }
+    const { data } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
+    if (!aliveRef.current) return;
+    const existing = data.session?.user ?? null;
+    const incoming = link.kind === "tokens" ? decodeAuthTokenIdentity(link.accessToken) : null;
+    if (authLinkNeedsConfirmation(existing?.id, incoming)) {
+      updatePending({
+        link,
+        hasExistingUser: existing !== null,
+        currentEmail: existing?.email ?? "",
+        incomingEmail: incoming?.email ?? null,
+      });
+      setLinkState("none");
+      return;
+    }
+    await consumeLink(link);
+  }
+
+  // Links that arrived while a confirmation was on screen wait here,
+  // in arrival order, and are judged one at a time against the
+  // session the previous decision left behind -- never written over
+  // the pending link silently.
+  async function drainWaitingLinks() {
+    while (aliveRef.current && pendingRef.current === null && waitingUrlsRef.current.length > 0) {
+      const next = waitingUrlsRef.current.shift();
+      setQueuedLinks(waitingUrlsRef.current.length);
+      if (!next) break;
+      await processLink(next);
+    }
+  }
+
+  async function handleUrl(url: string | null | undefined) {
+    if (url) {
+      if (seenUrls.current.has(url)) return;
+      seenUrls.current.add(url);
+    }
+    if (pendingRef.current !== null && url && (parseAuthLink(url) || looksLikeAuthLink(url))) {
+      waitingUrlsRef.current.push(url);
+      setQueuedLinks(waitingUrlsRef.current.length);
+      return;
+    }
+    await processLink(url);
+    await drainWaitingLinks();
+  }
+
+  // Every link task -- arrival, confirmation consume, cancel -- runs
+  // through this one queue. A rejected task is reported and the chain
+  // stays alive for the next link instead of breaking silently.
+  function enqueueLinkTask(task: () => Promise<void>) {
+    linkQueue.current = linkQueue.current.then(task).catch((error: unknown) => {
+      console.error(error);
+      if (aliveRef.current) setLinkState("failed");
+    });
+  }
+
+  useEffect(() => {
+    aliveRef.current = true;
     // Serialize: two links arriving together must not both read the
     // pre-link session and race past the identity confirmation; the
     // second is judged against the session the first one created.
-    const enqueue = (url: string | null | undefined) => {
-      linkQueue.current = linkQueue.current.then(() => handle(url));
-    };
-    void Linking.getInitialURL().then(enqueue);
-    const subscription = Linking.addEventListener("url", ({ url }) => enqueue(url));
+    void Linking.getInitialURL()
+      .then((url) => enqueueLinkTask(() => handleUrl(url)))
+      .catch((error: unknown) => {
+        console.error(error);
+        if (aliveRef.current) setLinkState("failed");
+      });
+    const subscription = Linking.addEventListener("url", ({ url }) =>
+      enqueueLinkTask(() => handleUrl(url)),
+    );
     return () => {
-      alive = false;
+      aliveRef.current = false;
       subscription.remove();
     };
-    // Runs once on mount; consumeLink is read through the first
-    // render's closure, which is the render that captured the link.
+    // Runs once on mount; the queue tasks read refs and stable state
+    // setters, so the first render's closures stay correct.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -191,15 +247,22 @@ export default function SetPasswordScreen() {
           <>
             <Text style={[styles.heading, dir.align]}>{t(locale, "setPasswordConfirmTitle")}</Text>
             <Text style={[styles.hint, dir.align]}>
-              {pending.currentEmail
-                ? pending.incomingEmail
-                  ? t(locale, "setPasswordConfirmKnown")
-                      .replace("{current}", pending.currentEmail)
-                      .replace("{incoming}", pending.incomingEmail)
-                  : t(locale, "setPasswordConfirmUnknown").replace(
-                      "{current}",
-                      pending.currentEmail,
-                    )
+              {pending.hasExistingUser
+                ? pending.currentEmail
+                  ? pending.incomingEmail
+                    ? t(locale, "setPasswordConfirmKnown")
+                        .replace("{current}", pending.currentEmail)
+                        .replace("{incoming}", pending.incomingEmail)
+                    : t(locale, "setPasswordConfirmUnknown").replace(
+                        "{current}",
+                        pending.currentEmail,
+                      )
+                  : pending.incomingEmail
+                    ? t(locale, "setPasswordConfirmSessionKnown").replace(
+                        "{incoming}",
+                        pending.incomingEmail,
+                      )
+                    : t(locale, "setPasswordConfirmSessionUnknown")
                 : pending.incomingEmail
                   ? t(locale, "setPasswordConfirmFreshKnown").replace(
                       "{incoming}",
@@ -207,11 +270,24 @@ export default function SetPasswordScreen() {
                     )
                   : t(locale, "setPasswordConfirmFreshUnknown")}
             </Text>
+            {queuedLinks > 0 ? (
+              <Text style={[styles.hint, dir.align]} accessibilityLiveRegion="polite">
+                {t(locale, "setPasswordLinkQueued")}
+              </Text>
+            ) : null}
             <Btn
               label={t(locale, "setPasswordConfirmContinue")}
               onPress={() => {
+                const link = pending.link;
                 setBusy(true);
-                void consumeLink(pending.link).finally(() => setBusy(false));
+                enqueueLinkTask(async () => {
+                  try {
+                    await consumeLink(link);
+                    await drainWaitingLinks();
+                  } finally {
+                    setBusy(false);
+                  }
+                });
               }}
               disabled={busy || !configured}
               busy={busy}
@@ -219,12 +295,21 @@ export default function SetPasswordScreen() {
             <Btn
               label={t(
                 locale,
-                pending.currentEmail ? "setPasswordConfirmCancel" : "setPasswordConfirmFreshCancel",
+                pending.hasExistingUser
+                  ? "setPasswordConfirmCancel"
+                  : "setPasswordConfirmFreshCancel",
               )}
               onPress={() => {
-                setPending(null);
-                router.replace(hasSession ? "/(tabs)" : "/login");
+                const staySignedIn = hasSession;
+                enqueueLinkTask(async () => {
+                  updatePending(null);
+                  // A waiting link gets its own confirmation instead
+                  // of being dropped by the navigation away.
+                  if (waitingUrlsRef.current.length > 0) await drainWaitingLinks();
+                  else router.replace(staySignedIn ? "/(tabs)" : "/login");
+                });
               }}
+              disabled={busy}
               tone="ghost"
             />
           </>

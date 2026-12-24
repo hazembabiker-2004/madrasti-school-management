@@ -1,23 +1,15 @@
+# Keeps the SHA-pinned GitHub Actions in .github/workflows/ current:
+# Dependabot opens a reviewed PR per pin update instead of the pins
+# freezing forever or floating on mutable tags. Merging is a human /
+# Tech Lead decision after the quality, db and secret-scan jobs pass
+# on that PR; nothing here auto-merges.
 version: 2
 updates:
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
+      day: "monday"
     open-pull-requests-limit: 5
-  - package-ecosystem: "bun"
-    directory: "/"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
-    groups:
-      minor-and-patch:
-        update-types: ["minor", "patch"]
-  - package-ecosystem: "bun"
-    directory: "/expo"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
-    groups:
-      minor-and-patch:
-        update-types: ["minor", "patch"]
+    commit-message:
+      prefix: "chore(ci)"

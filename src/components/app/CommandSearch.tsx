@@ -73,6 +73,15 @@ export function CommandSearch({ disabled = false }: { disabled?: boolean }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [disabled]);
 
+  // Disabling (drawer opened over the shell) closes an already-open
+  // dialog too, not just the shortcut: its portal sits outside the
+  // inert regions, so a lingering open state would resurface.
+  const [wasDisabled, setWasDisabled] = useState(disabled);
+  if (disabled !== wasDisabled) {
+    setWasDisabled(disabled);
+    if (disabled) setOpen(false);
+  }
+
   useEffect(() => {
     const timer = window.setTimeout(() => setDebounced(query.trim()), 250);
     return () => window.clearTimeout(timer);
@@ -122,6 +131,7 @@ export function CommandSearch({ disabled = false }: { disabled?: boolean }) {
     <>
       <button
         type="button"
+        disabled={disabled}
         onClick={() => setOpen(true)}
         aria-label={t("search.open")}
         className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-lg border bg-card px-3 text-sm text-muted-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:max-w-md"

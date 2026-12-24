@@ -6,6 +6,7 @@ import {
   filterDepartments,
   hasPerm,
   hasPermAll,
+  hasPermAllWithoutDeny,
   hasPermIn,
   ORG_PERMS,
   pickCurrentOrg,
@@ -48,6 +49,32 @@ describe("organization permission guards", () => {
     expect(hasPermAll(denied, ORG_PERMS.branchesView)).toBe(true);
     expect(hasPermIn(denied, ORG_PERMS.branchesView, "b1")).toBe(true);
     expect(hasPermIn(denied, ORG_PERMS.branchesView, "b2")).toBe(false);
+  });
+
+  it("all-branches export scope fails closed on any branch deny (A-D2)", () => {
+    const denied: PermRow[] = [
+      {
+        permission_key: "reports.export",
+        org_wide: true,
+        branch_ids: ["b1"],
+        denied_branch_ids: ["b2"],
+      },
+    ];
+    // Org-wide alone would offer the export the server refuses.
+    expect(hasPermAll(denied, ORG_PERMS.reportsExport)).toBe(true);
+    expect(hasPermAllWithoutDeny(denied, ORG_PERMS.reportsExport)).toBe(false);
+    // Naming the allowed branch still exports; the denied one does not.
+    expect(hasPermIn(denied, ORG_PERMS.reportsExport, "b1")).toBe(true);
+    expect(hasPermIn(denied, ORG_PERMS.reportsExport, "b2")).toBe(false);
+    const clean: PermRow[] = [
+      { permission_key: "reports.export", org_wide: true, branch_ids: ["b1", "b2"] },
+    ];
+    expect(hasPermAllWithoutDeny(clean, ORG_PERMS.reportsExport)).toBe(true);
+    const branchOnly: PermRow[] = [
+      { permission_key: "reports.export", org_wide: false, branch_ids: ["b1"] },
+    ];
+    expect(hasPermAllWithoutDeny(branchOnly, ORG_PERMS.reportsExport)).toBe(false);
+    expect(hasPermAllWithoutDeny(null, ORG_PERMS.reportsExport)).toBe(false);
   });
 
   it("mirrors branches_update: update cannot archive, archive can", () => {

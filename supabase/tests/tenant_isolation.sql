@@ -3165,5 +3165,388 @@ begin
     execute 'reset role';
   end;
 
+  -- ===== 30. Reports privacy + export corrective (20261224140000,
+  -- g31-05): grades average/lowest/highest are null below 5
+  -- DISTINCT scored students (Tech Lead decision; A-D1 repeat
+  -- coverage T30l/T30m), and reports.export is enforced
+  -- server-side by export_advanced_report on the requested
+  -- branch (organization-wide with no branch deny when no
+  -- branch is named; A-D2 deny coverage T30n..T30p).
+  declare
+    subj30 uuid; sec30s uuid; sec30l uuid; sec30b uuid;
+    sec30r uuid; sec30d uuid;
+    assess30 uuid; person30 uuid; stu30 uuid; stu30s uuid[] := '{}';
+    viewer30 uuid := gen_random_uuid(); exporter30 uuid := gen_random_uuid();
+    mem30v uuid; mem30e uuid; row30 jsonb; i30 integer;
+  begin
+    execute 'reset role';
+    update public.organization_features set enabled = true
+     where organization_id = org_a and feature_key in ('reports', 'grades');
+    insert into public.subjects
+      (organization_id, stage_id, grade_level_id, name, code, weekly_periods)
+    values (org_a, stage_a, grade_a, 'مادة التقرير', 'REP30', 2)
+    returning id into subj30;
+    insert into public.class_sections
+      (organization_id, branch_id, grade_level_id, academic_year_id,
+       name, code, capacity)
+    values (org_a, br_a1, grade_a, yr_a, 'شعبة التقرير الصغيرة', 'R30S', 40)
+    returning id into sec30s;
+    insert into public.class_sections
+      (organization_id, branch_id, grade_level_id, academic_year_id,
+       name, code, capacity)
+    values (org_a, br_a1, grade_a, yr_a, 'شعبة التقرير الكبيرة', 'R30L', 40)
+    returning id into sec30l;
+    insert into public.class_sections
+      (organization_id, branch_id, grade_level_id, academic_year_id,
+       name, code, capacity)
+    values (org_a, br_a2, grade_a, yr_a, 'شعبة تقرير الفرع الثاني', 'R30B', 40)
+    returning id into sec30b;
+    for i30 in 1..5 loop
+      insert into public.persons (organization_id, full_name)
+      values (org_a, 'طالب تقرير ' ||
+              (array['أول', 'ثان', 'ثالث', 'رابع', 'خامس'])[i30])
+      returning id into person30;
+      insert into public.students (organization_id, person_id, branch_id, status)
+      values (org_a, person30, br_a1, 'enrolled')
+      returning id into stu30;
+      stu30s := stu30s || stu30;
+    end loop;
+    -- Small cohort: 4 scored in br_a1 (below the threshold).
+    insert into public.grade_assessments
+      (organization_id, branch_id, class_section_id, subject_id,
+       academic_year_id, academic_term_id, title, max_score, status)
+    values (org_a, br_a1, sec30s, subj30, yr_a, term_a,
+            'تقييم التقرير الصغير', 100, 'open')
+    returning id into assess30;
+    for i30 in 1..4 loop
+      insert into public.grade_scores
+        (organization_id, assessment_id, student_id, status, score)
+      values (org_a, assess30, stu30s[i30], 'scored', i30 * 10);
+    end loop;
+    update public.grade_assessments
+       set status = 'published', closed_at = now(), approved_at = now(),
+           published_at = now()
+     where id = assess30;
+    -- Threshold cohort: exactly 5 scored in br_a1 (10..50).
+    insert into public.grade_assessments
+      (organization_id, branch_id, class_section_id, subject_id,
+       academic_year_id, academic_term_id, title, max_score, status)
+    values (org_a, br_a1, sec30l, subj30, yr_a, term_a,
+            'تقييم التقرير الكبير', 100, 'open')
+    returning id into assess30;
+    for i30 in 1..5 loop
+      insert into public.grade_scores
+        (organization_id, assessment_id, student_id, status, score)
+      values (org_a, assess30, stu30s[i30], 'scored', i30 * 10);
+    end loop;
+    update public.grade_assessments
+       set status = 'published', closed_at = now(), approved_at = now(),
+           published_at = now()
+     where id = assess30;
+    -- Other-branch cohort: 5 scored in br_a2.
+    insert into public.grade_assessments
+      (organization_id, branch_id, class_section_id, subject_id,
+       academic_year_id, academic_term_id, title, max_score, status)
+    values (org_a, br_a2, sec30b, subj30, yr_a, term_a,
+            'تقييم تقرير الفرع الثاني', 100, 'open')
+    returning id into assess30;
+    for i30 in 1..5 loop
+      insert into public.grade_scores
+        (organization_id, assessment_id, student_id, status, score)
+      values (org_a, assess30, stu30s[i30], 'scored', i30 * 10);
+    end loop;
+    update public.grade_assessments
+       set status = 'published', closed_at = now(), approved_at = now(),
+           published_at = now()
+     where id = assess30;
+    -- Repeat cohort (A-D1): 4 distinct students, one scored again
+    -- in a second assessment of the same section x subject, so
+    -- scored rows = 5 but distinct scored students = 4.
+    insert into public.class_sections
+      (organization_id, branch_id, grade_level_id, academic_year_id,
+       name, code, capacity)
+    values (org_a, br_a1, grade_a, yr_a, 'شعبة التقرير المكررة', 'R30R', 40)
+    returning id into sec30r;
+    insert into public.grade_assessments
+      (organization_id, branch_id, class_section_id, subject_id,
+       academic_year_id, academic_term_id, title, max_score, status)
+    values (org_a, br_a1, sec30r, subj30, yr_a, term_a,
+            'تقييم التقرير المكرر الأول', 100, 'open')
+    returning id into assess30;
+    for i30 in 1..4 loop
+      insert into public.grade_scores
+        (organization_id, assessment_id, student_id, status, score)
+      values (org_a, assess30, stu30s[i30], 'scored', i30 * 10);
+    end loop;
+    update public.grade_assessments
+       set status = 'published', closed_at = now(), approved_at = now(),
+           published_at = now()
+     where id = assess30;
+    insert into public.grade_assessments
+      (organization_id, branch_id, class_section_id, subject_id,
+       academic_year_id, academic_term_id, title, max_score, status)
+    values (org_a, br_a1, sec30r, subj30, yr_a, term_a,
+            'تقييم التقرير المكرر الثاني', 100, 'open')
+    returning id into assess30;
+    insert into public.grade_scores
+      (organization_id, assessment_id, student_id, status, score)
+    values (org_a, assess30, stu30s[1], 'scored', 90);
+    update public.grade_assessments
+       set status = 'published', closed_at = now(), approved_at = now(),
+           published_at = now()
+     where id = assess30;
+    -- Distinct-across-assessments cohort (A-D1): 5 distinct
+    -- students over two assessments (one repeat), scored rows
+    -- = 6, scores 10..60, so average 35 / lowest 10 / highest 60.
+    insert into public.class_sections
+      (organization_id, branch_id, grade_level_id, academic_year_id,
+       name, code, capacity)
+    values (org_a, br_a1, grade_a, yr_a, 'شعبة التقرير المميزة', 'R30D', 40)
+    returning id into sec30d;
+    insert into public.grade_assessments
+      (organization_id, branch_id, class_section_id, subject_id,
+       academic_year_id, academic_term_id, title, max_score, status)
+    values (org_a, br_a1, sec30d, subj30, yr_a, term_a,
+            'تقييم التقرير المميز الأول', 100, 'open')
+    returning id into assess30;
+    for i30 in 1..3 loop
+      insert into public.grade_scores
+        (organization_id, assessment_id, student_id, status, score)
+      values (org_a, assess30, stu30s[i30], 'scored', i30 * 10);
+    end loop;
+    update public.grade_assessments
+       set status = 'published', closed_at = now(), approved_at = now(),
+           published_at = now()
+     where id = assess30;
+    insert into public.grade_assessments
+      (organization_id, branch_id, class_section_id, subject_id,
+       academic_year_id, academic_term_id, title, max_score, status)
+    values (org_a, br_a1, sec30d, subj30, yr_a, term_a,
+            'تقييم التقرير المميز الثاني', 100, 'open')
+    returning id into assess30;
+    insert into public.grade_scores
+      (organization_id, assessment_id, student_id, status, score)
+    values (org_a, assess30, stu30s[4], 'scored', 40),
+           (org_a, assess30, stu30s[5], 'scored', 50),
+           (org_a, assess30, stu30s[1], 'scored', 60);
+    update public.grade_assessments
+       set status = 'published', closed_at = now(), approved_at = now(),
+           published_at = now()
+     where id = assess30;
+    -- Viewer: reports.view + grades.view, no reports.export.
+    -- Exporter: the same plus reports.export on br_a1 only.
+    insert into public.user_accounts (id, email) values
+      (viewer30, 'viewer30@test.madrasti'),
+      (exporter30, 'exporter30@test.madrasti');
+    insert into auth.users (id, email, email_confirmed_at) values
+      (viewer30, 'viewer30@test.madrasti', now()),
+      (exporter30, 'exporter30@test.madrasti', now())
+    on conflict (id) do update set email = excluded.email,
+      email_confirmed_at = excluded.email_confirmed_at;
+    insert into public.persons (organization_id, full_name, email)
+    values (org_a, 'عارض التقارير', 'viewer30@test.madrasti')
+    returning id into person30;
+    insert into public.organization_memberships
+      (organization_id, person_id, user_id, invite_email, status)
+    values (org_a, person30, viewer30, 'viewer30@test.madrasti', 'active')
+    returning id into mem30v;
+    insert into public.persons (organization_id, full_name, email)
+    values (org_a, 'مصدّر التقارير', 'exporter30@test.madrasti')
+    returning id into person30;
+    insert into public.organization_memberships
+      (organization_id, person_id, user_id, invite_email, status)
+    values (org_a, person30, exporter30, 'exporter30@test.madrasti', 'active')
+    returning id into mem30e;
+    insert into public.user_permission_overrides
+      (organization_id, membership_id, permission_key, effect, branch_id)
+    values (org_a, mem30v, 'reports.view', 'grant', null),
+           (org_a, mem30v, 'grades.view', 'grant', null),
+           (org_a, mem30e, 'reports.view', 'grant', null),
+           (org_a, mem30e, 'grades.view', 'grant', null),
+           (org_a, mem30e, 'reports.export', 'grant', br_a1);
+
+    -- Threshold, seen by the owner through the view path.
+    perform set_config('request.jwt.claims',
+      json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    rep := public.advanced_report(org_a, 'grades',
+      current_date - 30, current_date, br_a1);
+    select r into row30 from jsonb_array_elements(rep -> 'rows') r
+     where r ->> 'section_id' = sec30s::text;
+    if row30 is null or (row30 ->> 'scored')::integer <> 4
+       or row30 -> 'average_pct' <> 'null'::jsonb
+       or row30 -> 'lowest_pct' <> 'null'::jsonb
+       or row30 -> 'highest_pct' <> 'null'::jsonb then
+      raise exception 'T30 small-cohort aggregates leaked (%)', row30;
+    end if; passed := passed + 1;
+    select r into row30 from jsonb_array_elements(rep -> 'rows') r
+     where r ->> 'section_id' = sec30l::text;
+    if row30 is null or (row30 ->> 'scored')::integer <> 5
+       or (row30 ->> 'average_pct')::numeric <> 30
+       or (row30 ->> 'lowest_pct')::numeric <> 10
+       or (row30 ->> 'highest_pct')::numeric <> 50 then
+      raise exception 'T30b threshold-cohort aggregates wrong (%)', row30;
+    end if; passed := passed + 1;
+    execute 'reset role';
+
+    -- View without export: view succeeds, both export shapes refuse.
+    perform set_config('request.jwt.claims',
+      json_build_object('sub', viewer30,
+        'email', 'viewer30@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    rep := public.advanced_report(org_a, 'grades',
+      current_date - 30, current_date, br_a1);
+    select count(*) into n from jsonb_array_elements(rep -> 'rows') r
+     where r ->> 'section_id' = sec30s::text;
+    if n <> 1 then raise exception 'T30c viewer cannot view report'; end if;
+    passed := passed + 1;
+    begin
+      perform public.export_advanced_report(org_a, 'grades',
+        current_date - 30, current_date, br_a1);
+      ok := false;
+    exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+    if not ok then raise exception 'T30d view-only holder exported a branch'; end if;
+    passed := passed + 1;
+    begin
+      perform public.export_advanced_report(org_a, 'grades',
+        current_date - 30, current_date, null);
+      ok := false;
+    exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+    if not ok then raise exception 'T30e view-only holder exported all branches'; end if;
+    passed := passed + 1;
+    execute 'reset role';
+
+    -- Branch exporter: own branch exports (threshold still applied,
+    -- no other-branch rows), other branch and all-branches refuse.
+    perform set_config('request.jwt.claims',
+      json_build_object('sub', exporter30,
+        'email', 'exporter30@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    rep := public.export_advanced_report(org_a, 'grades',
+      current_date - 30, current_date, br_a1);
+    select r into row30 from jsonb_array_elements(rep -> 'rows') r
+     where r ->> 'section_id' = sec30s::text;
+    select count(*) into n from jsonb_array_elements(rep -> 'rows') r
+     where r ->> 'branch_id' = br_a2::text;
+    if row30 is null or row30 -> 'average_pct' <> 'null'::jsonb or n <> 0 then
+      raise exception 'T30f branch export wrong scope/threshold (%)', row30;
+    end if; passed := passed + 1;
+    begin
+      perform public.export_advanced_report(org_a, 'grades',
+        current_date - 30, current_date, br_a2);
+      ok := false;
+    exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+    if not ok then raise exception 'T30g branch exporter exported another branch'; end if;
+    passed := passed + 1;
+    begin
+      perform public.export_advanced_report(org_a, 'grades',
+        current_date - 30, current_date, null);
+      ok := false;
+    exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+    if not ok then raise exception 'T30h branch exporter exported all branches'; end if;
+    passed := passed + 1;
+    execute 'reset role';
+
+    -- Organization-wide exporter (owner): all-branches export works
+    -- and includes the other branch's cohort.
+    perform set_config('request.jwt.claims',
+      json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    rep := public.export_advanced_report(org_a, 'grades',
+      current_date - 30, current_date, null);
+    select count(*) into n from jsonb_array_elements(rep -> 'rows') r
+     where r ->> 'section_id' = sec30b::text;
+    if n <> 1 then raise exception 'T30i org-wide export missing branch row'; end if;
+    passed := passed + 1;
+    execute 'reset role';
+
+    -- Cross-tenant: owner B exports nothing from A.
+    perform set_config('request.jwt.claims',
+      json_build_object('sub', ub, 'email', 'owner-b@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    begin
+      perform public.export_advanced_report(org_a, 'grades',
+        current_date - 30, current_date, br_a1);
+      ok := false;
+    exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+    if not ok then raise exception 'T30j owner B exported from A'; end if;
+    passed := passed + 1;
+    execute 'reset role';
+
+    -- Execute surface: authenticated only.
+    if has_function_privilege('anon',
+         'public.export_advanced_report(uuid,text,date,date,uuid)', 'execute')
+       or has_function_privilege('service_role',
+         'public.export_advanced_report(uuid,text,date,date,uuid)', 'execute')
+       or not has_function_privilege('authenticated',
+         'public.export_advanced_report(uuid,text,date,date,uuid)', 'execute') then
+      raise exception 'T30k export execute grants wrong';
+    end if; passed := passed + 1;
+
+    -- A-D1: the threshold counts distinct students, not rows.
+    perform set_config('request.jwt.claims',
+      json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    rep := public.advanced_report(org_a, 'grades',
+      current_date - 30, current_date, br_a1);
+    select r into row30 from jsonb_array_elements(rep -> 'rows') r
+     where r ->> 'section_id' = sec30r::text;
+    if row30 is null or (row30 ->> 'scored')::integer <> 5
+       or (row30 ->> 'assessments')::integer <> 2
+       or row30 -> 'average_pct' <> 'null'::jsonb
+       or row30 -> 'lowest_pct' <> 'null'::jsonb
+       or row30 -> 'highest_pct' <> 'null'::jsonb then
+      raise exception 'T30l repeated student reached distinct threshold (%)', row30;
+    end if; passed := passed + 1;
+    select r into row30 from jsonb_array_elements(rep -> 'rows') r
+     where r ->> 'section_id' = sec30d::text;
+    if row30 is null or (row30 ->> 'scored')::integer <> 6
+       or (row30 ->> 'assessments')::integer <> 2
+       or (row30 ->> 'average_pct')::numeric <> 35
+       or (row30 ->> 'lowest_pct')::numeric <> 10
+       or (row30 ->> 'highest_pct')::numeric <> 60 then
+      raise exception 'T30m five distinct across assessments wrong (%)', row30;
+    end if; passed := passed + 1;
+    execute 'reset role';
+
+    -- A-D2: org-wide reports.export grant plus an explicit deny
+    -- on br_a2. All-branches export fails closed, naming the
+    -- denied branch stays forbidden, and naming an allowed
+    -- branch still exports (deny hides only the denied branch).
+    insert into public.user_permission_overrides
+      (organization_id, membership_id, permission_key, effect, branch_id)
+    values (org_a, mem30e, 'reports.export', 'grant', null),
+           (org_a, mem30e, 'reports.export', 'deny', br_a2);
+    perform set_config('request.jwt.claims',
+      json_build_object('sub', exporter30,
+        'email', 'exporter30@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    begin
+      perform public.export_advanced_report(org_a, 'grades',
+        current_date - 30, current_date, null);
+      ok := false;
+    exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+    if not ok then
+      raise exception 'T30n branch deny bypassed by all-branches export';
+    end if; passed := passed + 1;
+    begin
+      perform public.export_advanced_report(org_a, 'grades',
+        current_date - 30, current_date, br_a2);
+      ok := false;
+    exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+    if not ok then raise exception 'T30o denied branch exported by name'; end if;
+    passed := passed + 1;
+    rep := public.export_advanced_report(org_a, 'grades',
+      current_date - 30, current_date, br_a1);
+    select count(*) into n from jsonb_array_elements(rep -> 'rows') r
+     where r ->> 'section_id' = sec30s::text;
+    select count(*) into i30 from jsonb_array_elements(rep -> 'rows') r
+     where r ->> 'branch_id' = br_a2::text;
+    if n <> 1 or i30 <> 0 then
+      raise exception 'T30p allowed-branch export broken by other-branch deny';
+    end if; passed := passed + 1;
+    execute 'reset role';
+  end;
+
   raise exception 'TESTS_PASSED % (all changes rolled back)', passed;
 end $$;
