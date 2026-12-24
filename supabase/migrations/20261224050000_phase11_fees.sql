@@ -59,6 +59,89 @@ select o.id, 'finance', exists (
   from public.organizations o
 on conflict (organization_id, feature_key) do nothing;
 
+-- ---------------------------------------------------------------- global plan sync
+-- Entitlement follows the current subscription plan for every module,
+-- not only finance (clean-review agent7, rebased on the unified
+-- int9-int11 pattern): seeded plans carry every school module and
+-- custom plans are untouched, so no plan distribution changes here.
+-- Sync is disable-only for existing rows: a module the plan no longer
+-- includes is switched off, a missing switch is created at its
+-- entitlement value, and a module an owner deliberately switched off
+-- stays off across subscription/plan edits. The phase-06 guard
+-- (FEATURE_NOT_IN_PLAN) remains the authority against self-activation,
+-- so no organization_features policy change is needed.
+create or replace function public.plan_allows_feature(_org uuid, _key text)
+returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from public.platform_features f
+     where f.key = _key and f.is_available
+       and (f.is_core or exists (
+         select 1 from public.subscriptions s
+         join public.subscription_plans p on p.id = s.plan_id
+          where s.organization_id = _org
+            and s.status in ('trialing','active','past_due')
+            and s.period_end >= current_date
+            and p.features ? _key)))
+$$;
+revoke execute on function public.plan_allows_feature(uuid, text) from public, anon;
+grant execute on function public.plan_allows_feature(uuid, text) to authenticated, service_role;
+
+create or replace function public.sync_organization_features(_org uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.organization_features (organization_id, feature_key, enabled)
+  select _org, f.key, public.plan_allows_feature(_org, f.key)
+    from public.platform_features f where f.is_available
+  on conflict (organization_id, feature_key) do nothing;
+  update public.organization_features ofeat
+     set enabled = false, updated_at = now()
+   where ofeat.organization_id = _org and ofeat.enabled
+     and not public.plan_allows_feature(_org, ofeat.feature_key);
+end $$;
+revoke execute on function public.sync_organization_features(uuid)
+  from public, anon, authenticated;
+
+create or replace function public.sync_features_on_subscription() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  perform public.sync_organization_features(coalesce(new.organization_id, old.organization_id));
+  return null;
+end $$;
+revoke execute on function public.sync_features_on_subscription()
+  from public, anon, authenticated;
+create trigger subscriptions_sync_features
+  after insert or update of plan_id, status, period_end or delete on public.subscriptions
+  for each row execute function public.sync_features_on_subscription();
+
+create or replace function public.sync_features_on_plan() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare _org uuid;
+begin
+  for _org in
+    select distinct s.organization_id from public.subscriptions s
+     where s.plan_id = new.id and s.status in ('trialing','active','past_due')
+  loop
+    perform public.sync_organization_features(_org);
+  end loop;
+  return null;
+end $$;
+revoke execute on function public.sync_features_on_plan()
+  from public, anon, authenticated;
+create trigger subscription_plans_sync_features
+  after update of features on public.subscription_plans
+  for each row execute function public.sync_features_on_plan();
+
+-- Backfill: correct every existing tenant whose switches predate the
+-- plan gate (modules enabled for all organizations regardless of plan).
+do $$
+declare _org uuid;
+begin
+  for _org in select id from public.organizations loop
+    perform public.sync_organization_features(_org);
+  end loop;
+end $$;
+
 -- The finance module must be enabled for the tenant; disabling it in
 -- organization settings stops reads and every RPC below.
 create or replace function public.finance_feature_enabled(_org uuid) returns boolean
@@ -1139,11 +1222,14 @@ begin
   values (_org, _plan_id, 'active', current_date, (current_date + make_interval(months => _period_months))::date, auth.uid());
   -- Only core or in-plan features start enabled (finance included
   -- only when the plan carries it).
+  -- The subscription sync trigger may already have created these rows.
   insert into public.organization_features (organization_id, feature_key, enabled)
   select _org, f.key, true
     from public.platform_features f
     join public.subscription_plans p on p.id = _plan_id
-   where f.is_available and (f.is_core or p.features ? f.key);
+   where f.is_available and (f.is_core or p.features ? f.key)
+  on conflict (organization_id, feature_key)
+    do update set enabled = true, updated_at = now();
 
   for _r in select * from (values
       ('owner', 'مالك المؤسسة', 'Organization owner', true),

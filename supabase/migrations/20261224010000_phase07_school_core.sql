@@ -362,18 +362,27 @@ begin
     end if;
   end if;
 
-  if new.status = 'enrolled' and (tg_op = 'INSERT' or old.status <> 'enrolled') then
+  -- Capacity binds on admission and on transfer into another section
+  -- (the section row lock above serializes both against shrink too).
+  if new.status = 'enrolled' and (tg_op = 'INSERT' or old.status <> 'enrolled'
+      or old.class_section_id is distinct from new.class_section_id) then
     select count(*) into _count from public.enrollments
      where class_section_id = new.class_section_id and status = 'enrolled' and id <> new.id;
     if _count >= _section.capacity then raise exception 'SECTION_FULL'; end if;
+  end if;
+
+  if new.status = 'enrolled' and (tg_op = 'INSERT' or old.status <> 'enrolled') then
 
     perform 1 from public.organizations where id = new.organization_id for update;
     select p.max_students, true into _max, _found
       from public.subscriptions s join public.subscription_plans p on p.id = s.plan_id
      where s.organization_id = new.organization_id and s.status in ('trialing','active','past_due');
     if _found is not true then raise exception 'SUBSCRIPTION_REQUIRED'; end if;
+    -- Distinct other students: re-enrolling a student who is still
+    -- enrolled in another year does not consume a second seat.
     select count(distinct student_id) into _count from public.enrollments
-     where organization_id = new.organization_id and status = 'enrolled' and id <> new.id;
+     where organization_id = new.organization_id and status = 'enrolled'
+       and student_id <> new.student_id;
     if _max is not null and _count >= _max then raise exception 'LIMIT_STUDENTS_REACHED'; end if;
   end if;
   return new;
@@ -381,6 +390,26 @@ end $$;
 create trigger enrollments_guard
   before insert or update on public.enrollments
   for each row execute function public.guard_enrollment();
+
+-- Capacity may not shrink below the students already enrolled; the
+-- row lock held by this update serializes against guard_enrollment,
+-- which locks the section row before counting seats.
+create or replace function public.guard_section_capacity() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare _count integer;
+begin
+  if new.capacity < old.capacity then
+    select count(*) into _count from public.enrollments
+     where class_section_id = new.id and status = 'enrolled';
+    if new.capacity < _count then
+      raise exception 'SECTION_CAPACITY_BELOW_ENROLLED';
+    end if;
+  end if;
+  return new;
+end $$;
+create trigger class_sections_guard_capacity
+  before update of capacity on public.class_sections
+  for each row execute function public.guard_section_capacity();
 
 -- Keep the student status in step with a confirmed enrollment.
 create or replace function public.sync_student_status() returns trigger

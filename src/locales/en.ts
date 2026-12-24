@@ -1055,6 +1055,11 @@ export const en = {
       "You have marks that are not saved yet; continuing will lose them. Save first to keep them.",
     discard: "Discard and continue",
     corrected: "Correction recorded in the audit trail.",
+    deleteEmpty: "Delete empty session",
+    markAllConfirm:
+      "Current absent/late/excused marks will be replaced with present for everyone. Continue?",
+    truncated: "Results are truncated at the cap; narrow the period or filters to see all.",
+    draftsExcluded: "Reports include closed and approved sessions only.",
     noSession: "No attendance session yet",
     noSessionHint: "Open the sheet to create the session and roster of enrolled students.",
     emptyRoster: "No enrolled students in this section",
@@ -1072,12 +1077,13 @@ export const en = {
     },
     rate: "Attendance rate",
     keyboardHint:
-      "Keyboard: 1 present · 2 absent · 3 late · 4 excused, arrows move between students.",
+      "Keyboard: 1 present · 2 absent · 3 late · 4 excused (or p/a/l/e), arrows move between students.",
     markAllPresent: "Mark all present",
     save: "Save marks",
     close: "Close day",
     approve: "Approve",
     reopen: "Reopen",
+    reopenReason: "Reason for reopening",
     correct: "Correct",
     student: "Student",
     mark: "Mark",
@@ -1274,7 +1280,31 @@ export const en = {
     addPeriod: "Extra period",
     print: "Print",
     emptyCell: "Assign lesson",
-    dragHint: "Drag a lesson to another cell to move it, or click an empty cell to assign.",
+    dragHint:
+      "Drag a lesson to another cell to move it, or open it and change day and period in the dialog.",
+    day: "Day",
+    periodLabel: "Period",
+    inactiveSuffix: "(inactive)",
+    inactiveRefHint:
+      "A reference deactivated after assignment stays saved as-is; pick an active replacement to change it.",
+    sectionInactive:
+      "This section is inactive; its grid is for viewing and editing existing lessons only.",
+    weekendHidden: "Weekend lessons: {{count}}",
+    hideWeekend: "Hide Friday and Saturday",
+    truncated:
+      "The list hit its fetch limit and may be incomplete; instant conflict detection may miss lessons, and the database still blocks conflicts on save.",
+    noteHint:
+      "Private note: only the timetable manager and the lesson teacher can read it; avoid sensitive details unless needed.",
+    noteLoading: "Loading note…",
+    deactivateConfirm:
+      "The room will be deactivated and hidden from new assignments. Are you sure?",
+    roomUsageLabel: "{{count}} active lessons",
+    roomInUseWarning:
+      "This room is used by {{count}} active lessons; remove or move them first — deactivation/archiving will be refused until then.",
+    printedOn: "Issued: {{date}}",
+    dropConflict: "Cannot drop here: the cell conflicts with another lesson.",
+    cellLabel: "{{day}}, {{period}}: {{subject}}",
+    emptyCellLabel: "Assign a lesson {{day}}, {{period}}",
     assignTitle: "Assign lesson",
     editTitle: "Edit lesson",
     startsAt: "Starts",
@@ -1316,6 +1346,7 @@ export const en = {
       invalidCode: "Code may use letters, digits, - and _ only (up to 20).",
       endsBeforeStarts: "End time must be after start time.",
       noteTooLong: "The note is too long.",
+      timePair: "Enter both start and end times, or leave both empty.",
     },
   },
   finance: {
@@ -1509,6 +1540,8 @@ export const en = {
     LIMIT_STUDENTS_REACHED:
       "You reached your plan student limit. Upgrade or end another enrollment first.",
     SECTION_FULL: "The section is full; pick another section or raise its capacity.",
+    SECTION_CAPACITY_BELOW_ENROLLED:
+      "Section capacity cannot drop below the students already enrolled.",
     SECTION_INACTIVE: "The section is inactive; activate it or pick another.",
     SECTION_NOT_FOUND: "Section not found.",
     SECTION_MISMATCH: "The section does not belong to the chosen year or branch.",
@@ -1533,7 +1566,8 @@ export const en = {
     SUBJECT_NOT_FOUND: "Subject not found or not suitable for this section's grade.",
     TEACHER_NOT_FOUND: "Teacher not found or not active in this branch.",
     RECORD_NOT_FOUND: "Attendance record not found.",
-    CORRECTION_REASON_REQUIRED: "A correction reason is required.",
+    CORRECTION_REASON_REQUIRED: "A correction reason is required (3 to 500 characters).",
+    ATTENDANCE_NOT_EMPTY: "A session with students on its roster cannot be deleted.",
     INVALID_MARKS: "The attendance marks entered are invalid.",
     ASSESSMENT_NOT_FOUND: "Assessment not found.",
     ASSESSMENT_NOT_OPEN: "The assessment is not open for entry.",

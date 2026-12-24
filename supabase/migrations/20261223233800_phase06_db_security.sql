@@ -210,6 +210,9 @@ begin
     raise exception 'NOT_FOUND';
   end if;
   if not exists (select 1 from public.subscription_plans where id = _plan_id and is_active) then raise exception 'PLAN_NOT_FOUND'; end if;
+  -- Serialize concurrent assignments for one organization so the
+  -- cancel-then-insert below cannot race into the one-current index.
+  perform pg_advisory_xact_lock(hashtext('subscription:' || _org::text));
   update public.subscriptions set status = 'canceled'
    where organization_id = _org and status in ('trialing','active','past_due');
   insert into public.subscriptions (organization_id, plan_id, status, period_start, period_end, max_branches_override, max_users_override, created_by)

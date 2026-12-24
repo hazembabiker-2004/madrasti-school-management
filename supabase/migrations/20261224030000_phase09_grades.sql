@@ -155,8 +155,10 @@ create or replace function public.guard_grade_score() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare _max numeric;
 begin
+  -- for share: a concurrent max_score shrink cannot slip under this check.
   select max_score into _max from public.grade_assessments
-   where id = new.assessment_id and organization_id = new.organization_id;
+   where id = new.assessment_id and organization_id = new.organization_id
+   for share;
   if _max is null then raise exception 'ASSESSMENT_NOT_FOUND'; end if;
   if new.score is not null and new.score > _max then
     raise exception 'SCORE_ABOVE_MAX';

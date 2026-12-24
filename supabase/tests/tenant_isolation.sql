@@ -10,7 +10,7 @@ declare
   yr_a uuid; term_a uuid; stage_a uuid; grade_a uuid; section_a uuid; student_a uuid; student_a2 uuid;
   staff_a uuid; enroll_a uuid; enroll_a2 uuid; scheme_staff uuid;
   sess_a uuid; rec_a uuid; ud uuid := gen_random_uuid(); mem_d uuid; role_teacher uuid;
-  org_c uuid; plan_custom uuid; sess_p uuid;
+  org_c uuid; plan_custom uuid; sess_p uuid; section_b uuid;
   assess_a uuid; assess_b uuid; subj_a uuid; gscore_a uuid; pct numeric;
   assess_c uuid; gscore_b uuid; ue uuid := gen_random_uuid(); mem_e uuid; role_viewer uuid; pe_e uuid;
   room_a uuid; entry_a uuid; section_b2 uuid; section_c2 uuid; room_b2 uuid; entry_b2 uuid;
@@ -780,6 +780,7 @@ begin
   execute 'set local role authenticated';
   update public.academic_years set starts_on = current_date - 30, ends_on = current_date + 300 where id = yr_a;
   update public.academic_terms set starts_on = current_date - 30, ends_on = current_date + 120 where id = term_a;
+  select id into subj_a from public.subjects where organization_id = org_a and code = 'MATH';
   if not public.has_permission(org_a, 'attendance.approve') then raise exception 'T16 owner lacks attendance.approve'; end if; passed := passed + 1;
   sess_a := public.open_attendance_session(org_a, section_a, current_date, 'daily', null, null, staff_a);
   select count(*) into n from public.attendance_records where session_id = sess_a and status is null;
@@ -812,8 +813,22 @@ begin
   select count(*) into n from public.attendance_corrections
    where record_id = rec_a and old_status = 'present' and new_status = 'excused';
   if n <> 1 then raise exception 'T16h correction trail missing'; end if; passed := passed + 1;
+  -- A5 separation of duties: the closer cannot approve while another
+  -- active holder (branch manager uc) exists; uc approves instead.
+  begin perform public.approve_attendance_session(sess_a); ok := false;
+  exception when others then ok := (sqlerrm = 'APPROVER_MUST_DIFFER'); end;
+  if not ok then raise exception 'T16x1 closer approved own sheet'; end if; passed := passed + 1;
+  perform set_config('request.jwt.claims', json_build_object('sub', uc, 'email', 'manager-c@test.madrasti')::text, true);
   perform public.approve_attendance_session(sess_a);
-  begin perform public.reopen_attendance_session(sess_a); ok := false;
+  -- A5: the approver cannot correct their own approved sheet either.
+  begin perform public.correct_attendance_record(rec_a, 'present', 'تصحيح بعد الاعتماد'); ok := false;
+  exception when others then ok := (sqlerrm = 'CORRECTOR_MUST_DIFFER'); end;
+  if not ok then raise exception 'T16x2 approver corrected own sheet'; end if; passed := passed + 1;
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  begin perform public.correct_attendance_record(rec_a, 'present', repeat('x', 501)); ok := false;
+  exception when others then ok := (sqlerrm = 'CORRECTION_REASON_REQUIRED'); end;
+  if not ok then raise exception 'T16x3 overlong correction reason accepted'; end if; passed := passed + 1;
+  begin perform public.reopen_attendance_session(sess_a, 'سبب إعادة فتح موثق'); ok := false;
   exception when others then ok := (sqlerrm = 'SESSION_APPROVED'); end;
   if not ok then raise exception 'T16i approved session reopened'; end if; passed := passed + 1;
   select excused_count into n from public.attendance_summary(org_a, current_date - 1, current_date + 1)
@@ -847,7 +862,7 @@ begin
     raise exception 'T16l homeroom link not detected'; end if; passed := passed + 1;
   select count(*) into n from public.attendance_sessions where id = sess_a;
   if n <> 1 then raise exception 'T16m homeroom teacher cannot read own sheet'; end if; passed := passed + 1;
-  perform public.open_attendance_session(org_a, section_a, current_date, 'period', 1);
+  perform public.open_attendance_session(org_a, section_a, current_date, 'period', 1, subj_a, staff_a);
   begin perform public.approve_attendance_session(sess_a); ok := false;
   exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
   if not ok then raise exception 'T16n homeroom teacher approved own sheet'; end if; passed := passed + 1;
@@ -930,9 +945,9 @@ begin
   -- duplicated marks are INVALID_MARKS, and the sheet then closes.
   perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
   execute 'set local role authenticated';
-  sess_p := public.open_attendance_session(org_a, section_a, current_date, 'period', 1);
+  sess_p := public.open_attendance_session(org_a, section_a, current_date, 'period', 1, subj_a, staff_a);
   update public.enrollments set status = 'enrolled' where id = enroll_a2;
-  if public.open_attendance_session(org_a, section_a, current_date, 'period', 1) <> sess_p then
+  if public.open_attendance_session(org_a, section_a, current_date, 'period', 1, subj_a, staff_a) <> sess_p then
     raise exception 'T16u refetch not idempotent'; end if; passed := passed + 1;
   select count(*) into n from public.attendance_records
    where session_id = sess_p and student_id = student_a2;
@@ -961,6 +976,121 @@ begin
   exception when others then ok := (sqlerrm = 'SESSION_NOT_CLOSED'); end;
   if not ok then raise exception 'T16w re-approving approved session accepted'; end if; passed := passed + 1;
   execute 'reset role';
+
+  -- ===== 16b. PR #42 remnants A5-A9 (labels T16x*)
+  -- A5: reopen needs a stored reason; the sheet then recloses.
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  begin perform public.reopen_attendance_session(sess_p, ''); ok := false;
+  exception when others then ok := (sqlerrm = 'REOPEN_REASON_REQUIRED'); end;
+  if not ok then raise exception 'T16x4 reopen without reason accepted'; end if; passed := passed + 1;
+  perform public.reopen_attendance_session(sess_p, 'تصحيح رصد موثق');
+  select count(*) into n from public.attendance_sessions
+   where id = sess_p and status = 'open' and reopen_reason = 'تصحيح رصد موثق'
+     and reopened_by is not null and reopened_at is not null;
+  if n <> 1 then raise exception 'T16x5 reopen reason not stored'; end if; passed := passed + 1;
+  perform public.save_attendance(sess_p, jsonb_build_array(jsonb_build_object(
+    'student_id', student_a2, 'status', 'present', 'note', 'ملاحظة مؤقتة')));
+  perform public.close_attendance_session(sess_p);
+  -- A7: an open draft session stays out of the summary and report rows.
+  perform public.open_attendance_session(org_a, section_a, current_date, 'period', 2, subj_a, staff_a);
+  select id into sess_p from public.attendance_sessions
+   where organization_id = org_a and class_section_id = section_a
+     and session_date = current_date and session_type = 'period' and period_number = 2;
+  perform public.save_attendance(sess_p, jsonb_build_array(jsonb_build_object(
+    'student_id', student_a2, 'status', 'present')));
+  select present_count into n from public.attendance_summary(org_a, current_date - 1, current_date + 1)
+   where student_id = student_a2;
+  if n <> 1 then raise exception 'T16x6 open draft counted in summary (%)', n; end if; passed := passed + 1;
+  execute 'reset role';
+  -- A6: disabling the feature stops writes and reads alike.
+  update public.organization_features set enabled = false
+   where organization_id = org_a and feature_key = 'attendance';
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  begin perform public.open_attendance_session(org_a, section_a, current_date - 2); ok := false;
+  exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+  if not ok then raise exception 'T16x7 disabled feature still records'; end if; passed := passed + 1;
+  select count(*) into n from public.attendance_sessions where organization_id = org_a;
+  if n <> 0 then raise exception 'T16x8 disabled feature still readable'; end if; passed := passed + 1;
+  begin perform public.attendance_summary(org_a, current_date - 1, current_date + 1); ok := false;
+  exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+  if not ok then raise exception 'T16x9 disabled feature summary readable'; end if; passed := passed + 1;
+  select count(*) into n from public.attendance_corrections where organization_id = org_a;
+  if n <> 0 then raise exception 'T16x10 disabled feature corrections readable'; end if; passed := passed + 1;
+  execute 'reset role';
+  update public.organization_features set enabled = true
+   where organization_id = org_a and feature_key = 'attendance';
+  -- A7: corrections are approve/correct-only; the view/record teacher
+  -- (ud) reads none, and deep backfill without approve is refused (A8).
+  perform set_config('request.jwt.claims', json_build_object('sub', ud, 'email', 'teacher-d@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  select count(*) into n from public.attendance_corrections where organization_id = org_a;
+  if n <> 0 then raise exception 'T16x11 corrections readable by view/record teacher'; end if; passed := passed + 1;
+  begin
+    perform public.open_attendance_session(org_a, section_a, current_date - 40, 'daily', null, null, staff_a);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'INVALID_SESSION_DATE'); end;
+  if not ok then raise exception 'T16x12 deep backfill without approve accepted'; end if; passed := passed + 1;
+  execute 'reset role';
+  -- A8: period session without subject/teacher, inactive year, inactive branch.
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  begin perform public.open_attendance_session(org_a, section_a, current_date, 'period', 3); ok := false;
+  exception when others then ok := (sqlerrm = 'INVALID_SESSION'); end;
+  if not ok then raise exception 'T16x13 period session without subject/teacher accepted'; end if; passed := passed + 1;
+  execute 'reset role';
+  update public.academic_years set status = 'closed', is_current = false where id = yr_a;
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  begin perform public.open_attendance_session(org_a, section_a, current_date - 3); ok := false;
+  exception when others then ok := (sqlerrm = 'ACADEMIC_YEAR_INACTIVE'); end;
+  if not ok then raise exception 'T16x14 attendance in closed year accepted'; end if; passed := passed + 1;
+  execute 'reset role';
+  update public.academic_years set status = 'active', is_current = true where id = yr_a;
+  update public.branches set status = 'inactive' where id = br_a1;
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  begin perform public.open_attendance_session(org_a, section_a, current_date - 4); ok := false;
+  exception when others then ok := (sqlerrm = 'BRANCH_NOT_FOUND'); end;
+  if not ok then raise exception 'T16x15 attendance in inactive branch accepted'; end if; passed := passed + 1;
+  execute 'reset role';
+  update public.branches set status = 'active' where id = br_a1;
+  -- A9: an empty open session can be deleted; a non-empty one cannot.
+  insert into public.class_sections (organization_id, branch_id, grade_level_id, academic_year_id, name, code, capacity)
+  values (org_a, br_a1, grade_a, yr_a, 'ب', 'B', 40) returning id into section_b;
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  sess_p := public.open_attendance_session(org_a, section_b, current_date);
+  perform public.delete_attendance_session(sess_p);
+  select count(*) into n from public.attendance_sessions where id = sess_p;
+  if n <> 0 then raise exception 'T16x16 empty session not deleted'; end if; passed := passed + 1;
+  select id into sess_p from public.attendance_sessions
+   where organization_id = org_a and class_section_id = section_a
+     and session_date = current_date and session_type = 'period' and period_number = 2;
+  begin perform public.delete_attendance_session(sess_p); ok := false;
+  exception when others then ok := (sqlerrm = 'ATTENDANCE_NOT_EMPTY'); end;
+  if not ok then raise exception 'T16x17 non-empty session deleted'; end if; passed := passed + 1;
+  execute 'reset role';
+  -- A5 sole-manager exception: with the only other approve/correct
+  -- holder suspended, the owner may approve and correct their own sheet
+  -- (and clearing a correction note persists, A9).
+  update public.organization_memberships set status = 'suspended', suspended_at = now() where id = mem_c;
+  select id into sess_p from public.attendance_sessions
+   where organization_id = org_a and class_section_id = section_a
+     and session_date = current_date and session_type = 'period' and period_number = 1;
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  perform public.approve_attendance_session(sess_p);
+  select count(*) into n from public.attendance_sessions where id = sess_p and status = 'approved';
+  if n <> 1 then raise exception 'T16x18 sole manager could not approve'; end if; passed := passed + 1;
+  select id into rec_a from public.attendance_records
+   where session_id = sess_p and student_id = student_a2;
+  perform public.correct_attendance_record(rec_a, 'present', 'تصحيح المدير الوحيد', null, '');
+  select count(*) into n from public.attendance_records where id = rec_a and note is null;
+  if n <> 1 then raise exception 'T16x19 sole-manager correction/note clear failed'; end if; passed := passed + 1;
+  execute 'reset role';
+  update public.organization_memberships set status = 'active', suspended_at = null where id = mem_c;
 
   -- least-privilege grants: anon holds no privilege on attendance tables
   -- and authenticated cannot write them directly.
@@ -1516,6 +1646,108 @@ begin
   update public.organization_features set enabled = true
    where organization_id = org_a and feature_key = 'timetable';
 
+  -- QA4/T8-T10 closure: note privacy, oracles, inactive references, invariants
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  perform public.save_timetable_entry(org_a, entry_a, section_a, subj_a, staff_a, room_a,
+    term_a, 1, 2, '08:00'::time, '08:45'::time, 'ملاحظة خاصة');
+  if public.timetable_entry_note(entry_a) <> 'ملاحظة خاصة' then
+    raise exception 'T18x manager cannot read own entry note'; end if; passed := passed + 1;
+  begin
+    perform public.set_timetable_room_status(room_a, null); ok := false;
+  exception when others then ok := (sqlerrm = 'INVALID_STATUS'); end;
+  if not ok then raise exception 'T18x2 null room status not a domain error'; end if; passed := passed + 1;
+  begin
+    perform public.save_timetable_entry(org_a, null, section_b2, subj_a, null, null,
+      term_a, 3, 1, '09:00'::time, null, null); ok := false;
+  exception when others then ok := (sqlerrm = 'INVALID_SLOT'); end;
+  if not ok then raise exception 'T18x3 unpaired clock time accepted'; end if; passed := passed + 1;
+  execute 'reset role';
+  if has_column_privilege('authenticated', 'public.timetable_entries', 'note', 'SELECT')
+     or has_column_privilege('authenticated', 'public.timetable_entries', 'created_by', 'SELECT')
+     or not has_column_privilege('authenticated', 'public.timetable_entries', 'id', 'SELECT') then
+    raise exception 'T18x4 note/created_by column grants leak'; end if; passed := passed + 1;
+  -- plain viewer: sees the lesson, never its note (column or RPC)
+  perform set_config('request.jwt.claims', json_build_object('sub', ue, 'email', 'viewer-e@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  select count(*) into n from public.timetable_entries where id = entry_a;
+  if n <> 1 then raise exception 'T18y viewer cannot read lesson'; end if; passed := passed + 1;
+  begin
+    select note into t from public.timetable_entries where id = entry_a; ok := false;
+  exception when others then ok := true; end;
+  if not ok then raise exception 'T18y2 viewer read note column'; end if; passed := passed + 1;
+  begin
+    perform public.timetable_entry_note(entry_a); ok := false;
+  exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+  if not ok then raise exception 'T18y3 viewer read note via RPC'; end if; passed := passed + 1;
+  execute 'reset role';
+  -- the entry's teacher may read the note
+  perform set_config('request.jwt.claims', json_build_object('sub', ud, 'email', 'teacher-d@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  if public.timetable_entry_note(entry_a) <> 'ملاحظة خاصة' then
+    raise exception 'T18y4 teacher cannot read own lesson note'; end if; passed := passed + 1;
+  execute 'reset role';
+  -- oracle: real and invented ids answer identically to a foreign owner
+  perform set_config('request.jwt.claims', json_build_object('sub', ub, 'email', 'owner-b@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  begin perform public.timetable_entry_note(entry_a); ok := false;
+  exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+  if not ok then raise exception 'T18z foreign note oracle (real id)'; end if; passed := passed + 1;
+  begin perform public.timetable_entry_note(gen_random_uuid()); ok := false;
+  exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+  if not ok then raise exception 'T18z2 foreign note oracle (invented id)'; end if; passed := passed + 1;
+  begin perform public.move_timetable_entry(entry_a, 2, 1); ok := false;
+  exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+  if not ok then raise exception 'T18z3 foreign move oracle (real id)'; end if; passed := passed + 1;
+  begin perform public.move_timetable_entry(gen_random_uuid(), 2, 1); ok := false;
+  exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+  if not ok then raise exception 'T18z4 foreign move oracle (invented id)'; end if; passed := passed + 1;
+  begin perform public.set_timetable_room_status(room_a, 'inactive'); ok := false;
+  exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+  if not ok then raise exception 'T18z5 foreign room oracle (real id)'; end if; passed := passed + 1;
+  begin perform public.set_timetable_room_status(gen_random_uuid(), 'inactive'); ok := false;
+  exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+  if not ok then raise exception 'T18z6 foreign room oracle (invented id)'; end if; passed := passed + 1;
+  begin
+    perform public.save_timetable_entry(org_a, gen_random_uuid(), section_a, subj_a, null, null, term_a, 2, 1);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+  if not ok then raise exception 'T18z7 foreign save oracle'; end if; passed := passed + 1;
+  execute 'reset role';
+  -- inactive references: unchanged stays savable, new assignment fails
+  update public.subjects set status = 'inactive' where id = subj_a;
+  update public.staff_members set status = 'suspended' where id = staff_a;
+  update public.timetable_rooms set status = 'inactive' where id = room_a;
+  update public.class_sections set status = 'inactive' where id = section_a;
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  perform public.save_timetable_entry(org_a, entry_a, section_a, subj_a, staff_a, room_a,
+    term_a, 1, 3, '08:00'::time, '08:45'::time, 'ملاحظة خاصة');
+  select count(*) into n from public.timetable_entries where id = entry_a and period = 3;
+  if n <> 1 then raise exception 'T18z8 inactive-reference entry not savable'; end if; passed := passed + 1;
+  begin
+    perform public.save_timetable_entry(org_a, null, section_b2, subj_a, null, null, term_a, 3, 2);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'SUBJECT_NOT_FOUND'); end;
+  if not ok then raise exception 'T18z9 inactive subject newly assigned'; end if; passed := passed + 1;
+  execute 'reset role';
+  update public.subjects set status = 'active' where id = subj_a;
+  update public.staff_members set status = 'active' where id = staff_a;
+  update public.timetable_rooms set status = 'active' where id = room_a;
+  update public.class_sections set status = 'active' where id = section_a;
+  -- invariants bind direct writers too (owner role here)
+  begin
+    insert into public.timetable_entries
+      (organization_id, branch_id, class_section_id, subject_id, academic_year_id, academic_term_id, day_of_week, period)
+    values (org_a, br_a2, section_a, subj_a, yr_a, term_a, 4, 1);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'TIMETABLE_INVARIANT'); end;
+  if not ok then raise exception 'T18z10 branch invariant bypassed directly'; end if; passed := passed + 1;
+  begin
+    update public.timetable_rooms set branch_id = br_a2 where id = room_a; ok := false;
+  exception when others then ok := (sqlerrm = 'ROOM_IN_USE'); end;
+  if not ok then raise exception 'T18z11 used room moved branch directly'; end if; passed := passed + 1;
+
 
   -- ===== 19. Phase 11 fees and finance (re-founded on int10)
   perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
@@ -1735,6 +1967,60 @@ begin
   update public.organization_features set enabled = true
    where organization_id = org_a and feature_key = 'finance';
 
+
+  -- ===== 22. Capacity transfer/shrink + global plan sync (agent7 remainder)
+  declare
+    sec_full uuid; student_a3 uuid; enroll_a3 uuid; plan_sync uuid;
+    student_a4 uuid; enroll_a4 uuid;
+  begin
+    perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    insert into public.class_sections (organization_id, branch_id, grade_level_id, academic_year_id, name, code, capacity)
+    values (org_a, br_a1, grade_a, yr_a, 'ممتلئة', 'FULL22', 1) returning id into sec_full;
+    student_a3 := public.create_student(org_a, br_a1, 'طالب ثالث', null, 'male', '2019-09-01');
+    insert into public.enrollments (organization_id, student_id, academic_year_id, class_section_id, branch_id, status)
+    values (org_a, student_a3, yr_a, sec_full, br_a1, 'accepted') returning id into enroll_a3;
+    update public.enrollments set status = 'enrolled' where id = enroll_a3;
+    student_a4 := public.create_student(org_a, br_a1, 'طالب رابع', null, 'female', '2019-10-01');
+    insert into public.enrollments (organization_id, student_id, academic_year_id, class_section_id, branch_id, status)
+    values (org_a, student_a4, yr_a, section_a, br_a1, 'accepted') returning id into enroll_a4;
+    update public.enrollments set status = 'enrolled' where id = enroll_a4;
+    begin update public.enrollments set class_section_id = sec_full where id = enroll_a4; ok := false;
+    exception when others then ok := (sqlerrm = 'SECTION_FULL'); end;
+    if not ok then raise exception 'T22 transfer into a full section accepted'; end if; passed := passed + 1;
+    update public.class_sections set capacity = 5 where id = sec_full;
+    update public.enrollments set class_section_id = sec_full where id = enroll_a4;
+    begin update public.class_sections set capacity = 1 where id = sec_full; ok := false;
+    exception when others then ok := (sqlerrm = 'SECTION_CAPACITY_BELOW_ENROLLED'); end;
+    if not ok then raise exception 'T22b capacity shrank below enrolled students'; end if; passed := passed + 1;
+    execute 'reset role';
+
+    -- Plan sync: downgrade disables out-of-plan modules, owner-off stays off,
+    -- and editing plan features re-syncs subscribers.
+    update public.organization_features set enabled = false
+     where organization_id = org_b and feature_key = 'grades';
+    insert into public.subscription_plans (code, name_ar, name_en, features)
+    values ('sync_test', 'مزامنة', 'Sync', '["academics","attendance","grades","timetable"]')
+    returning id into plan_sync;
+    update public.subscriptions set status = 'canceled'
+     where organization_id = org_b and status in ('trialing','active','past_due');
+    insert into public.subscriptions (organization_id, plan_id, status, period_start, period_end)
+    values (org_b, plan_sync, 'active', current_date, current_date + 365);
+    select count(*) into n from public.organization_features
+     where organization_id = org_b and feature_key = 'finance' and not enabled;
+    if n <> 1 then raise exception 'T22c downgrade left finance enabled'; end if; passed := passed + 1;
+    select count(*) into n from public.organization_features
+     where organization_id = org_b and feature_key = 'grades' and not enabled;
+    if n <> 1 then raise exception 'T22d sync re-enabled an owner-disabled module'; end if; passed := passed + 1;
+    update public.organization_features set enabled = true
+     where organization_id = org_b and feature_key = 'grades';
+    update public.subscription_plans
+       set features = '["academics","attendance","timetable"]'::jsonb
+     where id = plan_sync;
+    select count(*) into n from public.organization_features
+     where organization_id = org_b and feature_key = 'grades' and not enabled;
+    if n <> 1 then raise exception 'T22e plan feature edit did not sync subscribers'; end if; passed := passed + 1;
+  end;
 
   raise exception 'TESTS_PASSED % (all changes rolled back)', passed;
 end $$;
