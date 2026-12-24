@@ -2,7 +2,7 @@
 // state machines (loading, error, no membership, inactive tenant, missing
 // permission, allowed). Auth, shell and data hooks are mocked; the gate
 // components themselves are the real product code. No network.
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -76,8 +76,17 @@ function membership(overrides: Partial<Membership> = {}): Membership {
   };
 }
 
+// Wrap language switches in act(...): i18next emits `languageChanged` even
+// when unchanged, and still-mounted subscribers re-render on it outside
+// act(...) otherwise (React warning). Same pattern as components.test.tsx.
+const setLanguage = async (lng: "ar" | "en") => {
+  await act(async () => {
+    await i18n.changeLanguage(lng);
+  });
+};
+
 beforeEach(async () => {
-  await i18n.changeLanguage("ar");
+  await setLanguage("ar");
   mocks.currentOrg.loading = false;
   mocks.currentOrg.error = false;
   mocks.currentOrg.membership = membership();

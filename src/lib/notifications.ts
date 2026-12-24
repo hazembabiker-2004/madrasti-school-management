@@ -244,18 +244,9 @@ export function normalizeSearchText(value: string): string {
     .trim();
 }
 
-/**
- * Internal navigation targets carried by search hits and notifications
- * come from the database; only known in-app route prefixes may be
- * followed, never an absolute/protocol-relative/backslash path that a
- * poisoned link_path could smuggle into the router.
- */
-export function safeInternalPath(path: string | null | undefined): string | null {
-  if (!path) return null;
-  if (!/^\/(org|platform|dashboard)(\/[A-Za-z0-9._~-]+)*$/.test(path)) return null;
-  if (path.includes("..")) return null;
-  return path;
-}
+// Internal navigation targets carried by search hits and notifications
+// come from the database; the open-redirect gate lives in url-safety.
+export { safeInternalPath } from "@/lib/url-safety";
 
 export function matchPages(
   query: string,

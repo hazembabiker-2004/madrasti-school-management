@@ -6,6 +6,10 @@
 // Also enforced here, because each one has bitten this project already:
 // - migration timestamps are unique (two migrations must never share an
 //   apply-order slot) and migration files are non-empty;
+// - every canonical migration is pinned by sha256 in
+//   supabase/migrations-manifest.json (and vice versa), so editing a
+//   published migration — or adding one without pinning it — fails here
+//   instead of drifting silently from what was applied;
 // - SQL test suites raise exactly one TESTS_PASSED marker, carry a pinned count in
 //   supabase/tests/expected-counts.txt, and assertion labels (T14a,
 //   T16r2, ...) that are unique across every suite, so a failure message
@@ -15,7 +19,7 @@
 //
 // Usage: node scripts/check-sql-source.mjs [repo-root]
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 const root = process.argv[2] ?? ".";
@@ -26,6 +30,7 @@ const LEGACY_PAIRS = [
   ["docs/sql/phase01_grants.sql", "drizzle/migrations/0001_madrasti_least_privilege_grants.sql"],
 ];
 const MIGRATION_NAME = /^(\d{14})_[a-z0-9_]+\.sql$/;
+const MANIFEST_PATH = "supabase/migrations-manifest.json";
 const TYPES_PATH = "src/integrations/supabase/types.ts";
 
 function hash(path) {
@@ -65,7 +70,8 @@ for (const file of listSql("drizzle/migrations")) {
 // Canonical migrations: naming, unique timestamps, non-empty.
 const timestamps = new Map();
 const migrationTables = new Set();
-for (const file of listSql("supabase/migrations")) {
+const migrationFiles = listSql("supabase/migrations");
+for (const file of migrationFiles) {
   const match = MIGRATION_NAME.exec(file);
   if (!match) {
     problems.push(`migration name must be <14-digit timestamp>_<snake_case>.sql: ${file}`);
@@ -89,6 +95,60 @@ for (const file of listSql("supabase/migrations")) {
     const parts = table[1].split(".").map((part) => part.trim().replace(/^"|"$/g, ""));
     if (parts.length === 1) migrationTables.add(parts[0]);
     else if (parts[0] === "public") migrationTables.add(parts[1]);
+  }
+}
+
+// Manifest pins: the set of files and their sha256 hashes must match
+// supabase/migrations/ exactly, in both directions.
+if (!existsSync(at(MANIFEST_PATH))) {
+  problems.push(`missing ${MANIFEST_PATH}: every migration needs a pinned sha256 hash`);
+} else {
+  let manifest = null;
+  try {
+    manifest = JSON.parse(readFileSync(at(MANIFEST_PATH), "utf8"));
+  } catch (error) {
+    problems.push(`invalid JSON in ${MANIFEST_PATH}: ${error.message}`);
+  }
+  if (manifest !== null) {
+    if (manifest.algorithm !== "sha256") {
+      problems.push(
+        `${MANIFEST_PATH} algorithm must be "sha256", found ${JSON.stringify(manifest.algorithm)}`,
+      );
+    }
+    const entries = manifest.migrations;
+    if (!entries || typeof entries !== "object" || Array.isArray(entries)) {
+      problems.push(`${MANIFEST_PATH} must carry a "migrations" object of file -> sha256`);
+    } else {
+      for (const file of migrationFiles) {
+        const recorded = entries[file];
+        if (recorded === undefined) {
+          problems.push(
+            `migration missing from ${MANIFEST_PATH}: supabase/migrations/${file} has no pinned sha256`,
+          );
+        } else if (typeof recorded !== "string" || !/^[0-9a-f]{64}$/.test(recorded)) {
+          problems.push(
+            `malformed sha256 in ${MANIFEST_PATH} for supabase/migrations/${file}: ${JSON.stringify(recorded)}`,
+          );
+        } else {
+          const computed = hash(`supabase/migrations/${file}`);
+          if (computed !== recorded) {
+            problems.push(
+              `migration hash drift: supabase/migrations/${file} sha256 ${computed} ` +
+                `does not match ${recorded} pinned in ${MANIFEST_PATH}; ` +
+                `published migrations are frozen — add a new migration instead of editing this one`,
+            );
+          }
+        }
+      }
+      for (const file of Object.keys(entries)) {
+        if (!migrationFiles.includes(file)) {
+          problems.push(
+            `manifest entry has no migration file: ${file} in ${MANIFEST_PATH} ` +
+              `is absent from supabase/migrations/`,
+          );
+        }
+      }
+    }
   }
 }
 
@@ -174,6 +234,7 @@ if (problems.length > 0) {
   process.exit(1);
 }
 console.log(
-  `SQL source check passed: legacy copies identical, ${timestamps.size} canonical migration(s), ` +
+  `SQL source check passed: legacy copies identical, ${timestamps.size} canonical migration(s) ` +
+    `pinned in ${MANIFEST_PATH}, ` +
     `${suites.length} pinned suite(s), ${labels.size} unique assertion label(s).`,
 );

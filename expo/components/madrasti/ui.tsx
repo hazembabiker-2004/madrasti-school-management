@@ -76,10 +76,11 @@ export function useMadrastiColors(): MadrastiColors {
   return useColorScheme() === "dark" ? palettes.dark : palettes.light;
 }
 
-// Bundled Arabic font (assets/fonts, OFL-1.1), loaded in app/_layout.tsx.
-// The web app uses IBM Plex Sans Arabic; the bundled Noto Sans Arabic is
-// the offline-safe stand-in until the font package decision is taken
-// (see docs/expo-parity.md). Latin glyphs fall back per-platform.
+// Arabic font from @expo-google-fonts/noto-sans-arabic (OFL-1.1), loaded
+// in app/_layout.tsx; no binary TTF lives in the repository. The web app
+// uses IBM Plex Sans Arabic; Noto Sans Arabic is the offline-safe stand-in
+// until the font package decision is taken (see docs/expo-parity.md).
+// Latin glyphs fall back per-platform.
 export const fontFamily = {
   regular: "NotoSansArabic",
   bold: "NotoSansArabic-Bold",

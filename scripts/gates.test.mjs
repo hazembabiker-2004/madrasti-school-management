@@ -30,12 +30,19 @@ function run(script, root) {
   return { status: result.status, output: `${result.stdout}${result.stderr}` };
 }
 
+// sha256 of "select 1;\n", the fixture migration body below.
+const PHASE06_HASH = "4a45092ccf992ea92250053a80b931b787924ba61648f420555511b84f10ab6c";
+const manifestFor = (migrations) => JSON.stringify({ algorithm: "sha256", migrations });
+
 const SQL_BASE = {
   "docs/sql/phase01_core.sql": "core\n",
   "drizzle/migrations/0000_madrasti_core_foundation.sql": "core\n",
   "docs/sql/phase01_grants.sql": "grants\n",
   "drizzle/migrations/0001_madrasti_least_privilege_grants.sql": "grants\n",
   "supabase/migrations/20261223233800_phase06.sql": "select 1;\n",
+  "supabase/migrations-manifest.json": manifestFor({
+    "20261223233800_phase06.sql": PHASE06_HASH,
+  }),
   "supabase/tests/ci_bootstrap.sql": "select 1;\n",
   "supabase/tests/tenant_isolation.sql":
     "do $$ begin raise exception 'T1 broken'; raise exception 'TESTS_PASSED 1'; end $$;\n",
@@ -74,6 +81,49 @@ describe("check-sql-source", () => {
     const { status, output } = run("check-sql-source.mjs", root);
     assert.equal(status, 1);
     assert.match(output, /duplicate migration timestamp/);
+  });
+
+  it("rejects a migration whose hash drifted from the manifest", () => {
+    const root = fixture({
+      ...SQL_BASE,
+      "supabase/migrations/20261223233800_phase06.sql": "select 2;\n",
+    });
+    const { status, output } = run("check-sql-source.mjs", root);
+    assert.equal(status, 1);
+    assert.match(output, /migration hash drift: supabase\/migrations\/20261223233800_phase06\.sql/);
+  });
+
+  it("rejects a migration missing from the manifest", () => {
+    const root = fixture({
+      ...SQL_BASE,
+      "supabase/migrations-manifest.json": manifestFor({}),
+    });
+    const { status, output } = run("check-sql-source.mjs", root);
+    assert.equal(status, 1);
+    assert.match(
+      output,
+      /migration missing from supabase\/migrations-manifest\.json: supabase\/migrations\/20261223233800_phase06\.sql/,
+    );
+  });
+
+  it("rejects a manifest entry with no migration file", () => {
+    const root = fixture({
+      ...SQL_BASE,
+      "supabase/migrations-manifest.json": manifestFor({
+        "20261223233800_phase06.sql": PHASE06_HASH,
+        "20261224000000_ghost.sql": PHASE06_HASH,
+      }),
+    });
+    const { status, output } = run("check-sql-source.mjs", root);
+    assert.equal(status, 1);
+    assert.match(output, /manifest entry has no migration file: 20261224000000_ghost\.sql/);
+  });
+
+  it("rejects a missing migrations manifest", () => {
+    const { "supabase/migrations-manifest.json": _omitted, ...withoutManifest } = SQL_BASE;
+    const { status, output } = run("check-sql-source.mjs", fixture(withoutManifest));
+    assert.equal(status, 1);
+    assert.match(output, /missing supabase\/migrations-manifest\.json/);
   });
 
   it("rejects a suite without a pinned count", () => {

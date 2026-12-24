@@ -290,6 +290,19 @@ export function validateLogoFile(file: { type: string; size: number }): string |
   return null;
 }
 
+/**
+ * Sniffs the real image type from magic bytes. file.type is attacker-chosen,
+ * so a disguised SVG/HTML polyglot must not reach storage as "image/png".
+ */
+export function sniffLogoType(bytes: Uint8Array): string | null {
+  const starts = (sig: number[], offset = 0) => sig.every((b, i) => bytes[offset + i] === b);
+  if (starts([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return "image/png";
+  if (starts([0xff, 0xd8, 0xff])) return "image/jpeg";
+  // RIFF....WEBP
+  if (starts([0x52, 0x49, 0x46, 0x46]) && starts([0x57, 0x45, 0x42, 0x50], 8)) return "image/webp";
+  return null;
+}
+
 /** Storage path required by the org-assets policies: <organization id>/<file>. */
 export function logoPath(orgId: string, mimeType: string, stamp: number): string {
   return `${orgId}/logo-${stamp}.${LOGO_TYPES[mimeType] ?? "png"}`;
