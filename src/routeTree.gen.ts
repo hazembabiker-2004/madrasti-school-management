@@ -21,6 +21,7 @@ import { Route as OrgBranchesRouteImport } from './routes/org/branches'
 import { Route as OrgBrandingRouteImport } from './routes/org/branding'
 import { Route as OrgDepartmentsRouteImport } from './routes/org/departments'
 import { Route as OrgEnrollmentsRouteImport } from './routes/org/enrollments'
+import { Route as OrgGradesRouteImport } from './routes/org/grades'
 import { Route as OrgProfileRouteImport } from './routes/org/profile'
 import { Route as OrgRegistrationRouteImport } from './routes/org/registration'
 import { Route as OrgRolesRouteImport } from './routes/org/roles'
@@ -92,6 +93,11 @@ const OrgDepartmentsRoute = OrgDepartmentsRouteImport.update({
 const OrgEnrollmentsRoute = OrgEnrollmentsRouteImport.update({
   id: '/org/enrollments',
   path: '/org/enrollments',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OrgGradesRoute = OrgGradesRouteImport.update({
+  id: '/org/grades',
+  path: '/org/grades',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OrgProfileRoute = OrgProfileRouteImport.update({
@@ -170,6 +176,7 @@ export interface FileRoutesByFullPath {
   '/org/branding': typeof OrgBrandingRoute
   '/org/departments': typeof OrgDepartmentsRoute
   '/org/enrollments': typeof OrgEnrollmentsRoute
+  '/org/grades': typeof OrgGradesRoute
   '/org/profile': typeof OrgProfileRoute
   '/org/registration': typeof OrgRegistrationRoute
   '/org/roles': typeof OrgRolesRoute
@@ -196,6 +203,7 @@ export interface FileRoutesByTo {
   '/org/branding': typeof OrgBrandingRoute
   '/org/departments': typeof OrgDepartmentsRoute
   '/org/enrollments': typeof OrgEnrollmentsRoute
+  '/org/grades': typeof OrgGradesRoute
   '/org/profile': typeof OrgProfileRoute
   '/org/registration': typeof OrgRegistrationRoute
   '/org/roles': typeof OrgRolesRoute
@@ -223,6 +231,7 @@ export interface FileRoutesById {
   '/org/branding': typeof OrgBrandingRoute
   '/org/departments': typeof OrgDepartmentsRoute
   '/org/enrollments': typeof OrgEnrollmentsRoute
+  '/org/grades': typeof OrgGradesRoute
   '/org/profile': typeof OrgProfileRoute
   '/org/registration': typeof OrgRegistrationRoute
   '/org/roles': typeof OrgRolesRoute
@@ -251,6 +260,7 @@ export interface FileRouteTypes {
     | '/org/branding'
     | '/org/departments'
     | '/org/enrollments'
+    | '/org/grades'
     | '/org/profile'
     | '/org/registration'
     | '/org/roles'
@@ -277,6 +287,7 @@ export interface FileRouteTypes {
     | '/org/branding'
     | '/org/departments'
     | '/org/enrollments'
+    | '/org/grades'
     | '/org/profile'
     | '/org/registration'
     | '/org/roles'
@@ -303,6 +314,7 @@ export interface FileRouteTypes {
     | '/org/branding'
     | '/org/departments'
     | '/org/enrollments'
+    | '/org/grades'
     | '/org/profile'
     | '/org/registration'
     | '/org/roles'
@@ -330,6 +342,7 @@ export interface RootRouteChildren {
   OrgBrandingRoute: typeof OrgBrandingRoute
   OrgDepartmentsRoute: typeof OrgDepartmentsRoute
   OrgEnrollmentsRoute: typeof OrgEnrollmentsRoute
+  OrgGradesRoute: typeof OrgGradesRoute
   OrgProfileRoute: typeof OrgProfileRoute
   OrgRegistrationRoute: typeof OrgRegistrationRoute
   OrgRolesRoute: typeof OrgRolesRoute
@@ -431,6 +444,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgEnrollmentsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/org/grades': {
+      id: '/org/grades'
+      path: '/org/grades'
+      fullPath: '/org/grades'
+      preLoaderRoute: typeof OrgGradesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/org/profile': {
       id: '/org/profile'
       path: '/org/profile'
@@ -530,6 +550,7 @@ const rootRouteChildren: RootRouteChildren = {
   OrgBrandingRoute: OrgBrandingRoute,
   OrgDepartmentsRoute: OrgDepartmentsRoute,
   OrgEnrollmentsRoute: OrgEnrollmentsRoute,
+  OrgGradesRoute: OrgGradesRoute,
   OrgProfileRoute: OrgProfileRoute,
   OrgRegistrationRoute: OrgRegistrationRoute,
   OrgRolesRoute: OrgRolesRoute,

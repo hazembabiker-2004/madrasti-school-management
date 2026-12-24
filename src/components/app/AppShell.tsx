@@ -1,5 +1,6 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
+  Award,
   Bell,
   BookOpen,
   Building2,
@@ -89,6 +90,7 @@ export function AppShell({
         { to: "/org/staff", key: "nav.staff", icon: School },
         { to: "/org/enrollments", key: "nav.enrollments", icon: CalendarCheck },
         { to: "/org/attendance", key: "nav.attendance", icon: ClipboardCheck },
+        { to: "/org/grades", key: "nav.grades", icon: Award },
         { to: "/org/registration", key: "nav.registration", icon: Hash },
         { to: "/org/subscription", key: "nav.subscription", icon: CreditCard },
         { to: "/org/audit", key: "nav.audit", icon: ScrollText },

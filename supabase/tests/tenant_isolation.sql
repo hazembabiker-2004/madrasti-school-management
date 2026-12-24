@@ -11,6 +11,8 @@ declare
   staff_a uuid; enroll_a uuid; enroll_a2 uuid; scheme_staff uuid;
   sess_a uuid; rec_a uuid; ud uuid := gen_random_uuid(); mem_d uuid; role_teacher uuid;
   org_c uuid; plan_custom uuid; sess_p uuid;
+  assess_a uuid; assess_b uuid; subj_a uuid; gscore_a uuid; pct numeric;
+  assess_c uuid; gscore_b uuid; ue uuid := gen_random_uuid(); mem_e uuid; role_viewer uuid; pe_e uuid;
 begin
   insert into public.user_accounts (id, email) values
     (admin_id, 'admin@test.madrasti'), (ua, 'owner-a@test.madrasti'), (ub, 'owner-b@test.madrasti'), (uc, 'manager-c@test.madrasti');
@@ -964,6 +966,398 @@ begin
      or has_table_privilege('authenticated', 'public.attendance_records', 'update') then
     raise exception 'T16s attendance table grants are not least-privilege';
   end if; passed := passed + 1;
+
+  -- ===== 17. Phase 09 grades (renumbered from T16 on rebase onto phase 08)
+  -- Roster student is student_a2: T16u withdrew student_a (a terminal
+  -- transition) and enrolled student_a2 for the attendance sheet, so
+  -- the grades snapshot below contains exactly student_a2.
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  select id into subj_a from public.subjects where organization_id = org_a and code = 'MATH';
+  if not public.has_permission(org_a, 'grades.publish') then raise exception 'T17 owner lacks grades.publish'; end if; passed := passed + 1;
+  assess_a := public.create_grade_assessment(org_a, section_a, subj_a, term_a,
+    'اختبار رياضيات', 'test', 20, 40, current_date, staff_a);
+  select count(*) into n from public.grade_scores where assessment_id = assess_a and status is null;
+  if n <> 1 then raise exception 'T17b roster snapshot wrong (%)', n; end if; passed := passed + 1;
+  begin
+    perform public.save_grade_scores(assess_a, jsonb_build_array(jsonb_build_object(
+      'student_id', student_a2, 'status', 'scored', 'score', 25)));
+    ok := false;
+  exception when others then ok := (sqlerrm = 'SCORE_ABOVE_MAX'); end;
+  if not ok then raise exception 'T17c score above max accepted'; end if; passed := passed + 1;
+  begin perform public.close_grade_assessment(assess_a); ok := false;
+  exception when others then ok := (sqlerrm = 'GRADES_INCOMPLETE'); end;
+  if not ok then raise exception 'T17d incomplete assessment closed'; end if; passed := passed + 1;
+  perform public.save_grade_scores(assess_a, jsonb_build_array(jsonb_build_object(
+    'student_id', student_a2, 'status', 'scored', 'score', 16)));
+  perform public.close_grade_assessment(assess_a);
+  begin
+    perform public.save_grade_scores(assess_a, jsonb_build_array(jsonb_build_object(
+      'student_id', student_a2, 'status', 'scored', 'score', 10)));
+    ok := false;
+  exception when others then ok := (sqlerrm = 'ASSESSMENT_NOT_OPEN'); end;
+  if not ok then raise exception 'T17e closed assessment edited directly'; end if; passed := passed + 1;
+  begin perform public.publish_grade_assessment(assess_a); ok := false;
+  exception when others then ok := (sqlerrm = 'ASSESSMENT_NOT_APPROVED'); end;
+  if not ok then raise exception 'T17f unapproved assessment published'; end if; passed := passed + 1;
+  select id into gscore_a from public.grade_scores where assessment_id = assess_a and student_id = student_a2;
+  begin perform public.correct_grade_score(gscore_a, 'scored', '', 18); ok := false;
+  exception when others then ok := (sqlerrm = 'CORRECTION_REASON_REQUIRED'); end;
+  if not ok then raise exception 'T17g correction without reason accepted'; end if; passed := passed + 1;
+  perform public.correct_grade_score(gscore_a, 'scored', 'إعادة تصحيح موثقة', 18);
+  select count(*) into n from public.grade_corrections
+   where score_id = gscore_a and old_score = 16 and new_score = 18;
+  if n <> 1 then raise exception 'T17h correction trail missing'; end if; passed := passed + 1;
+  begin perform public.approve_grade_assessment(assess_a); ok := false;
+  exception when others then ok := (sqlerrm = 'APPROVER_MUST_DIFFER'); end;
+  if not ok then raise exception 'T17i0 self-approval accepted'; end if; passed := passed + 1;
+  execute 'reset role';
+  perform set_config('request.jwt.claims', json_build_object('sub', uc, 'email', 'manager-c@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  perform public.approve_grade_assessment(assess_a);
+  execute 'reset role';
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  begin perform public.reopen_grade_assessment(assess_a, 'سبب موثق'); ok := false;
+  exception when others then ok := (sqlerrm = 'ASSESSMENT_APPROVED'); end;
+  if not ok then raise exception 'T17i approved assessment reopened'; end if; passed := passed + 1;
+  select count(*) into n from public.grade_results(org_a, section_a, term_a);
+  if n <> 0 then raise exception 'T17j unpublished results leaked'; end if; passed := passed + 1;
+  perform public.publish_grade_assessment(assess_a);
+  select percent into pct from public.grade_results(org_a, section_a, term_a)
+   where student_id = student_a2 and subject_id = subj_a;
+  if pct <> 90 then raise exception 'T17k weighted percent wrong (%)', pct; end if; passed := passed + 1;
+  begin
+    insert into public.grade_assessments
+      (organization_id, branch_id, class_section_id, subject_id, academic_year_id, academic_term_id, title, max_score)
+    values (org_a, br_a1, section_a, subj_a, yr_a, term_a, 'دخيل', 10);
+    ok := false;
+  exception when others then ok := true; end;
+  if not ok then raise exception 'T17l direct assessment insert allowed'; end if; passed := passed + 1;
+  execute 'reset role';
+
+  -- subject teacher (role scoped to the other branch): own assessment is
+  -- reachable for record, approval/publish are not.
+  perform set_config('request.jwt.claims', json_build_object('sub', ud, 'email', 'teacher-d@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  if not public.is_assessment_teacher(org_a, assess_a) then
+    raise exception 'T17m subject teacher link not detected'; end if; passed := passed + 1;
+  select count(*) into n from public.grade_assessments where id = assess_a;
+  if n <> 1 then raise exception 'T17n subject teacher cannot read own assessment'; end if; passed := passed + 1;
+  assess_b := public.create_grade_assessment(org_a, section_a, subj_a, term_a,
+    'واجب رياضيات', 'assignment', 10, 10, current_date, staff_a);
+  begin perform public.approve_grade_assessment(assess_a); ok := false;
+  exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+  if not ok then raise exception 'T17o subject teacher approved own assessment'; end if; passed := passed + 1;
+  execute 'reset role';
+
+  -- cross-tenant: owner B sees and creates nothing in A
+  perform set_config('request.jwt.claims', json_build_object('sub', ub, 'email', 'owner-b@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  select count(*) into n from public.grade_assessments where organization_id = org_a;
+  if n <> 0 then raise exception 'T17p owner B reads assessments of A'; end if; passed := passed + 1;
+  select count(*) into n from public.grade_scores where organization_id = org_a;
+  if n <> 0 then raise exception 'T17q owner B reads scores of A'; end if; passed := passed + 1;
+  begin
+    perform public.create_grade_assessment(org_a, section_a, subj_a, term_a, 'دخيل', 'test', 10, 10, current_date, null);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+  if not ok then raise exception 'T17r owner B created assessment in A'; end if; passed := passed + 1;
+  execute 'reset role';
+
+
+
+  -- A1 pattern for grades: seeded plans carry the feature, seeded-plan
+  -- tenants (org_a growth, org_b starter) have it enabled through
+  -- create_organization, and the custom-plan tenant (org_c, created in
+  -- T16r3) neither starts with it nor can enable it out of plan.
+  select count(*) into n from public.subscription_plans
+   where code in ('starter', 'growth', 'enterprise') and features ? 'grades';
+  if n <> 3 then raise exception 'T17t seeded plans lack grades (%)', n; end if; passed := passed + 1;
+  select count(*) into n from public.organization_features
+   where organization_id in (org_a, org_b) and feature_key = 'grades' and enabled;
+  if n <> 2 then raise exception 'T17t2 grades not enabled on seeded plans (%)', n; end if; passed := passed + 1;
+  select count(*) into n from public.organization_features
+   where organization_id = org_c and feature_key = 'grades' and enabled;
+  if n <> 0 then raise exception 'T17t3 grades enabled outside a custom plan'; end if; passed := passed + 1;
+  begin
+    insert into public.organization_features (organization_id, feature_key, enabled)
+    values (org_c, 'grades', true)
+    on conflict (organization_id, feature_key) do update set enabled = true;
+    ok := false;
+  exception when others then ok := (sqlerrm = 'FEATURE_NOT_IN_PLAN'); end;
+  if not ok then raise exception 'T17t4 guard allowed out-of-plan grades enable'; end if; passed := passed + 1;
+
+  -- least-privilege grants on the grades tables (phase-08 T16s pattern).
+  if has_table_privilege('anon', 'public.grade_assessments', 'select')
+     or has_table_privilege('anon', 'public.grade_scores', 'select')
+     or has_table_privilege('anon', 'public.grade_corrections', 'select')
+     or has_table_privilege('authenticated', 'public.grade_assessments', 'insert')
+     or has_table_privilege('authenticated', 'public.grade_scores', 'update')
+     or has_table_privilege('authenticated', 'public.grade_corrections', 'delete') then
+    raise exception 'T17s grades table grants are not least-privilege';
+  end if; passed := passed + 1;
+
+  -- A2 state conditions: a published assessment cannot be re-approved or
+  -- re-published (sequential stand-in for the row-lock race).
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  begin perform public.approve_grade_assessment(assess_a); ok := false;
+  exception when others then ok := (sqlerrm = 'ASSESSMENT_NOT_CLOSED'); end;
+  if not ok then raise exception 'T17u re-approving published assessment accepted'; end if; passed := passed + 1;
+  begin perform public.publish_grade_assessment(assess_a); ok := false;
+  exception when others then ok := (sqlerrm = 'ASSESSMENT_NOT_APPROVED'); end;
+  if not ok then raise exception 'T17u2 re-publishing published assessment accepted'; end if; passed := passed + 1;
+  execute 'reset role';
+
+
+  -- G4/G10: duplicate and over-precise scores are INVALID_SCORES, a
+  -- withdrawn snapshot student stays markable, and a late enrollee
+  -- refreshed at close blocks it until marked. assess_b is the still
+  -- open assignment whose snapshot holds student_a2.
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  begin
+    perform public.save_grade_scores(assess_b, jsonb_build_array(
+      jsonb_build_object('student_id', student_a2, 'status', 'scored', 'score', 9),
+      jsonb_build_object('student_id', student_a2, 'status', 'absent')));
+    ok := false;
+  exception when others then ok := (sqlerrm = 'INVALID_SCORES'); end;
+  if not ok then raise exception 'T17v1 duplicate student in scores accepted'; end if; passed := passed + 1;
+  begin
+    perform public.save_grade_scores(assess_b, jsonb_build_array(
+      jsonb_build_object('student_id', student_a2, 'status', 'scored', 'score', 9.999)));
+    ok := false;
+  exception when others then ok := (sqlerrm = 'INVALID_SCORES'); end;
+  if not ok then raise exception 'T17v2 over-precise score accepted'; end if; passed := passed + 1;
+  begin
+    perform public.create_grade_assessment(org_a, section_a, subj_a, term_a,
+      'بلا نوع', null, 10, 10, current_date, staff_a);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'INVALID_ASSESSMENT'); end;
+  if not ok then raise exception 'T17v3 null kind accepted'; end if; passed := passed + 1;
+  begin perform public.correct_grade_score(gscore_a, null, 'سبب موثق', 18); ok := false;
+  exception when others then ok := (sqlerrm = 'INVALID_SCORES'); end;
+  if not ok then raise exception 'T17v4 null correction status accepted'; end if; passed := passed + 1;
+  update public.enrollments set status = 'withdrawn' where id = enroll_a2;
+  perform public.save_grade_scores(assess_b, jsonb_build_array(
+    jsonb_build_object('student_id', student_a2, 'status', 'scored', 'score', 9)));
+  select count(*) into n from public.grade_scores
+   where assessment_id = assess_b and student_id = student_a2 and score = 9
+     and enrollment_id = enroll_a2;
+  if n <> 1 then raise exception 'T17v5 withdrawn snapshot student not markable'; end if; passed := passed + 1;
+  student_a := public.create_student(org_a, br_a1, 'طالب متأخر', null, 'male', '2019-03-01');
+  insert into public.enrollments (organization_id, student_id, academic_year_id, class_section_id, branch_id, status)
+  values (org_a, student_a, yr_a, section_a, br_a1, 'accepted') returning id into enroll_a;
+  update public.enrollments set status = 'enrolled' where id = enroll_a;
+  begin perform public.close_grade_assessment(assess_b); ok := false;
+  exception when others then ok := (sqlerrm = 'GRADES_INCOMPLETE'); end;
+  if not ok then raise exception 'T17v6 late enrollee did not block close'; end if; passed := passed + 1;
+  perform public.save_grade_scores(assess_b, jsonb_build_array(
+    jsonb_build_object('student_id', student_a, 'status', 'scored', 'score', 8)));
+  perform public.close_grade_assessment(assess_b);
+  select count(*) into n from public.grade_assessments
+   where id = assess_b and status = 'closed';
+  if n <> 1 then raise exception 'T17v7 refreshed sheet did not close'; end if; passed := passed + 1;
+  execute 'reset role';
+
+  -- G5/G8: duplicate sheet rejected; reopen needs a stored reason;
+  -- approver/publisher/corrector must differ while another holder
+  -- exists (manager C), so the sole-manager path stays documented.
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  begin
+    perform public.create_grade_assessment(org_a, section_a, subj_a, term_a,
+      'واجب رياضيات', 'assignment', 10, 10, current_date, staff_a);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'ASSESSMENT_DUPLICATE'); end;
+  if not ok then raise exception 'T17w1 duplicate assessment accepted'; end if; passed := passed + 1;
+  begin perform public.reopen_grade_assessment(assess_b, ''); ok := false;
+  exception when others then ok := (sqlerrm = 'REOPEN_REASON_REQUIRED'); end;
+  if not ok then raise exception 'T17w2 reopen without reason accepted'; end if; passed := passed + 1;
+  perform public.reopen_grade_assessment(assess_b, 'تصحيح رصد موثق');
+  select count(*) into n from public.grade_assessments
+   where id = assess_b and status = 'open' and reopen_reason = 'تصحيح رصد موثق';
+  if n <> 1 then raise exception 'T17w3 reopen reason not stored'; end if; passed := passed + 1;
+  perform public.close_grade_assessment(assess_b);
+  begin perform public.approve_grade_assessment(assess_b); ok := false;
+  exception when others then ok := (sqlerrm = 'APPROVER_MUST_DIFFER'); end;
+  if not ok then raise exception 'T17w4 self-approval accepted'; end if; passed := passed + 1;
+  execute 'reset role';
+  perform set_config('request.jwt.claims', json_build_object('sub', uc, 'email', 'manager-c@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  perform public.approve_grade_assessment(assess_b);
+  begin perform public.publish_grade_assessment(assess_b); ok := false;
+  exception when others then ok := (sqlerrm = 'PUBLISHER_MUST_DIFFER'); end;
+  if not ok then raise exception 'T17w5 self-publishing accepted'; end if; passed := passed + 1;
+  execute 'reset role';
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  perform public.publish_grade_assessment(assess_b);
+  begin
+    perform public.save_grade_scores(assess_b, jsonb_build_array(
+      jsonb_build_object('student_id', student_a, 'status', 'scored', 'score', 1)));
+    ok := false;
+  exception when others then ok := (sqlerrm = 'ASSESSMENT_NOT_OPEN'); end;
+  if not ok then raise exception 'T17w6 published sheet edited directly'; end if; passed := passed + 1;
+  select id into gscore_b from public.grade_scores
+   where assessment_id = assess_b and student_id = student_a;
+  execute 'reset role';
+  perform set_config('request.jwt.claims', json_build_object('sub', uc, 'email', 'manager-c@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  begin perform public.correct_grade_score(gscore_b, 'scored', 'سبب موثق', 7); ok := false;
+  exception when others then ok := (sqlerrm = 'CORRECTOR_MUST_DIFFER'); end;
+  if not ok then raise exception 'T17w7 approver corrected own approval'; end if; passed := passed + 1;
+  execute 'reset role';
+
+  -- G7/G8: a viewer reads published sheets only, never unpublished
+  -- sheets, their scores, or correction reasons; archiving an open
+  -- sheet with a reason is its exit, published sheets cannot archive.
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  assess_c := public.create_grade_assessment(org_a, section_a, subj_a, term_a,
+    'اختبار قصير', 'quiz', 10, 10, current_date, staff_a);
+  execute 'reset role';
+  insert into public.user_accounts (id, email) values (ue, 'viewer-e@test.madrasti');
+  insert into auth.users (id, email, email_confirmed_at)
+  values (ue, 'viewer-e@test.madrasti', now())
+  on conflict (id) do update set email = excluded.email, email_confirmed_at = excluded.email_confirmed_at;
+  insert into public.persons (organization_id, full_name, email)
+  values (org_a, 'مطلع هـ', 'viewer-e@test.madrasti') returning id into pe_e;
+  insert into public.organization_memberships (organization_id, person_id, user_id, invite_email, status)
+  values (org_a, pe_e, ue, 'viewer-e@test.madrasti', 'active') returning id into mem_e;
+  select id into role_viewer from public.roles where organization_id = org_a and key = 'viewer';
+  insert into public.user_roles (organization_id, membership_id, role_id, scope_type)
+  values (org_a, mem_e, role_viewer, 'organization');
+  perform set_config('request.jwt.claims', json_build_object('sub', ue, 'email', 'viewer-e@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  select count(*) into n from public.grade_assessments where id = assess_a;
+  if n <> 1 then raise exception 'T17x1 viewer cannot read published sheet'; end if; passed := passed + 1;
+  select count(*) into n from public.grade_assessments where id = assess_c;
+  if n <> 0 then raise exception 'T17x2 viewer reads unpublished sheet'; end if; passed := passed + 1;
+  select count(*) into n from public.grade_scores where assessment_id = assess_c;
+  if n <> 0 then raise exception 'T17x3 viewer reads unpublished scores'; end if; passed := passed + 1;
+  select count(*) into n from public.grade_corrections where organization_id = org_a;
+  if n <> 0 then raise exception 'T17x4 viewer reads correction reasons'; end if; passed := passed + 1;
+  execute 'reset role';
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  begin perform public.archive_grade_assessment(assess_c, ''); ok := false;
+  exception when others then ok := (sqlerrm = 'ARCHIVE_REASON_REQUIRED'); end;
+  if not ok then raise exception 'T17x5 archive without reason accepted'; end if; passed := passed + 1;
+  perform public.archive_grade_assessment(assess_c, 'أنشئ بالخطأ');
+  select count(*) into n from public.grade_assessments
+   where id = assess_c and status = 'archived' and archive_reason = 'أنشئ بالخطأ';
+  if n <> 1 then raise exception 'T17x6 open sheet not archived'; end if; passed := passed + 1;
+  begin perform public.archive_grade_assessment(assess_a, 'سبب موثق'); ok := false;
+  exception when others then ok := (sqlerrm = 'ASSESSMENT_APPROVED'); end;
+  if not ok then raise exception 'T17x7 published sheet archived'; end if; passed := passed + 1;
+
+  -- G10 lengths/scales are domain errors, never raw constraint errors.
+  begin
+    perform public.create_grade_assessment(org_a, section_a, subj_a, term_a,
+      repeat('ط', 121), 'test', 10, 10, current_date, staff_a);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'INVALID_ASSESSMENT'); end;
+  if not ok then raise exception 'T17y1 over-long title accepted'; end if; passed := passed + 1;
+  begin
+    perform public.create_grade_assessment(org_a, section_a, subj_a, term_a,
+      'قصوى كسرية', 'test', 0.001, 10, current_date, staff_a);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'INVALID_MAX_SCORE'); end;
+  if not ok then raise exception 'T17y2 over-precise max score accepted'; end if; passed := passed + 1;
+  begin perform public.correct_grade_score(gscore_a, 'scored', repeat('س', 501), 18); ok := false;
+  exception when others then ok := (sqlerrm = 'INVALID_SCORES'); end;
+  if not ok then raise exception 'T17y3 over-long correction reason accepted'; end if; passed := passed + 1;
+  execute 'reset role';
+
+  -- G8 lifecycle gates on create: closed term, inactive branch and
+  -- non-active year each reject, then state is restored.
+  update public.academic_terms set status = 'closed' where id = term_a;
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  begin
+    perform public.create_grade_assessment(org_a, section_a, subj_a, term_a,
+      'فصل مغلق', 'test', 10, 10, current_date, staff_a);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'TERM_CLOSED'); end;
+  if not ok then raise exception 'T17z1 assessment in closed term accepted'; end if; passed := passed + 1;
+  execute 'reset role';
+  update public.academic_terms set status = 'active' where id = term_a;
+  update public.branches set status = 'inactive' where id = br_a1;
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  begin
+    perform public.create_grade_assessment(org_a, section_a, subj_a, term_a,
+      'فرع معطل', 'test', 10, 10, current_date, staff_a);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'BRANCH_NOT_FOUND'); end;
+  if not ok then raise exception 'T17z2 assessment in inactive branch accepted'; end if; passed := passed + 1;
+  execute 'reset role';
+  update public.branches set status = 'active' where id = br_a1;
+  update public.academic_years set status = 'closed', is_current = false where id = yr_a;
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  begin
+    perform public.create_grade_assessment(org_a, section_a, subj_a, term_a,
+      'سنة مغلقة', 'test', 10, 10, current_date, staff_a);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'ACADEMIC_YEAR_INACTIVE'); end;
+  if not ok then raise exception 'T17z3 assessment in closed year accepted'; end if; passed := passed + 1;
+  execute 'reset role';
+  update public.academic_years set status = 'active', is_current = true where id = yr_a;
+
+  -- G3: a branch deny stops teacher self-creation, and moving the
+  -- teacher to another branch (or deactivating the section) ends the
+  -- subject-teacher path.
+  insert into public.user_permission_overrides (organization_id, membership_id, permission_key, effect, branch_id)
+  values (org_a, mem_d, 'grades.record', 'deny', br_a1);
+  perform set_config('request.jwt.claims', json_build_object('sub', ud, 'email', 'teacher-d@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  begin
+    perform public.create_grade_assessment(org_a, section_a, subj_a, term_a,
+      'ذاتي محظور', 'quiz', 10, 10, current_date, staff_a);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+  if not ok then raise exception 'T17z4 branch deny did not stop self-creation'; end if; passed := passed + 1;
+  if public.can_grades(org_a, br_a1, assess_a, 'grades.record') then
+    raise exception 'T17z5 branch deny did not stop teacher record path'; end if; passed := passed + 1;
+  execute 'reset role';
+  delete from public.user_permission_overrides
+   where membership_id = mem_d and permission_key = 'grades.record';
+  update public.staff_members set branch_id = br_a2 where id = staff_a;
+  perform set_config('request.jwt.claims', json_build_object('sub', ud, 'email', 'teacher-d@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  if public.is_assessment_teacher(org_a, assess_a) then
+    raise exception 'T17z6 transferred teacher kept access'; end if; passed := passed + 1;
+  execute 'reset role';
+  update public.staff_members set branch_id = br_a1 where id = staff_a;
+  update public.class_sections set status = 'inactive' where id = section_a;
+  perform set_config('request.jwt.claims', json_build_object('sub', ud, 'email', 'teacher-d@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  if public.is_assessment_teacher(org_a, assess_a) then
+    raise exception 'T17z7 inactive-section teacher kept access'; end if; passed := passed + 1;
+  execute 'reset role';
+  update public.class_sections set status = 'active' where id = section_a;
+
+  -- G6: disabling the grades feature stops reads and writes; turning
+  -- it back on restores them.
+  update public.organization_features set enabled = false
+   where organization_id = org_a and feature_key = 'grades';
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  select count(*) into n from public.grade_assessments where organization_id = org_a;
+  if n <> 0 then raise exception 'T17z8 disabled feature still readable'; end if; passed := passed + 1;
+  begin
+    perform public.create_grade_assessment(org_a, section_a, subj_a, term_a,
+      'ميزة معطلة', 'test', 10, 10, current_date, staff_a);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+  if not ok then raise exception 'T17z9 disabled feature still writable'; end if; passed := passed + 1;
+  execute 'reset role';
+  update public.organization_features set enabled = true
+   where organization_id = org_a and feature_key = 'grades';
+
 
   raise exception 'TESTS_PASSED % (all changes rolled back)', passed;
 end $$;
