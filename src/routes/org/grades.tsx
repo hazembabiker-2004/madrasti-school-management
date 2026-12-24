@@ -193,10 +193,13 @@ function useSchoolNames(orgId: string) {
     },
     [studentById, personById],
   );
-  const studentNumber = (studentId: string) => {
-    const student = studentById.get(studentId);
-    return student ? (identifiers.data?.get(student.person_id) ?? "—") : "—";
-  };
+  const studentNumber = useCallback(
+    (studentId: string) => {
+      const student = studentById.get(studentId);
+      return student ? (identifiers.data?.get(student.person_id) ?? "—") : "—";
+    },
+    [studentById, identifiers.data],
+  );
   const sectionLabel = (sectionId: string) => {
     const section = sectionById.get(sectionId);
     if (!section) return "—";

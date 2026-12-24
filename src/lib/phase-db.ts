@@ -77,6 +77,7 @@ export const PHASE_RPCS = [
   "reopen_attendance_session",
   "correct_attendance_record",
   "attendance_summary",
+  "delete_attendance_session",
   // Phase 09.
   "create_grade_assessment",
   "save_grade_scores",
@@ -93,6 +94,7 @@ export const PHASE_RPCS = [
   "save_timetable_entry",
   "move_timetable_entry",
   "remove_timetable_entry",
+  "timetable_entry_note",
   // Phase 11.
   "save_fee_item",
   "set_fee_item_status",
