@@ -8,10 +8,14 @@
 # (including ".envrc"), "*.env" / "*.env.*" names (e.g. "prod.env",
 # "secrets.env.local"), in any letter case (".ENV" counts) — except
 # names ending in ".env.example", whose staged content is then
-# checked line by line: blank lines, comments and "NAME=" with an
-# empty value only (the exact file a pasted real value lands in by
-# mistake; gitleaks also scans it, the allowlist grants no path
-# exemption). Staged
+# checked line by line: blank lines, guidance comments and "NAME="
+# with an empty value only (the exact file a pasted real value lands
+# in by mistake; gitleaks also scans it, the allowlist grants no
+# path exemption). Comments are not a loophole: a commented-out
+# assignment, a URL, a credential keyword with a value, a known
+# token prefix or a long token-like string in a comment is refused
+# here too, so catching it never depends on gitleaks being
+# installed. Staged
 # deletions are allowed: removing an env file is the cleanup path,
 # not a leak. If gitleaks is installed it also scans the staged
 # changes with the same narrow allowlist CI uses
@@ -65,10 +69,22 @@ for path in ${staged[@]+"${staged[@]}"}; do
         line_no=$((line_no + 1))
         line="${line%$'\r'}"
         case "${line}" in
-          '' | '#'*) ;;
+          '') ;;
           *)
-            if ! printf '%s' "${line}" |
-              grep -Eq '^[[:space:]]*$|^[[:space:]]*#|^[[:space:]]*(export[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*=[[:space:]]*$'; then
+            if printf '%s' "${line}" | grep -Eq '^[[:space:]]*#'; then
+              # Guidance only: refuse a value hiding in a comment
+              # (commented assignment, URL, credential keyword with
+              # a value, known token prefix/JWT, or a long
+              # token-like string) without depending on gitleaks.
+              # Ordinary prose, file paths and the word "secret"
+              # with no value still pass. The line never prints.
+              if printf '%s' "${line}" | grep -Eiq \
+                '(^|[[:space:]#])(export[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*[[:space:]]*=[[:space:]]*[^[:space:]#]|://|(password|passwd|secret|token|api[_-]?key|service[_-]?role|credential)[[:space:]]*:[[:space:]]*[^[:space:]]{8,}|sbp_|sb_secret_|sb_publishable_|sk_live_|sk_test_|sk-[A-Za-z0-9]|ghp_|gho_|ghu_|ghs_|ghr_|github_pat_|xox[baprs]-|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{10,}|-----BEGIN|eyJ[A-Za-z0-9_-]{10,}\.|[A-Za-z0-9_-]{32,}'; then
+                echo "pre-commit: refusing to commit '${path}' line ${line_no}: *.env.example comments hold guidance only, never a value or credential." >&2
+                rejected=1
+              fi
+            elif ! printf '%s' "${line}" |
+              grep -Eq '^[[:space:]]*$|^[[:space:]]*(export[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*=[[:space:]]*$'; then
               echo "pre-commit: refusing to commit '${path}' line ${line_no}: *.env.example holds variable names with empty values only." >&2
               rejected=1
             fi
