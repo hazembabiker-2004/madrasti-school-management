@@ -15,6 +15,7 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as OrgIndexRouteImport } from './routes/org/index'
 import { Route as OrgAcademicsRouteImport } from './routes/org/academics'
+import { Route as OrgAttendanceRouteImport } from './routes/org/attendance'
 import { Route as OrgAuditRouteImport } from './routes/org/audit'
 import { Route as OrgBranchesRouteImport } from './routes/org/branches'
 import { Route as OrgBrandingRouteImport } from './routes/org/branding'
@@ -61,6 +62,11 @@ const OrgIndexRoute = OrgIndexRouteImport.update({
 const OrgAcademicsRoute = OrgAcademicsRouteImport.update({
   id: '/org/academics',
   path: '/org/academics',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OrgAttendanceRoute = OrgAttendanceRouteImport.update({
+  id: '/org/attendance',
+  path: '/org/attendance',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OrgAuditRoute = OrgAuditRouteImport.update({
@@ -158,6 +164,7 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/setup': typeof SetupRoute
   '/org/academics': typeof OrgAcademicsRoute
+  '/org/attendance': typeof OrgAttendanceRoute
   '/org/audit': typeof OrgAuditRoute
   '/org/branches': typeof OrgBranchesRoute
   '/org/branding': typeof OrgBrandingRoute
@@ -183,6 +190,7 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/setup': typeof SetupRoute
   '/org/academics': typeof OrgAcademicsRoute
+  '/org/attendance': typeof OrgAttendanceRoute
   '/org/audit': typeof OrgAuditRoute
   '/org/branches': typeof OrgBranchesRoute
   '/org/branding': typeof OrgBrandingRoute
@@ -209,6 +217,7 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/setup': typeof SetupRoute
   '/org/academics': typeof OrgAcademicsRoute
+  '/org/attendance': typeof OrgAttendanceRoute
   '/org/audit': typeof OrgAuditRoute
   '/org/branches': typeof OrgBranchesRoute
   '/org/branding': typeof OrgBrandingRoute
@@ -236,6 +245,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/setup'
     | '/org/academics'
+    | '/org/attendance'
     | '/org/audit'
     | '/org/branches'
     | '/org/branding'
@@ -261,6 +271,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/setup'
     | '/org/academics'
+    | '/org/attendance'
     | '/org/audit'
     | '/org/branches'
     | '/org/branding'
@@ -286,6 +297,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/setup'
     | '/org/academics'
+    | '/org/attendance'
     | '/org/audit'
     | '/org/branches'
     | '/org/branding'
@@ -312,6 +324,7 @@ export interface RootRouteChildren {
   LoginRoute: typeof LoginRoute
   SetupRoute: typeof SetupRoute
   OrgAcademicsRoute: typeof OrgAcademicsRoute
+  OrgAttendanceRoute: typeof OrgAttendanceRoute
   OrgAuditRoute: typeof OrgAuditRoute
   OrgBranchesRoute: typeof OrgBranchesRoute
   OrgBrandingRoute: typeof OrgBrandingRoute
@@ -374,6 +387,13 @@ declare module '@tanstack/react-router' {
       path: '/org/academics'
       fullPath: '/org/academics'
       preLoaderRoute: typeof OrgAcademicsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/org/attendance': {
+      id: '/org/attendance'
+      path: '/org/attendance'
+      fullPath: '/org/attendance'
+      preLoaderRoute: typeof OrgAttendanceRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/org/audit': {
@@ -504,6 +524,7 @@ const rootRouteChildren: RootRouteChildren = {
   LoginRoute: LoginRoute,
   SetupRoute: SetupRoute,
   OrgAcademicsRoute: OrgAcademicsRoute,
+  OrgAttendanceRoute: OrgAttendanceRoute,
   OrgAuditRoute: OrgAuditRoute,
   OrgBranchesRoute: OrgBranchesRoute,
   OrgBrandingRoute: OrgBrandingRoute,
