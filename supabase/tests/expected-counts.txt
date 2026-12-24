@@ -8,5 +8,8 @@
 # RLS_P0_PASSED to this tree's single TESTS_PASSED convention, see
 # integration-final-sql-report.md). Re-measured on a throwaway local
 # Postgres in this change.
-tenant_isolation 386
+# Server P1 corrective (20261224080000, after PR #72): +14 assertions
+# (T26..T26n: feature oracle, arabic search, append-only corrections,
+# report ids, validated constraints, bounded notification paging).
+tenant_isolation 405
 rls_p0 44

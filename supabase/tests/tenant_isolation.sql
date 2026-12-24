@@ -2282,5 +2282,92 @@ begin
   end;
 
 
+  -- ===== 26. Server P1 corrective (20261224080000): feature oracle,
+  -- arabic-normalized search, append-only corrections, report ids,
+  -- validated constraints, bounded notification paging.
+  declare
+    corr_id uuid; att_corr_id uuid; stu_search uuid;
+  begin
+    execute 'reset role';
+    update public.organization_features set enabled = true
+     where organization_id = org_a and feature_key in ('finance', 'reports', 'notifications');
+    -- Cross-tenant oracle: owner B learns nothing about org A switches.
+    perform set_config('request.jwt.claims', json_build_object('sub', ub, 'email', 'owner-b@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    if public.finance_feature_enabled(org_a) then
+      raise exception 'T26 feature oracle leaks finance switch cross-tenant'; end if; passed := passed + 1;
+    if public.reports_feature_enabled(org_a) then
+      raise exception 'T26b feature oracle leaks reports switch cross-tenant'; end if; passed := passed + 1;
+    if public.attendance_feature_enabled(org_a)
+       or public.grades_feature_enabled(org_a)
+       or public.timetable_feature_enabled(org_a)
+       or public.notifications_feature_enabled(org_a) then
+      raise exception 'T26o feature oracle leaks a switch cross-tenant'; end if; passed := passed + 1;
+    begin perform public.feature_enabled_for_caller(org_a, 'finance'); ok := false;
+    exception when others then ok := (sqlstate = '42501'); end;
+    if not ok then raise exception 'T26p feature_enabled_for_caller directly callable'; end if; passed := passed + 1;
+    begin perform public.advanced_report(org_a, 'admissions', current_date - 30, current_date, br_a1);
+      ok := false;
+    exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+    if not ok then raise exception 'T26q branch existence oracle in advanced_report'; end if; passed := passed + 1;
+    begin perform public.advanced_report(org_a, 'admissions', current_date - 30, current_date,
+      '00000000-0000-4000-8000-0000000000ff'::uuid); ok := false;
+    exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+    if not ok then raise exception 'T26r missing branch distinguishable cross-tenant'; end if; passed := passed + 1;
+    execute 'reset role';
+    perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    if not public.finance_feature_enabled(org_a) then
+      raise exception 'T26c member lost own feature switch'; end if; passed := passed + 1;
+    execute 'reset role';
+    if public.normalize_arabic_search('إِبْرَاهِيم') <> 'ابراهيم' then
+      raise exception 'T26d arabic normalization hamza/diacritics wrong'; end if; passed := passed + 1;
+    if public.normalize_arabic_search('مدرسةٌ') <> 'مدرسه' then
+      raise exception 'T26e arabic normalization teh marbuta wrong'; end if; passed := passed + 1;
+    if public.normalize_arabic_search('صف ١٢٣ ـ') <> 'صف 123' then
+      raise exception 'T26f arabic normalization digits/tatweel wrong'; end if; passed := passed + 1;
+    execute 'set local role authenticated';
+    stu_search := public.create_student(org_a, br_a1, 'إبراهيم النيل', null, 'male', '2018-04-01');
+    select count(*) into n from public.global_search(org_a, 'ابراهيم', 30)
+     where kind = 'student' and id = stu_search;
+    if n <> 1 then raise exception 'T26g global_search misses hamza variant'; end if; passed := passed + 1;
+    select count(*) into n from public.global_search(org_a, 'ابراهــيم', 30)
+     where kind = 'student' and id = stu_search;
+    if n <> 1 then raise exception 'T26h global_search misses tatweel variant'; end if; passed := passed + 1;
+    rep := public.advanced_report(org_a, 'admissions', current_date - 365, current_date + 1);
+    if jsonb_array_length(rep -> 'rows') = 0
+       or not (rep -> 'rows' -> 0 ? 'branch_id') then
+      raise exception 'T26l advanced_report rows lack branch_id'; end if; passed := passed + 1;
+    select count(*) into n from public.my_notifications(org_a, 'all', 50, 999999);
+    if n <> 0 then raise exception 'T26m notification offset cap broken'; end if; passed := passed + 1;
+    execute 'reset role';
+    select id into corr_id from public.finance_corrections
+     where organization_id = org_a limit 1;
+    if corr_id is null then raise exception 'setup: no finance correction fixture'; end if;
+    begin update public.finance_corrections set reason = 'عبث' where id = corr_id; ok := false;
+    exception when others then ok := (sqlerrm = 'CORRECTIONS_IMMUTABLE'); end;
+    if not ok then raise exception 'T26i finance correction updated'; end if; passed := passed + 1;
+    begin delete from public.finance_corrections where id = corr_id; ok := false;
+    exception when others then ok := (sqlerrm = 'CORRECTIONS_IMMUTABLE'); end;
+    if not ok then raise exception 'T26j finance correction deleted'; end if; passed := passed + 1;
+    select id into att_corr_id from public.attendance_corrections
+     where organization_id = org_a limit 1;
+    if att_corr_id is null then raise exception 'setup: no attendance correction fixture'; end if;
+    begin update public.attendance_corrections set reason = 'عبث' where id = att_corr_id; ok := false;
+    exception when others then ok := (sqlerrm = 'CORRECTIONS_IMMUTABLE'); end;
+    if not ok then raise exception 'T26k attendance correction updated'; end if; passed := passed + 1;
+    select count(*) into n from pg_constraint
+     where conname in ('registration_codes_expiry_window', 'registration_codes_used_window',
+                       'registration_codes_purpose_len', 'organizations_logo_path_scope')
+       and convalidated;
+    if n <> 4 then raise exception 'T26n NOT VALID constraints remain unvalidated'; end if; passed := passed + 1;
+    select id into att_corr_id from public.grade_corrections
+     where organization_id = org_a limit 1;
+    if att_corr_id is null then raise exception 'setup: no grade correction fixture'; end if;
+    begin update public.grade_corrections set reason = 'عبث' where id = att_corr_id; ok := false;
+    exception when others then ok := (sqlerrm = 'CORRECTIONS_IMMUTABLE'); end;
+    if not ok then raise exception 'T26s grade correction updated'; end if; passed := passed + 1;
+  end;
+
   raise exception 'TESTS_PASSED % (all changes rolled back)', passed;
 end $$;
