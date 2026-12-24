@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { CheckCheck, ClipboardCheck, Lock, RotateCcw, Save, ShieldCheck } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
@@ -176,10 +176,13 @@ function useSchoolNames(orgId: string) {
     () => new Map((branches.data ?? []).map((b) => [b.id, b])),
     [branches.data],
   );
-  const studentName = (studentId: string) => {
-    const student = studentById.get(studentId);
-    return student ? (personById.get(student.person_id)?.full_name ?? "—") : "—";
-  };
+  const studentName = useCallback(
+    (studentId: string) => {
+      const student = studentById.get(studentId);
+      return student ? (personById.get(student.person_id)?.full_name ?? "—") : "—";
+    },
+    [studentById, personById],
+  );
   const studentNumber = (studentId: string) => {
     const student = studentById.get(studentId);
     return student ? (identifiers.data?.get(student.person_id) ?? "—") : "—";
@@ -225,6 +228,7 @@ function Sheet({
   const perms = useOrgPerms(orgId);
   const queryClient = useQueryClient();
   const names = useSchoolNames(orgId);
+  const { studentName } = names;
   const subjects = useQuery(subjectsOptions(orgId));
   const enrollments = useQuery(enrollmentsOptions(orgId));
   const [sectionId, setSectionId] = useState("");
@@ -273,9 +277,8 @@ function Sheet({
         record: recordByStudent.get(studentId) ?? null,
         enrolled: enrolledIds.has(studentId),
       }))
-      .sort((a, b) => names.studentName(a.studentId).localeCompare(names.studentName(b.studentId)));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sectionId, enrollments.data, records.data, names.sections.data, names.students.data]);
+      .sort((a, b) => studentName(a.studentId).localeCompare(studentName(b.studentId)));
+  }, [sectionId, enrollments.data, records.data, names.sections.data, studentName]);
 
   const dirtyIds = dirtyStudentIds(marks, roster);
   const isDirty = dirtyIds.size > 0;
@@ -650,7 +653,7 @@ function Sheet({
                         rowRefs.current[index] = el;
                       }}
                       tabIndex={0}
-                      aria-label={names.studentName(mark.studentId)}
+                      aria-label={studentName(mark.studentId)}
                       className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       onKeyDown={(event) => {
                         const target = event.target as HTMLElement;
@@ -662,7 +665,7 @@ function Sheet({
                         {index + 1}
                       </TableCell>
                       <TableCell>
-                        <p className="font-medium">{names.studentName(mark.studentId)}</p>
+                        <p className="font-medium">{studentName(mark.studentId)}</p>
                         {roster[index] && !roster[index].enrolled ? (
                           <Badge variant="outline">{t("attendance.notEnrolled")}</Badge>
                         ) : null}
@@ -774,7 +777,7 @@ function Sheet({
       {correcting ? (
         <CorrectionDialog
           record={correcting}
-          studentName={names.studentName(correcting.student_id)}
+          studentName={studentName(correcting.student_id)}
           onClose={() => setCorrecting(null)}
           onDone={async () => {
             setCorrecting(null);
@@ -876,6 +879,7 @@ function CorrectionDialog({
 function Reports({ orgId }: { orgId: string }) {
   const { t } = useTranslation();
   const names = useSchoolNames(orgId);
+  const { studentName } = names;
   const [from, setFrom] = useState(() => {
     const d = new Date();
     d.setDate(d.getDate() - 29);
@@ -904,14 +908,13 @@ function Reports({ orgId }: { orgId: string }) {
     );
     const q = query.trim().toLowerCase();
     return rows
-      .filter((r) => !q || names.studentName(r.student_id).toLowerCase().includes(q))
+      .filter((r) => !q || studentName(r.student_id).toLowerCase().includes(q))
       .sort((a, b) =>
         (sessionById.get(b.session_id)?.session_date ?? "").localeCompare(
           sessionById.get(a.session_id)?.session_date ?? "",
         ),
       );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [records.data, status, query, sessionById, names.students.data]);
+  }, [records.data, status, query, sessionById, studentName]);
   const { pages, safePage, pageRows } = paginate(absenceRows, page, PAGE_SIZE);
   const summaryRows = sortSummary(summary.data ?? []);
 
@@ -984,9 +987,7 @@ function Reports({ orgId }: { orgId: string }) {
               <TableBody>
                 {summaryRows.map((row) => (
                   <TableRow key={row.student_id}>
-                    <TableCell className="font-medium">
-                      {names.studentName(row.student_id)}
-                    </TableCell>
+                    <TableCell className="font-medium">{studentName(row.student_id)}</TableCell>
                     <TableCell className="tabular-nums">{row.present_count}</TableCell>
                     <TableCell className="tabular-nums">{row.absent_count}</TableCell>
                     <TableCell className="tabular-nums">{row.late_count}</TableCell>
@@ -1058,7 +1059,7 @@ function Reports({ orgId }: { orgId: string }) {
                               : ""}
                           </TableCell>
                           <TableCell className="font-medium">
-                            {names.studentName(record.student_id)}
+                            {studentName(record.student_id)}
                           </TableCell>
                           <TableCell>
                             {session ? names.sectionLabel(session.class_section_id) : "—"}

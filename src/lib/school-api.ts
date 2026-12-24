@@ -1,7 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
-import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { supabase } from "@/integrations/supabase/client";
+import { db, type PhaseTable } from "@/lib/phase-db";
 import type {
   AcademicTerm,
   AcademicYear,
@@ -25,22 +24,31 @@ import type {
 } from "@/lib/school";
 import { unwrap } from "@/lib/session";
 
-// The generated Database type predates the phase-07 tables; row shapes are
-// declared in lib/school.ts and the database (RLS + grants) stays authority.
-const db = supabase as unknown as SupabaseClient;
-
 function expectRow<T>(rows: T[] | null): T {
   if (!rows || rows.length === 0) throw new Error("FORBIDDEN");
   return rows[0] as T;
 }
 
-async function list<T>(table: string, orgId: string, order = "created_at"): Promise<T[]> {
+/**
+ * Org-wide lists are fetched whole because the pages search, filter and
+ * paginate them on the client. The cap is explicit and deterministic
+ * (matching the finance lists) instead of PostgREST's silent default;
+ * server-side pagination is the merge-gate follow-up for very large schools.
+ */
+const LIST_LIMIT = 5000;
+
+async function list<T>(table: PhaseTable, orgId: string, order = "created_at"): Promise<T[]> {
   return unwrap(
-    await db.from(table).select("*").eq("organization_id", orgId).order(order, { ascending: true }),
+    await db
+      .from(table)
+      .select("*")
+      .eq("organization_id", orgId)
+      .order(order, { ascending: true })
+      .limit(LIST_LIMIT),
   ) as T[];
 }
 
-function schoolOptions<T>(orgId: string, key: string, table: string, order?: string) {
+function schoolOptions<T>(orgId: string, key: string, table: PhaseTable, order?: string) {
   return queryOptions({
     queryKey: ["org", orgId, "school", key],
     queryFn: () => list<T>(table, orgId, order),
@@ -79,7 +87,8 @@ export function schoolPersonsOptions(orgId: string) {
         await db
           .from("persons")
           .select("id,organization_id,full_name,full_name_en,phone,status")
-          .eq("organization_id", orgId),
+          .eq("organization_id", orgId)
+          .limit(LIST_LIMIT),
       ) as SchoolPerson[],
     staleTime: 30_000,
   });
@@ -96,7 +105,8 @@ export function personIdentifiersOptions(orgId: string) {
           .select("person_id,identifier,issued_at")
           .eq("organization_id", orgId)
           .not("person_id", "is", null)
-          .order("issued_at", { ascending: false }),
+          .order("issued_at", { ascending: false })
+          .limit(LIST_LIMIT),
       ) as { person_id: string; identifier: string }[];
       const byPerson = new Map<string, string>();
       for (const row of rows)
@@ -109,12 +119,12 @@ export function personIdentifiersOptions(orgId: string) {
 
 const orNull = (value: string) => value.trim() || null;
 
-async function insertRow<T>(table: string, values: Record<string, unknown>): Promise<T> {
+async function insertRow<T>(table: PhaseTable, values: Record<string, unknown>): Promise<T> {
   return unwrap(await db.from(table).insert(values).select("*").single()) as T;
 }
 
 async function updateRow<T>(
-  table: string,
+  table: PhaseTable,
   id: string,
   values: Record<string, unknown>,
 ): Promise<T> {
@@ -205,7 +215,7 @@ export function saveSection(orgId: string, userId: string, id: string | null, in
       });
 }
 
-export async function setStructureStatus(table: string, id: string, status: string) {
+export async function setStructureStatus(table: PhaseTable, id: string, status: string) {
   return updateRow(table, id, { status });
 }
 

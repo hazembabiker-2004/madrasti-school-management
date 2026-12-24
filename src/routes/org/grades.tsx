@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { Archive, Lock, Plus, Printer, RotateCcw, Save, Send, ShieldCheck } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
@@ -186,10 +186,13 @@ function useSchoolNames(orgId: string) {
     () => new Map((subjects.data ?? []).map((s) => [s.id, s])),
     [subjects.data],
   );
-  const studentName = (studentId: string) => {
-    const student = studentById.get(studentId);
-    return student ? (personById.get(student.person_id)?.full_name ?? "—") : "—";
-  };
+  const studentName = useCallback(
+    (studentId: string) => {
+      const student = studentById.get(studentId);
+      return student ? (personById.get(student.person_id)?.full_name ?? "—") : "—";
+    },
+    [studentById, personById],
+  );
   const studentNumber = (studentId: string) => {
     const student = studentById.get(studentId);
     return student ? (identifiers.data?.get(student.person_id) ?? "—") : "—";
@@ -285,6 +288,7 @@ function Entry({
   const perms = useOrgPerms(orgId);
   const queryClient = useQueryClient();
   const names = useSchoolNames(orgId);
+  const { studentName } = names;
   const enrollments = useQuery(enrollmentsOptions(orgId));
   const [subjectFilter, setSubjectFilter] = useState("");
   const [assessmentId, setAssessmentId] = useState("");
@@ -325,9 +329,8 @@ function Entry({
         record: scoreByStudent.get(studentId) ?? null,
         enrolled: enrolledIds.has(studentId),
       }))
-      .sort((a, b) => names.studentName(a.studentId).localeCompare(names.studentName(b.studentId)));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sectionId, assessment?.id, enrollments.data, scores.data, names.sections.data]);
+      .sort((a, b) => studentName(a.studentId).localeCompare(studentName(b.studentId)));
+  }, [sectionId, assessment, enrollments.data, scores.data, names.sections.data, studentName]);
 
   const dirtyIds = dirtyScoreStudentIds(drafts, roster);
   const isDirty = dirtyIds.size > 0;
@@ -667,7 +670,7 @@ function Entry({
                             {index + 1}
                           </TableCell>
                           <TableCell>
-                            <p className="font-medium">{names.studentName(draft.studentId)}</p>
+                            <p className="font-medium">{studentName(draft.studentId)}</p>
                             {roster[index] && !roster[index].enrolled ? (
                               <Badge variant="outline">{t("grades.notEnrolled")}</Badge>
                             ) : null}
@@ -689,7 +692,7 @@ function Entry({
                               disabled={
                                 !editable || saveMutation.isPending || transitionMutation.isPending
                               }
-                              aria-label={`${t("grades.score")} — ${names.studentName(draft.studentId)}`}
+                              aria-label={`${t("grades.score")} — ${studentName(draft.studentId)}`}
                               aria-invalid={Boolean(rowError)}
                               className="h-8 w-28 tabular-nums"
                               onChange={(event) =>
@@ -886,7 +889,7 @@ function Entry({
         <CorrectionDialog
           record={correcting}
           maxScore={assessment.max_score}
-          studentName={names.studentName(correcting.student_id)}
+          studentName={studentName(correcting.student_id)}
           onClose={() => setCorrecting(null)}
           onDone={async () => {
             setCorrecting(null);
@@ -1134,6 +1137,7 @@ function CorrectionDialog({
 function Results({ orgId, sectionId, setSectionId, termId, setTermId }: PickerProps) {
   const { t } = useTranslation();
   const names = useSchoolNames(orgId);
+  const { studentName } = names;
   const [studentId, setStudentId] = useState("");
   const results = useQuery(resultsOptions(orgId, sectionId, termId));
   const ranked = useMemo(() => studentResults(results.data ?? []), [results.data]);
@@ -1162,7 +1166,7 @@ function Results({ orgId, sectionId, setSectionId, termId, setTermId }: PickerPr
           onChange={setStudentId}
           options={[
             { value: "", label: t("grades.pickStudent") },
-            ...ranked.map((r) => ({ value: r.studentId, label: names.studentName(r.studentId) })),
+            ...ranked.map((r) => ({ value: r.studentId, label: studentName(r.studentId) })),
           ]}
         />
         <div className="flex items-end gap-2">
@@ -1186,7 +1190,7 @@ function Results({ orgId, sectionId, setSectionId, termId, setTermId }: PickerPr
           <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-4">
             <div>
               <h2 className="text-xl font-bold">{t("grades.reportCard")}</h2>
-              <p className="mt-1 font-medium">{names.studentName(selected.studentId)}</p>
+              <p className="mt-1 font-medium">{studentName(selected.studentId)}</p>
               <p className="text-sm tabular-nums text-muted-foreground" dir="ltr">
                 {names.studentNumber(selected.studentId)}
               </p>
@@ -1268,7 +1272,7 @@ function Results({ orgId, sectionId, setSectionId, termId, setTermId }: PickerPr
                   <TableRow key={result.studentId}>
                     <TableCell className="font-bold tabular-nums">{result.rank ?? "—"}</TableCell>
                     <TableCell>
-                      <p className="font-medium">{names.studentName(result.studentId)}</p>
+                      <p className="font-medium">{studentName(result.studentId)}</p>
                       <p className="text-xs tabular-nums text-muted-foreground" dir="ltr">
                         {names.studentNumber(result.studentId)}
                       </p>

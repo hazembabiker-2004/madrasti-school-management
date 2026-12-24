@@ -1,14 +1,8 @@
 import { queryOptions } from "@tanstack/react-query";
-import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { supabase } from "@/integrations/supabase/client";
+import { db } from "@/lib/phase-db";
 import { unwrap } from "@/lib/session";
 import type { SlotDraft, TimetableEntry, TimetableRoom } from "@/lib/timetable";
-
-// Generated Database types predate phase 10; shapes live in
-// lib/timetable.ts and the database (RLS + RPC guards + unique slot
-// indexes) stays the authority.
-const db = supabase as unknown as SupabaseClient;
 
 /** Every active entry of the term, so teacher/room conflicts are visible instantly. */
 export function entriesOptions(orgId: string, termId: string) {

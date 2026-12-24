@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { Building2, ShieldAlert } from "lucide-react";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { AppShell } from "@/components/app/AppShell";
@@ -75,11 +75,18 @@ function OrgGate({
           })}
         />
       ) : perm ? (
-        <PermGate orgId={membership.organization_id} membership={membership} perm={perm}>
-          {children}
-        </PermGate>
+        // Keyed by organization: switching organization remounts the page, so
+        // form state, filters and unsaved drafts from the previous
+        // organization can never be shown — or saved — under the new one.
+        <Fragment key={membership.organization_id}>
+          <PermGate orgId={membership.organization_id} membership={membership} perm={perm}>
+            {children}
+          </PermGate>
+        </Fragment>
       ) : (
-        children(membership.organization_id, membership)
+        <Fragment key={membership.organization_id}>
+          {children(membership.organization_id, membership)}
+        </Fragment>
       )}
     </AppShell>
   );

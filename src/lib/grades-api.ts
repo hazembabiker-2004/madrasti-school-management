@@ -1,7 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
-import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { supabase } from "@/integrations/supabase/client";
+import { db } from "@/lib/phase-db";
 import type {
   AssessmentKind,
   GradeAssessment,
@@ -11,10 +10,6 @@ import type {
   ScoreStatus,
 } from "@/lib/grades";
 import { unwrap } from "@/lib/session";
-
-// Generated Database types predate phase 09; shapes live in lib/grades.ts
-// and the database (RLS + RPC guards) stays the authority.
-const db = supabase as unknown as SupabaseClient;
 
 export function assessmentsOptions(orgId: string, sectionId: string, termId: string) {
   return queryOptions({

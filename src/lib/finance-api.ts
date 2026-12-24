@@ -1,7 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
-import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { supabase } from "@/integrations/supabase/client";
+import { db } from "@/lib/phase-db";
 import type {
   FeeItem,
   FinanceSummary,
@@ -13,11 +12,6 @@ import type {
   StudentPayment,
 } from "@/lib/finance";
 import { unwrap } from "@/lib/session";
-
-// Generated Database types predate phase 11; shapes live in
-// lib/finance.ts and the database (RLS + RPC guards) stays the
-// authority. Money columns arrive as numbers from PostgREST.
-const db = supabase as unknown as SupabaseClient;
 
 export function feeItemsOptions(orgId: string) {
   return queryOptions({

@@ -1,7 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
-import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { supabase } from "@/integrations/supabase/client";
+import { db } from "@/lib/phase-db";
 import type {
   AttendanceRecord,
   AttendanceSession,
@@ -11,10 +10,6 @@ import type {
   SessionType,
 } from "@/lib/attendance";
 import { unwrap } from "@/lib/session";
-
-// Generated Database types predate phase 08; shapes live in lib/attendance.ts
-// and the database (RLS + RPC guards) stays the authority.
-const db = supabase as unknown as SupabaseClient;
 
 export function sessionOptions(
   orgId: string,
