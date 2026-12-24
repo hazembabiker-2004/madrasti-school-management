@@ -9,7 +9,6 @@ import {
   CalendarDays,
   ClipboardCheck,
   GraduationCap,
-  CircleHelp,
   CreditCard,
   GitBranch,
   Hash,
@@ -44,9 +43,10 @@ import { cn } from "@/lib/utils";
 type NavItem = { to: string; key: string; icon: typeof LayoutDashboard };
 
 /**
- * Original Madrasti shell: grouped sidebar (right in RTL), command-search
- * header with notifications/help/language/theme/account. Inspired by modern
- * school-SaaS patterns; no third-party assets or layouts copied.
+ * Madrasti shell as a bound register: the sidebar is the cover and section
+ * index (right in RTL), the page is a sheet on paper, and the title sits
+ * over the brass double rule of an official form. Command search,
+ * notifications, language, theme and account keep their behaviour.
  */
 export function AppShell({
   title,
@@ -107,27 +107,36 @@ export function AppShell({
     : [];
 
   return (
-    <div className="min-h-screen bg-background text-foreground lg:grid lg:grid-cols-[17rem_1fr] print:block">
-      <aside className="print:hidden bg-sidebar text-sidebar-foreground lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col">
+    <div className="min-h-dvh bg-background text-foreground lg:grid lg:grid-cols-[17rem_1fr] print:block">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:absolute focus:start-4 focus:top-4 focus:z-50 focus:inline-flex focus:min-h-11 focus:items-center focus:rounded-lg focus:bg-primary focus:px-4 focus:py-2 focus:font-semibold focus:text-primary-foreground"
+      >
+        {t("common.skipToContent")}
+      </a>
+      <aside className="print:hidden border-e border-sidebar-border bg-sidebar text-sidebar-foreground lg:sticky lg:top-0 lg:flex lg:h-dvh lg:flex-col">
         <div className="flex items-center justify-between gap-3 px-5 py-5">
           <Brand />
         </div>
         <OrgSwitcher />
-        <nav aria-label={t("nav.overview")} className="px-3 pb-5 lg:flex-1">
-          <p className="px-2 pb-2 text-xs font-semibold uppercase tracking-wide opacity-60">
+        <nav
+          aria-label={t("nav.overview")}
+          className="no-scrollbar overflow-x-auto px-3 pb-4 pt-1 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pb-5"
+        >
+          <p className="hidden px-2 pb-2 text-xs font-semibold text-sidebar-foreground/70 lg:block">
             {t("nav.overview")}
           </p>
-          <ul className="flex flex-wrap gap-1 lg:flex-col">
+          <ul className="flex flex-nowrap gap-1 py-1 lg:flex-col lg:py-0">
             {overviewNav.map((item) => (
               <NavLink key={item.to} item={item} pathname={pathname} label={t(item.key)} />
             ))}
           </ul>
           {platformNav.length > 0 ? (
             <>
-              <p className="px-2 pb-2 pt-6 text-xs font-semibold uppercase tracking-wide opacity-60">
+              <p className="hidden px-2 pb-2 pt-6 text-xs font-semibold text-sidebar-foreground/70 lg:block">
                 {t("nav.platform")}
               </p>
-              <ul className="flex flex-wrap gap-1 lg:flex-col">
+              <ul className="flex flex-nowrap gap-1 py-1 lg:flex-col lg:py-0">
                 {platformNav.map((item) => (
                   <NavLink key={item.to} item={item} pathname={pathname} label={t(item.key)} />
                 ))}
@@ -136,10 +145,10 @@ export function AppShell({
           ) : null}
           {hasMembership ? (
             <>
-              <p className="px-2 pb-2 pt-6 text-xs font-semibold uppercase tracking-wide opacity-60">
+              <p className="hidden px-2 pb-2 pt-6 text-xs font-semibold text-sidebar-foreground/70 lg:block">
                 {t("nav.organization")}
               </p>
-              <ul className="flex flex-wrap gap-1 lg:flex-col">
+              <ul className="flex flex-nowrap gap-1 py-1 lg:flex-col lg:py-0">
                 {orgNav.map((item) => (
                   <NavLink key={item.to} item={item} pathname={pathname} label={t(item.key)} />
                 ))}
@@ -147,17 +156,16 @@ export function AppShell({
             </>
           ) : null}
         </nav>
-        <div className="hidden px-5 py-4 text-xs opacity-60 lg:block">{t("common.tagline")}</div>
+        <div className="hidden border-t border-sidebar-border px-5 py-4 text-xs text-sidebar-foreground/70 lg:block">
+          {t("common.tagline")}
+        </div>
       </aside>
 
       <div className="min-w-0">
-        <header className="print:hidden sticky top-0 z-20 flex items-center gap-2 border-b bg-background/85 px-4 py-3 backdrop-blur sm:px-6">
+        <header className="pt-safe print:hidden sticky top-0 z-20 flex items-center gap-2 border-b bg-background px-4 pb-3 sm:px-6">
           <CommandSearch />
           <div className="ms-auto flex items-center gap-1">
             <NotificationCenter />
-            <Button variant="ghost" size="icon" disabled aria-label={t("common.help")}>
-              <CircleHelp className="size-5" aria-hidden />
-            </Button>
             <Button
               variant="ghost"
               size="sm"
@@ -170,6 +178,7 @@ export function AppShell({
               variant="ghost"
               size="icon"
               aria-label={t("common.theme")}
+              aria-pressed={theme === "dark"}
               onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
             >
               {theme === "dark" ? (
@@ -185,8 +194,12 @@ export function AppShell({
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
-          <div className="mb-6">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="pb-safe mx-auto w-full max-w-6xl scroll-mt-24 px-4 pt-6 outline-none sm:px-6 sm:pt-8 print:max-w-none print:px-0"
+        >
+          <div className="double-rule mb-6 pb-4 print:mb-4">
             <h1 className="text-2xl font-bold leading-tight sm:text-3xl">{title}</h1>
             {subtitle ? (
               <p className="mt-1 text-sm leading-6 text-muted-foreground">{subtitle}</p>
@@ -214,10 +227,10 @@ function NavLink({ item, pathname, label }: { item: NavItem; pathname: string; l
         to={item.to}
         aria-current={active ? "page" : undefined}
         className={cn(
-          "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
+          "flex min-h-11 items-center gap-3 whitespace-nowrap rounded-lg border-s-[3px] px-3 py-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
           active
-            ? "bg-sidebar-accent text-sidebar-accent-foreground"
-            : "opacity-80 hover:bg-sidebar-accent/60 hover:opacity-100",
+            ? "border-sidebar-primary bg-sidebar-accent font-semibold text-sidebar-accent-foreground"
+            : "border-transparent text-sidebar-foreground/85 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground",
         )}
       >
         <Icon className="size-4 shrink-0" aria-hidden />

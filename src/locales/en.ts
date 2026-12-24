@@ -9,6 +9,8 @@ export const en = {
     signOut: "Sign out",
     language: "Language",
     theme: "Theme",
+    skipToContent: "Skip to content",
+    scrollableTable: "Scrollable table",
     search: "Quick search",
     notifications: "Notifications",
     help: "Help",
