@@ -1,1 +1,40 @@
 project_id = "lprrpexfdfpfegyqnjny"
+# ---------------------------------------------------------------------------
+# Auth hardening (canonical required settings; see docs/database-security.md).
+# The app has no public sign-up or password-reset screen: accounts are
+# created by the operator / platform admin through a privileged channel
+# (dashboard invite or service role), which bypasses enable_signup=false.
+# Applying this file to the live project (`supabase config push`) is a
+# launch gate, not a routine step: set SITE_URL to the production HTTPS
+# origin first (never localhost) and list every production redirect URL
+# below, then verify sign-up is closed and email confirmation is on.
+# ---------------------------------------------------------------------------
+[auth]
+enabled = true
+site_url = "env(SITE_URL)"
+additional_redirect_urls = []
+jwt_expiry = 3600
+enable_refresh_token_rotation = true
+refresh_token_reuse_interval = 10
+enable_signup = false
+enable_anonymous_sign_ins = false
+minimum_password_length = 10
+
+[auth.email]
+enable_signup = false
+double_confirm_changes = true
+enable_confirmations = true
+secure_password_change = true
+
+# Custom SMTP is a launch gate (docs/database-security.md): Supabase's built-in
+# mailer is rate-limited (live rate_limit_email_sent=2) and not for production
+# invites/confirmations. After the production domain + sender decision,
+# uncomment and supply every value from the environment — never commit them:
+# [auth.email.smtp]
+# enabled = true
+# host = "env(SMTP_HOST)"
+# port = 587
+# user = "env(SMTP_USER)"
+# pass = "env(SMTP_PASS)"
+# admin_email = "env(SMTP_ADMIN_EMAIL)"
+# sender_name = "Madrasti | مدرستي"

@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  createSessionIdentityTracker,
   destinationFor,
   isAlreadyClaimed,
   mayAcceptInvitations,
+  sessionIdentityChanged,
   validateLogin,
 } from "@/lib/auth-flow";
 
@@ -41,5 +43,42 @@ describe("invitation + claim guards", () => {
     expect(isAlreadyClaimed({ message: "ALREADY_CLAIMED" })).toBe(true);
     expect(isAlreadyClaimed(new Error("FORBIDDEN"))).toBe(false);
     expect(isAlreadyClaimed(null)).toBe(false);
+  });
+});
+
+describe("sessionIdentityChanged", () => {
+  it("drops the cache when a known session ends or is replaced", () => {
+    expect(sessionIdentityChanged("user-a", null)).toBe(true);
+    expect(sessionIdentityChanged("user-a", "user-b")).toBe(true);
+  });
+  it("keeps the cache on first sight and on same-user token refresh", () => {
+    expect(sessionIdentityChanged(null, "user-a")).toBe(false);
+    expect(sessionIdentityChanged(null, null)).toBe(false);
+    expect(sessionIdentityChanged("user-a", "user-a")).toBe(false);
+  });
+});
+
+describe("createSessionIdentityTracker", () => {
+  it("drops the cache when a remount first sees a different account", () => {
+    // One tracker outlives gate mounts (module level in RequireAuth): the
+    // gate unmounts on /login with A's rows cached, B signs in elsewhere,
+    // and the remount must still compare B against A, not first sight.
+    const tracker = createSessionIdentityTracker();
+    expect(tracker.observe("user-a")).toBe(false);
+    expect(tracker.observe("user-b")).toBe(true);
+  });
+  it("drops the cache on sign-out, then keeps it for the next first sight", () => {
+    const tracker = createSessionIdentityTracker();
+    expect(tracker.observe("user-a")).toBe(false);
+    expect(tracker.observe(null)).toBe(true);
+    expect(tracker.observe("user-b")).toBe(false);
+  });
+  it("keeps the cache on same-user token refresh and repeated sign-out", () => {
+    const tracker = createSessionIdentityTracker();
+    expect(tracker.observe(null)).toBe(false);
+    expect(tracker.observe("user-a")).toBe(false);
+    expect(tracker.observe("user-a")).toBe(false);
+    expect(tracker.observe(null)).toBe(true);
+    expect(tracker.observe(null)).toBe(false);
   });
 });

@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { Eye, EyeOff, KeyRound, ScrollText, ShieldCheck } from "lucide-react";
 import { useState, type FormEvent } from "react";
@@ -21,6 +22,7 @@ export const Route = createFileRoute("/login")({
 function LoginPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { lang, setLang } = usePrefs();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -42,6 +44,10 @@ function LoginPage() {
         password,
       });
       if (error) throw error;
+      // Drop any previous account's cached context/permissions (shared
+      // device, expired session) before this session reads anything.
+      await queryClient.cancelQueries();
+      queryClient.clear();
       // Claim pending invitations only for a confirmed email; failure here
       // must not block sign-in — the dashboard context is the source of truth.
       if (mayAcceptInvitations(data.user)) {
