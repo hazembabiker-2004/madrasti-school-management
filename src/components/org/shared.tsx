@@ -1,3 +1,4 @@
+import { LoaderCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -17,7 +18,7 @@ export function UnitStatusBadge({ status }: { status: string }) {
   const { t } = useTranslation();
   const known = ["active", "inactive", "archived"].includes(status);
   return (
-    <Badge variant={unitStatusVariant(status)}>
+    <Badge variant={unitStatusVariant(status)} className="rounded-md">
       {known ? t(`org.unitStatus.${status}`) : status}
     </Badge>
   );
@@ -44,20 +45,30 @@ export function ConfirmAction({
   const { t } = useTranslation();
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
+      <AlertDialogContent className="ledger-margin max-w-md">
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{body}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={pending}>{t("org.cancel")}</AlertDialogCancel>
+          <AlertDialogCancel disabled={pending} className="min-w-28">
+            {t("org.cancel")}
+          </AlertDialogCancel>
           <AlertDialogAction
             disabled={pending}
+            aria-busy={pending || undefined}
+            className="min-w-28"
             onClick={(event) => {
               event.preventDefault();
               onConfirm();
             }}
           >
+            {pending ? (
+              <LoaderCircle
+                className="size-4 animate-spin motion-reduce:animate-none"
+                aria-hidden
+              />
+            ) : null}
             {confirmLabel}
           </AlertDialogAction>
         </AlertDialogFooter>

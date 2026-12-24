@@ -21,7 +21,9 @@ export const NONE = "__none__";
 export function SchoolStatusBadge({ status, group }: { status: string; group: string }) {
   const { t } = useTranslation();
   return (
-    <Badge variant={schoolStatusVariant(status)}>{t(`school.${group}.${status}`, status)}</Badge>
+    <Badge variant={schoolStatusVariant(status)} className="rounded-md">
+      {t(`school.${group}.${status}`, status)}
+    </Badge>
   );
 }
 
@@ -45,7 +47,7 @@ export function SearchBox({
         onChange={(e) => onChange(e.target.value)}
         placeholder={label}
         aria-label={label}
-        className="ps-9"
+        className="h-11 rounded-lg ps-9"
       />
     </div>
   );
@@ -98,7 +100,9 @@ export function Pagination({
       <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => onPage(page - 1)}>
         {t("school.prevPage")}
       </Button>
-      <span className="text-sm text-muted-foreground">{t("school.pageOf", { page, pages })}</span>
+      <span aria-live="polite" className="text-sm tabular-nums text-muted-foreground">
+        {t("school.pageOf", { page, pages })}
+      </span>
       <Button variant="outline" size="sm" disabled={page >= pages} onClick={() => onPage(page + 1)}>
         {t("school.nextPage")}
       </Button>
@@ -126,7 +130,7 @@ export function TextField({
   hint?: string;
 }) {
   return (
-    <div className="space-y-2">
+    <div className="grid gap-1.5">
       <Label htmlFor={id}>{label}</Label>
       <Input
         id={id}
@@ -136,7 +140,7 @@ export function TextField({
         onChange={(e) => onChange(e.target.value)}
         aria-invalid={Boolean(error)}
       />
-      {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
+      {hint ? <p className="text-[0.8125rem] leading-5 text-muted-foreground">{hint}</p> : null}
       <FieldError message={error} />
     </div>
   );
@@ -160,7 +164,7 @@ export function SelectField({
   hint?: string;
 }) {
   return (
-    <div className="space-y-2">
+    <div className="grid gap-1.5">
       <Label htmlFor={id}>{label}</Label>
       <Select value={value || NONE} onValueChange={(v) => onChange(v === NONE ? "" : v)}>
         <SelectTrigger id={id} className="w-full" aria-invalid={Boolean(error)}>
@@ -174,16 +178,12 @@ export function SelectField({
           ))}
         </SelectContent>
       </Select>
-      {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
+      {hint ? <p className="text-[0.8125rem] leading-5 text-muted-foreground">{hint}</p> : null}
       <FieldError message={error} />
     </div>
   );
 }
 
 export function TableCard({ children }: { children: ReactNode }) {
-  return (
-    <div className="overflow-x-auto rounded-3xl border bg-card shadow-[var(--shadow-card)]">
-      {children}
-    </div>
-  );
+  return <div className="notebook-surface overflow-x-auto">{children}</div>;
 }

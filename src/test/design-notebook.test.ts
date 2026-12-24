@@ -58,3 +58,53 @@ describe("design22 surfaces carry no generic AI skin", () => {
     expect(audit).toContain("h-11 w-56");
   });
 });
+
+describe("design23 forms and dialogs", () => {
+  it("keeps confirmation pending state and touch targets without an icon chip", () => {
+    const shared = read("src/components/org/shared.tsx");
+    expect(shared).toContain("aria-busy={pending || undefined}");
+    expect(shared).toContain("motion-reduce:animate-none");
+    expect(shared).toContain("ledger-margin max-w-md");
+    expect(shared).not.toContain("rounded-2xl bg-accent");
+  });
+
+  it("gives fields a paper surface, stamp invalid state and 44px height", () => {
+    for (const path of [
+      "src/components/ui/input.tsx",
+      "src/components/ui/select.tsx",
+      "src/components/ui/textarea.tsx",
+    ]) {
+      const source = read(path);
+      expect(source).toContain("rounded-lg");
+      expect(source).toContain("aria-invalid:border-destructive");
+      expect(source).not.toContain("placeholder:text-muted-foreground/70");
+    }
+    expect(read("src/components/ui/input.tsx")).toContain("h-11");
+    expect(read("src/components/ui/select.tsx")).toContain("min-h-10");
+    expect(read("src/components/ui/select.tsx")).toContain("absolute end-2.5");
+  });
+
+  it("bounds dialogs on phones and starts text at the logical edge", () => {
+    for (const path of ["src/components/ui/dialog.tsx", "src/components/ui/alert-dialog.tsx"]) {
+      const source = read(path);
+      expect(source).toContain("max-h-[92dvh]");
+      expect(source).toContain("w-[calc(100vw-2rem)]");
+      expect(source).toContain("text-start");
+      expect(source).not.toContain("backdrop-blur");
+      expect(source).not.toContain("sm:space-x-2");
+      expect(source).not.toContain("tracking-tight");
+    }
+    expect(read("src/components/ui/dialog.tsx")).toContain("absolute end-3 top-3");
+    expect(read("src/components/ui/dialog.tsx")).toContain("size-11");
+  });
+
+  it("announces field errors and expands small control hit areas", () => {
+    expect(read("src/components/ui/form.tsx")).toContain('role="alert"');
+    expect(read("src/components/platform/shared.tsx")).toContain('role="alert"');
+    expect(read("src/components/ui/checkbox.tsx")).toContain("before:-inset-3");
+    expect(read("src/components/ui/radio-group.tsx")).toContain("before:-inset-3");
+    expect(read("src/components/ui/switch.tsx")).toContain(
+      "rtl:data-[state=checked]:-translate-x-5",
+    );
+  });
+});
