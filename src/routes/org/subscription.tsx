@@ -153,16 +153,6 @@ function Subscription({ orgId }: { orgId: string }) {
                     start: fmtDate(current.period_start),
                     end: fmtDate(current.period_end),
                   })}
-                  {days !== null ? (
-                    <>
-                      {" · "}
-                      {days > 0
-                        ? t("subscription.daysLeft", { count: days })
-                        : days === 0
-                          ? t("subscription.endsToday")
-                          : t("subscription.endedDaysAgo", { count: -days })}
-                    </>
-                  ) : null}
                 </p>
                 {days !== null ? (
                   <p className="mt-3 inline-flex items-center gap-2 rounded-full bg-card/80 px-3 py-1.5 text-xs font-semibold shadow-[var(--shadow-card)]">

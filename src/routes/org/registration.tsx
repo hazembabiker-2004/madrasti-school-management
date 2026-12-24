@@ -194,23 +194,26 @@ function Registration({ orgId }: { orgId: string }) {
       <div className="grid gap-4 sm:grid-cols-3">
         {[
           {
+            id: "schemes",
             label: t("registration.schemes"),
-            value: schemes.data?.length ?? 0,
+            value: schemes.data ? schemes.data.length : "—",
             icon: Layers,
           },
           {
+            id: "active",
             label: t("registration.active"),
-            value: (schemes.data ?? []).filter((s) => s.is_active).length,
+            value: schemes.data ? schemes.data.filter((s) => s.is_active).length : "—",
             icon: Power,
           },
           {
+            id: "manual",
             label: t("registration.manualAllowed"),
-            value: (schemes.data ?? []).filter((s) => s.allow_manual).length,
+            value: schemes.data ? schemes.data.filter((s) => s.allow_manual).length : "—",
             icon: Hash,
           },
-        ].map(({ label, value, icon: Icon }) => (
+        ].map(({ id, label, value, icon: Icon }) => (
           <section
-            key={label}
+            key={id}
             className="flex items-center gap-4 rounded-3xl border bg-card p-5 shadow-[var(--shadow-card)] transition-shadow hover:shadow-[var(--shadow-pop)]"
           >
             <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-accent text-accent-foreground">
@@ -226,13 +229,13 @@ function Registration({ orgId }: { orgId: string }) {
 
       <Tabs defaultValue="schemes">
         <TabsList className="h-auto max-w-full flex-wrap justify-start gap-1 overflow-x-auto rounded-full bg-muted/70 p-1">
-          <TabsTrigger value="schemes" className="rounded-full px-4 py-2">
+          <TabsTrigger value="schemes" className="min-h-11 rounded-full px-4 py-2">
             {t("registration.schemes")}
           </TabsTrigger>
-          <TabsTrigger value="issued" className="rounded-full px-4 py-2">
+          <TabsTrigger value="issued" className="min-h-11 rounded-full px-4 py-2">
             {t("registration.issued")}
           </TabsTrigger>
-          <TabsTrigger value="codes" className="rounded-full px-4 py-2">
+          <TabsTrigger value="codes" className="min-h-11 rounded-full px-4 py-2">
             {t("registration.codes")}
           </TabsTrigger>
         </TabsList>

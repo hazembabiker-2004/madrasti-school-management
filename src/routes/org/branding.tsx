@@ -249,7 +249,7 @@ function Branding({ orgId }: { orgId: string }) {
               aria-hidden
               className="h-1.5"
               style={{
-                backgroundImage: `linear-gradient(to left, ${shownColors.primaryColor}, ${shownColors.accentColor})`,
+                backgroundImage: `linear-gradient(to left, ${/^#[0-9a-fA-F]{6}$/.test(shownColors.primaryColor) ? shownColors.primaryColor : "#1d4ed8"}, ${/^#[0-9a-fA-F]{6}$/.test(shownColors.accentColor) ? shownColors.accentColor : "#7c3aed"})`,
               }}
             />
             <div className="flex flex-wrap items-center gap-3 p-4">

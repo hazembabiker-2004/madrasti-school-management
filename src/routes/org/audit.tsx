@@ -64,11 +64,11 @@ function Audit({ orgId }: { orgId: string }) {
       </Alert>
       <Tabs defaultValue="audit">
         <TabsList className="h-auto max-w-full flex-wrap justify-start gap-1 rounded-full bg-muted/70 p-1">
-          <TabsTrigger value="audit" className="gap-2 rounded-full px-4 py-2">
+          <TabsTrigger value="audit" className="min-h-11 gap-2 rounded-full px-4 py-2">
             <ScrollText className="size-4" aria-hidden />
             {t("audit.auditTab")}
           </TabsTrigger>
-          <TabsTrigger value="activity" className="gap-2 rounded-full px-4 py-2">
+          <TabsTrigger value="activity" className="min-h-11 gap-2 rounded-full px-4 py-2">
             <Activity className="size-4" aria-hidden />
             {t("audit.activityTab")}
           </TabsTrigger>
