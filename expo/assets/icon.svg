@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Madrasti mark: a school register cover. Deep board-green cover,
+       warm paper page, red margin rule, ruled lines, and the stamp dot
+       that closes the page. The م is formed by the page and its margin.
+       Source of truth for assets/icon.png: run `bun run icon`
+       (scripts/generate-icon.mjs draws this same geometry as a PNG). -->
+  <rect width="1024" height="1024" fill="#175c3a"/>
+  <rect x="232" y="152" width="560" height="720" rx="28" fill="#fffdf8"/>
+  <rect x="232" y="152" width="560" height="720" rx="28" fill="none" stroke="#1e2b26" stroke-width="14"/>
+  <line x1="664" y1="152" x2="664" y2="872" stroke="#a83a28" stroke-width="12"/>
+  <g stroke="#8a6414" stroke-width="10">
+    <line x1="312" y1="330" x2="600" y2="330"/>
+    <line x1="312" y1="470" x2="600" y2="470"/>
+    <line x1="312" y1="610" x2="600" y2="610"/>
+  </g>
+  <circle cx="456" cy="752" r="58" fill="none" stroke="#a83a28" stroke-width="16"/>
+  <circle cx="456" cy="752" r="16" fill="#a83a28"/>
+</svg>

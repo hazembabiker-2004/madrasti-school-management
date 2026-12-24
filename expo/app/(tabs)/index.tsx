@@ -1,0 +1,171 @@
+import { router } from "expo-router";
+import { Text, View } from "react-native";
+
+import { Btn, Card, colors, rtl, Screen, StateView, styles } from "@/components/madrasti/ui";
+import {
+  fetchSections,
+  fetchSubjects,
+  fetchTerms,
+  fetchTimetable,
+  fetchUnreadCount,
+} from "@/lib/madrasti/api";
+import { t } from "@/lib/madrasti/i18n";
+import { dayName, formatNumber } from "@/lib/madrasti/logic";
+import { useSession } from "@/lib/madrasti/session";
+import { useAsync } from "@/lib/madrasti/use-async";
+
+export default function DashboardScreen() {
+  const { ctx, org, locale, can, error, reload } = useSession();
+  const dir = rtl(locale);
+  const orgId = org?.organization_id ?? "";
+
+  const state = useAsync(async () => {
+    if (!orgId) return null;
+    const [terms, sections, subjects, unread] = await Promise.all([
+      fetchTerms(orgId),
+      fetchSections(orgId),
+      fetchSubjects(orgId),
+      fetchUnreadCount(orgId).catch(() => 0),
+    ]);
+    const term = terms.find((row) => row.status === "active") ?? terms[0];
+    const entries = term ? await fetchTimetable(orgId, term.id) : [];
+    const today = new Date().getDay();
+    return {
+      unread,
+      sections: sections.length,
+      todayLessons: entries
+        .filter((entry) => entry.day_of_week === today)
+        .sort((a, b) => a.period - b.period)
+        .map((entry) => ({
+          id: entry.id,
+          period: entry.period,
+          subject:
+            subjects.find((s) => s.id === entry.subject_id)?.name ?? entry.subject_id.slice(0, 6),
+          section:
+            sections.find((s) => s.id === entry.class_section_id)?.name ??
+            entry.class_section_id.slice(0, 6),
+        })),
+      today,
+    };
+  }, [orgId]);
+
+  if (!org) {
+    return (
+      <Screen locale={locale} title={t(locale, "dashboard")}>
+        <StateView
+          locale={locale}
+          kind={error ? "error" : "empty"}
+          message={ctx?.needs_setup ? t(locale, "needsSetup") : t(locale, "noOrganization")}
+          onRetry={error ? () => void reload() : undefined}
+        />
+      </Screen>
+    );
+  }
+
+  return (
+    <Screen locale={locale} title={t(locale, "dashboard")}>
+      {/* Register cover: the school's name on paper, stamped if suspended. */}
+      <Card>
+        <Text style={[styles.muted, dir.align]}>
+          {t(locale, "welcome")}
+          {ctx?.account?.display_name ? `، ${ctx.account.display_name}` : ""}
+        </Text>
+        <Text
+          style={[{ color: colors.ink, fontSize: 24, fontWeight: "800" }, dir.align]}
+          accessibilityRole="header"
+        >
+          {locale === "ar" ? org.name : (org.name_en ?? org.name)}
+        </Text>
+        {org.status !== "active" ? (
+          <Text
+            style={[
+              {
+                color: colors.stamp,
+                borderWidth: 2,
+                borderColor: colors.stamp,
+                borderRadius: 4,
+                paddingHorizontal: 8,
+                paddingVertical: 2,
+                alignSelf: "flex-start",
+                fontWeight: "800",
+                overflow: "hidden",
+              },
+              dir.align,
+            ]}
+          >
+            {t(locale, "suspended")}
+          </Text>
+        ) : null}
+      </Card>
+
+      {state.loading ? <StateView locale={locale} kind="loading" /> : null}
+      {state.error ? <StateView locale={locale} kind="error" onRetry={state.reload} /> : null}
+
+      {state.data ? (
+        <>
+          {/* Ledger rows, not KPI cards: label at the margin, figure at the rule. */}
+          <Card>
+            <View style={[dir.row, { justifyContent: "space-between", alignItems: "baseline" }]}>
+              <Text style={[styles.strong, dir.align]}>
+                {t(locale, "notifications")} · {t(locale, "unread")}
+              </Text>
+              <Text style={styles.figure}>{formatNumber(state.data.unread, locale)}</Text>
+            </View>
+            <View style={{ height: 1, backgroundColor: colors.border }} />
+            <View style={[dir.row, { justifyContent: "space-between", alignItems: "baseline" }]}>
+              <Text style={[styles.strong, dir.align]}>{t(locale, "section")}</Text>
+              <Text style={styles.figure}>{formatNumber(state.data.sections, locale)}</Text>
+            </View>
+          </Card>
+
+          <Card>
+            <Text style={[styles.strong, dir.align]}>
+              {t(locale, "todayLessons")} · {dayName(state.data.today, locale)}
+            </Text>
+            {state.data.todayLessons.length === 0 ? (
+              <Text style={[styles.muted, dir.align]}>{t(locale, "noLessonsToday")}</Text>
+            ) : (
+              state.data.todayLessons.map((lesson) => (
+                <View
+                  key={lesson.id}
+                  style={[
+                    dir.row,
+                    {
+                      justifyContent: "space-between",
+                      borderTopWidth: 1,
+                      borderTopColor: colors.border,
+                      paddingTop: 8,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.strong, dir.align]}>
+                    {t(locale, "period")} {formatNumber(lesson.period, locale)} · {lesson.subject}
+                  </Text>
+                  <Text style={styles.muted}>{lesson.section}</Text>
+                </View>
+              ))
+            )}
+          </Card>
+
+          <Card>
+            <Text style={[styles.strong, dir.align]}>{t(locale, "quickActions")}</Text>
+            {can("attendance.record") ? (
+              <Btn
+                label={t(locale, "openRegister")}
+                onPress={() => router.push("/(tabs)/attendance")}
+              />
+            ) : null}
+            <Btn label={t(locale, "search")} tone="ghost" onPress={() => router.push("/search")} />
+            {can("finance.view") ? (
+              <Btn
+                label={t(locale, "invoices")}
+                tone="ghost"
+                onPress={() => router.push("/invoices")}
+              />
+            ) : null}
+          </Card>
+        </>
+      ) : null}
+    </Screen>
+  );
+}
