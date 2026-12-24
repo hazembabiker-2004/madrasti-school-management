@@ -61,5 +61,28 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    // TanStack Router file routes export only `Route`, built by
+    // createFileRoute/createRootRouteWithContext wrapping the page
+    // component; the router plugin owns HMR/code-splitting for it.
+    // eslint-plugin-react-refresh 0.5 reports the local page components
+    // unless that wrapper is recognised, so register exactly those two
+    // framework wrappers as HOCs, only in route files — everywhere else
+    // the rule above applies unchanged, and any other non-component
+    // export in a route file is still an error.
+    files: ["src/routes/**/*.{ts,tsx}"],
+    plugins: {
+      "react-refresh": reactRefresh,
+    },
+    rules: {
+      "react-refresh/only-export-components": [
+        "error",
+        {
+          allowConstantExport: true,
+          extraHOCs: ["createFileRoute", "createRootRouteWithContext"],
+        },
+      ],
+    },
+  },
   eslintPluginPrettier,
 );

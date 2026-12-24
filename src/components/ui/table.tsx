@@ -3,21 +3,46 @@ import { useTranslation } from "react-i18next";
 
 import { cn } from "@/lib/utils";
 
-const Table = React.forwardRef<HTMLTableElement, React.HTMLAttributes<HTMLTableElement>>(
-  ({ className, "aria-label": ariaLabel, ...props }, ref) => {
-    const { t } = useTranslation();
-    return (
-      <div
-        className="relative w-full overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-        tabIndex={0}
-        role="region"
-        aria-label={ariaLabel ?? t("common.scrollableTable")}
-      >
-        <table ref={ref} className={cn("w-full caption-bottom text-sm", className)} {...props} />
-      </div>
-    );
-  },
-);
+/**
+ * Dense register table (salvaged from PR #46, notebook-adapted): the
+ * wrapper is the only scroll region — horizontal for wide ledgers,
+ * capped at 70dvh vertically so a long class list scrolls inside its
+ * sheet with the header row pinned like the ruled head of a register
+ * page, instead of pushing the whole page. Overscroll is contained so
+ * a swipe on the table never chains to the page behind it.
+ * `stickyFirstColumn` pins the identifying first column to the
+ * inline-start edge (right in RTL, left in LTR) while the rest
+ * scrolls; totals in the footer stay pinned at the foot. Alignment
+ * uses logical properties so RTL mirrors, never patches, and figures
+ * are tabular so dense columns of amounts and counts line up. Print
+ * unpins everything: paper repeats the head and breaks rows whole.
+ */
+const Table = React.forwardRef<
+  HTMLTableElement,
+  React.HTMLAttributes<HTMLTableElement> & { stickyFirstColumn?: boolean }
+>(({ className, stickyFirstColumn = false, "aria-label": ariaLabel, ...props }, ref) => {
+  const { t } = useTranslation();
+  return (
+    <div
+      className="relative max-h-[70dvh] w-full max-w-full overflow-auto overscroll-contain [scrollbar-width:thin] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring print:max-h-none print:overflow-visible"
+      tabIndex={0}
+      role="region"
+      aria-label={ariaLabel ?? t("common.scrollableTable")}
+    >
+      <table
+        ref={ref}
+        className={cn(
+          "w-full caption-bottom text-[13px] leading-5 tabular-nums sm:text-sm sm:leading-6",
+          "max-md:[&_a]:min-h-11 max-md:[&_button]:min-h-11",
+          stickyFirstColumn &&
+            "[&_td:first-child]:sticky [&_td:first-child]:start-0 [&_td:first-child]:z-10 [&_td:first-child]:border-e [&_td:first-child]:bg-card [&_th:first-child]:start-0 [&_th:first-child]:z-20 [&_th:first-child]:border-e print:[&_td:first-child]:static print:[&_th:first-child]:static",
+          className,
+        )}
+        {...props}
+      />
+    </div>
+  );
+});
 Table.displayName = "Table";
 
 const TableHeader = React.forwardRef<
@@ -26,7 +51,13 @@ const TableHeader = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <thead
     ref={ref}
-    className={cn("bg-muted/60 [&_tr]:border-b-2 [&_tr]:border-brass/50", className)}
+    className={cn(
+      // Pinned register head: each head cell sticks to the top of the
+      // scroll region on an opaque muted sheet, brass rule beneath,
+      // so rows pass cleanly underneath.
+      "[&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:border-b-2 [&_th]:border-brass/50 [&_th]:bg-muted print:[&_th]:static",
+      className,
+    )}
     {...props}
   />
 ));
@@ -46,7 +77,11 @@ const TableFooter = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <tfoot
     ref={ref}
-    className={cn("border-t bg-muted/50 font-medium [&>tr]:last:border-b-0", className)}
+    className={cn(
+      // Totals stay visible at the foot of a long ledger, like the head.
+      "border-t bg-muted font-medium [&>tr]:last:border-b-0 [&_td]:sticky [&_td]:bottom-0 [&_td]:bg-muted print:[&_td]:static",
+      className,
+    )}
     {...props}
   />
 ));
@@ -57,7 +92,7 @@ const TableRow = React.forwardRef<HTMLTableRowElement, React.HTMLAttributes<HTML
     <tr
       ref={ref}
       className={cn(
-        "border-b transition-colors hover:bg-accent/50 data-[state=selected]:bg-accent",
+        "border-b transition-colors hover:bg-accent/50 data-[state=selected]:bg-accent motion-reduce:transition-none",
         className,
       )}
       {...props}
@@ -73,7 +108,7 @@ const TableHead = React.forwardRef<
   <th
     ref={ref}
     className={cn(
-      "h-11 px-3 text-start align-middle font-semibold text-foreground [&:has([role=checkbox])]:pe-0 [&>[role=checkbox]]:translate-y-[2px]",
+      "h-11 whitespace-nowrap px-3 text-start align-middle font-semibold text-foreground first:ps-4 last:pe-4 sm:first:ps-5 sm:last:pe-5 [&:has([role=checkbox])]:pe-0 [&>[role=checkbox]]:translate-y-[2px]",
       className,
     )}
     {...props}
@@ -88,7 +123,7 @@ const TableCell = React.forwardRef<
   <td
     ref={ref}
     className={cn(
-      "px-3 py-2.5 align-middle [&:has([role=checkbox])]:pe-0 [&>[role=checkbox]]:translate-y-[2px]",
+      "px-3 py-2.5 align-middle first:ps-4 last:pe-4 sm:first:ps-5 sm:last:pe-5 [&:has([role=checkbox])]:pe-0 [&>[role=checkbox]]:translate-y-[2px]",
       className,
     )}
     {...props}
@@ -100,7 +135,14 @@ const TableCaption = React.forwardRef<
   HTMLTableCaptionElement,
   React.HTMLAttributes<HTMLTableCaptionElement>
 >(({ className, ...props }, ref) => (
-  <caption ref={ref} className={cn("mt-4 text-sm text-muted-foreground", className)} {...props} />
+  <caption
+    ref={ref}
+    className={cn(
+      "px-4 py-3 text-start text-xs text-muted-foreground sm:px-5 sm:text-sm",
+      className,
+    )}
+    {...props}
+  />
 ));
 TableCaption.displayName = "TableCaption";
 

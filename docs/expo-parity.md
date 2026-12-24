@@ -1,8 +1,11 @@
 # تكافؤ الويب وExpo — Web/Expo parity
 
-حالة صادقة بتاريخ حزمة الإطلاق (مرحلة 14): تطبيق Expo رفيق يومي
+حالة ما قبل الإطلاق الصادقة (2026-12-24): تطبيق Expo رفيق يومي
 للمعلم/الإدارة، وليس نسخة كاملة من الويب. كل ما هو «غير موجود» هنا
-مقصود وموثق، لا فجوة صامتة.
+مقصود وموثق، لا فجوة صامتة. لم يُختبر التطبيق على جهاز فعلي ولا
+بُني عبر EAS ولا نُشر على المتاجر بعد، ولا إشعارات دفع عن بُعد،
+وإدارة المنصة والإعداد الأول على الويب فقط ومؤجلان أصلاً بقرار
+المالك.
 
 ## الشاشات
 
@@ -35,12 +38,13 @@
   `useMadrastiStyles` في `expo/components/madrasti/ui.tsx`، و
   `userInterfaceStyle: "automatic"` في `expo/app.json`؛ كل أزواج
   النص AA ≥ 4.5:1 في الوضعين. شاشات الويب تتبع تفضيل محفوظ/نظام.
-- الخط: الويب IBM Plex Sans Arabic من Google Fonts؛ Expo يضمّن
-  Noto Sans Arabic (OFL-1.1) محلياً ليعمل دون اتصال. توحيد العائلة
-  قرار منتج للمالك (حزمة `@expo-google-fonts/ibm-plex-sans-arabic`
-  أو ملفات مرخصة) — انظر `expo/assets/fonts/README.md`.
+- الخط: الويب IBM Plex Sans Arabic من Google Fonts؛ Expo يستخدم
+  Noto Sans Arabic (OFL-1.1) من حزمة
+  `@expo-google-fonts/noto-sans-arabic` المثبتة في
+  `expo/package.json`، فلا ملفات خط ثنائية في المستودع واستنساخ
+  نظيف يعمل. توحيد العائلة مع الويب قرار منتج للمالك.
 - الأيقونة من مصدر واحد `expo/assets/icon.svg`، وتولّد
-  `scripts/generate-icon.mjs` ثلاث PNG: كاملة، وتكيفية أندرويد داخل
+  `expo/scripts/generate-icon.mjs` ثلاث PNG: كاملة، وتكيفية أندرويد داخل
   منطقة الأمان، وأحادية للثيم.
 
 ## الجلسة

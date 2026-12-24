@@ -6,7 +6,7 @@ import viteReact from "@vitejs/plugin-react";
 import { nitro } from "nitro/vite";
 import { defineConfig } from "vite";
 
-import { apiContractPlugin } from "./scripts/api-contract";
+import { apiContractPlugin } from "./scripts/api-contract.ts";
 
 // Native Vite/TanStack Start configuration (no Lovable wrapper): the wrapper
 // injected vite-tsconfig-paths (now built into Vite) and Nitro options that
@@ -14,6 +14,29 @@ import { apiContractPlugin } from "./scripts/api-contract";
 // (NITRO_PRESET / Vercel / Netlify / Cloudflare) and defaults to
 // cloudflare-module, matching the previous build output.
 export default defineConfig({
+  build: {
+    rolldownOptions: {
+      checks: {
+        // Radix packages ship "use client" directives; this TanStack Start
+        // app has no RSC client boundaries for them to mark, and Rolldown
+        // dropped them silently before 1.5. Silence only that directive
+        // warning so the build stays at zero warnings.
+        moduleLevelDirective: false,
+      },
+      output: {
+        // Rolldown 1.5 merges the locale, Supabase and i18n common chunks
+        // into the entry chunk (877 kB, over the 500 kB warning limit);
+        // keep them as their own cacheable chunks as before the upgrade.
+        codeSplitting: {
+          groups: [
+            { name: "locales", test: /src[\\/]locales[\\/]/ },
+            { name: "supabase", test: /node_modules[\\/]@supabase[\\/]/ },
+            { name: "i18n", test: /node_modules[\\/](i18next|react-i18next)[\\/]/ },
+          ],
+        },
+      },
+    },
+  },
   resolve: {
     tsconfigPaths: true,
     alias: {
