@@ -15,6 +15,13 @@ import {
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import {
+  CategoryBars,
+  DonutChart,
+  KpiCard,
+  SemanticProgress,
+  type ChartTone,
+} from "@/components/app/charts";
 import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
 import { RequireOrg } from "@/components/org/RequireOrg";
 import { ConfirmAction } from "@/components/org/shared";
@@ -38,7 +45,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import { Progress } from "@/components/ui/progress";
 import { Switch } from "@/components/ui/switch";
 import {
   Table,
@@ -309,73 +315,123 @@ function Dashboard({
     | undefined;
   if (!s || s.invoice_count === 0) return <EmptyState title={t("finance.noData")} />;
   const rate = collectionRate(s);
-  const kpis = [
+  // Real monthly collection series (completed payments only) for the
+  // sparkline and the month-over-month delta — no fabricated points.
+  const byMonth = new Map<string, number>();
+  for (const payment of payments) {
+    if (payment.status !== "completed") continue;
+    const month = payment.received_on.slice(0, 7);
+    byMonth.set(month, (byMonth.get(month) ?? 0) + payment.amount);
+  }
+  const monthly = [...byMonth.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, v]) => v);
+  const statusTone: Record<string, ChartTone> = {
+    paid: "success",
+    partially_paid: "warning",
+    issued: "primary",
+    draft: "muted",
+    cancelled: "destructive",
+  };
+  const statusCounts = Object.keys(statusTone)
+    .map((status) => ({
+      label: t(`finance.invoiceStatus.${status}`),
+      value: invoices.filter((invoice) => invoice.status === status).length,
+      tone: statusTone[status]!,
+    }))
+    .filter((row) => row.value > 0);
+  const kpis: Parameters<typeof KpiCard>[0][] = [
     {
       label: t("finance.kpi.invoiced"),
       value: money(ctx, s.invoiced_total),
       icon: FileText,
-      sub: `${s.invoice_count} ${t("finance.kpi.invoices")}`,
+      tone: "primary",
+      hint: `${s.invoice_count} ${t("finance.kpi.invoices")}`,
     },
     {
       label: t("finance.kpi.collected"),
       value: money(ctx, s.collected_total),
       icon: HandCoins,
-      sub: `${s.paid_count} ${t("finance.kpi.paidInvoices")}`,
+      tone: "success",
+      hint: `${s.paid_count} ${t("finance.kpi.paidInvoices")}`,
+      sparkline: monthly,
+      sparklineLabel: t("finance.charts.monthlyCollected"),
+      ...(monthly.length > 1
+        ? {
+            delta: {
+              current: monthly[monthly.length - 1]!,
+              previous: monthly[monthly.length - 2]!,
+              label: t("finance.charts.vsLastMonth"),
+            },
+          }
+        : {}),
     },
     {
       label: t("finance.kpi.outstanding"),
       value: money(ctx, s.outstanding_total),
       icon: Wallet,
-      sub: "",
+      tone: "warning",
     },
     {
       label: t("finance.kpi.overdue"),
       value: money(ctx, s.overdue_total),
       icon: AlertTriangle,
-      sub: `${s.overdue_students} ${t("finance.kpi.overdueStudents")}`,
+      tone: "destructive",
+      hint: `${s.overdue_students} ${t("finance.kpi.overdueStudents")}`,
     },
     {
       label: t("finance.kpi.discounts"),
       value: money(ctx, s.discount_total),
       icon: BadgePercent,
-      sub: "",
+      tone: "info",
     },
     {
       label: t("finance.kpi.collectionRate"),
       value: rate === null ? "—" : `${rate}%`,
       icon: TrendingUp,
-      sub: "",
+      tone: "success",
     },
   ];
   return (
     <div className="space-y-5">
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {kpis.map((kpi) => (
-          <Card key={kpi.label} className="rounded-3xl">
-            <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardTitle className="text-sm font-medium text-muted-foreground">
-                {kpi.label}
-              </CardTitle>
-              <kpi.icon className="size-5 text-primary" aria-hidden />
-            </CardHeader>
-            <CardContent>
-              <p className="text-2xl font-bold tabular-nums">{kpi.value}</p>
-              {kpi.sub ? <p className="text-xs text-muted-foreground">{kpi.sub}</p> : null}
-            </CardContent>
-          </Card>
+          <KpiCard key={kpi.label} {...kpi} locale={ctx.locale} />
         ))}
       </div>
-      {rate !== null ? (
-        <Card className="rounded-3xl">
-          <CardContent className="space-y-2 pt-6">
-            <div className="flex justify-between text-sm">
-              <span>{t("finance.kpi.collectionRate")}</span>
-              <span className="font-semibold tabular-nums">{rate}%</span>
-            </div>
-            <Progress value={rate} aria-label={t("finance.kpi.collectionRate")} />
-          </CardContent>
-        </Card>
-      ) : null}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <DonutChart
+          title={t("finance.charts.collectionMix")}
+          data={[
+            { label: t("finance.kpi.collected"), value: s.collected_total, tone: "success" },
+            {
+              label: t("finance.charts.outstandingNotOverdue"),
+              value: Math.max(0, s.outstanding_total - s.overdue_total),
+              tone: "warning",
+            },
+            { label: t("finance.kpi.overdue"), value: s.overdue_total, tone: "destructive" },
+          ]}
+          formatValue={(value) => money(ctx, value)}
+          centerLabel={t("finance.kpi.collectionRate")}
+          centerValue={rate === null ? undefined : `${rate}%`}
+          locale={ctx.locale}
+        />
+        <div className="space-y-4">
+          <CategoryBars
+            title={t("finance.charts.invoiceStatus")}
+            data={statusCounts}
+            formatValue={(value) => new Intl.NumberFormat(ctx.locale).format(value)}
+            locale={ctx.locale}
+          />
+          {rate !== null ? (
+            <section className="rounded-3xl border bg-card p-5 shadow-[var(--shadow-card)]">
+              <SemanticProgress
+                label={t("finance.kpi.collectionRate")}
+                percent={rate}
+                valueText={`${rate}%`}
+              />
+            </section>
+          ) : null}
+        </div>
+      </div>
       <div className="grid gap-4 lg:grid-cols-2">
         <Card className="rounded-3xl">
           <CardHeader>
