@@ -17,7 +17,12 @@
 // These are V8 counts over Vite-transformed modules, not Istanbul line
 // coverage; they are comparable run-to-run and honest about untouched
 // areas (routes, server modules). Output: coverage/summary.{json,md}
-// (coverage/ is gitignored). Exit code is the test run's exit code.
+// (coverage/ is gitignored). Exit code is the test run's exit code, or 1
+// when a coverage floor below is missed (unit gap G4: measured coverage
+// must not silently shrink). Floors sit a few points under the measured
+// 2026-12-24 values (total functions 70.4%, blocks 64.2%, routes
+// functions 56.4%) to absorb Vite transform variance; ratchet them up as
+// coverage grows, never down without a recorded reason.
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -147,6 +152,17 @@ const summary = {
   perFile,
 };
 
+const FLOORS = [
+  ["total functions", summary.total.functionPct, 68],
+  ["total blocks", summary.total.blockPct, 62],
+  ["src/routes functions", summary.byGroup["src/routes"]?.functionPct, 50],
+];
+const floorFailures = FLOORS.filter(
+  ([, actual, floor]) => actual === null || actual === undefined || actual < floor,
+).map(([label, actual, floor]) => `${label}: ${actual ?? "—"}% < floor ${floor}%`);
+summary.floors = Object.fromEntries(FLOORS.map(([label, , floor]) => [label, floor]));
+summary.floorFailures = floorFailures;
+
 mkdirSync(outDir, { recursive: true });
 writeFileSync(join(outDir, "summary.json"), `${JSON.stringify(summary, null, 2)}\n`);
 
@@ -165,9 +181,12 @@ const md = [
   ...groups.map((g) => line(g, summary.byGroup[g])),
   "",
   `Untouched product files: ${summary.untouchedFiles.length} (listed in summary.json).`,
+  floorFailures.length === 0
+    ? "Coverage floors: all met."
+    : `Coverage floors MISSED: ${floorFailures.join("; ")}`,
   "",
 ].join("\n");
 writeFileSync(join(outDir, "summary.md"), md);
 console.log(`\n${md}`);
 
-process.exit(run.status ?? 1);
+process.exit(run.status !== 0 ? (run.status ?? 1) : floorFailures.length > 0 ? 1 : 0);
