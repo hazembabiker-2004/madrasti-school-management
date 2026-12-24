@@ -156,8 +156,8 @@ function Subscription({ orgId }: { orgId: string }) {
                   <p
                     className={
                       days < 0
-                        ? "stamp-outline mt-3 inline-block px-2.5 py-1 text-xs font-semibold text-stamp"
-                        : "stamp-outline mt-3 inline-block px-2.5 py-1 text-xs font-semibold text-primary"
+                        ? "stamp-outline stamp-in mt-3 inline-block px-2.5 py-1 text-xs font-semibold text-stamp"
+                        : "stamp-outline stamp-in mt-3 inline-block px-2.5 py-1 text-xs font-semibold text-primary"
                     }
                   >
                     {days > 0

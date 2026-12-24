@@ -9,6 +9,8 @@ export const ar = {
     signOut: "تسجيل الخروج",
     language: "اللغة",
     theme: "المظهر",
+    skipToContent: "تخطَّ إلى المحتوى",
+    scrollableTable: "جدول قابل للتمرير",
     search: "بحث سريع",
     notifications: "الإشعارات",
     help: "المساعدة",
