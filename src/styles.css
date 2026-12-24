@@ -1,9 +1,24 @@
 /*
+ * Madrasti design tokens — single source of truth (see docs/design-system.md).
+ *
  * Tailwind v4 entry: config lives here, with no tailwind.config.js or PostCSS plugin.
  * - Keep every @import in this top block, above @theme and the rest of the file. Install an
  *   npm package before @importing its CSS. Never @import a remote URL (web fonts, CDN CSS): the
  *   build resolves @import from the filesystem. Load those with a <link> in the head() of
  *   src/routes/__root.tsx and name the family in a --font-* token in @theme inline below.
+ *
+ * Structure (do not re-introduce override layers below; edit values in place):
+ *   1. @theme inline  — maps semantic tokens to Tailwind utilities (bg-primary, shadow-card,
+ *      p-card, text-sm …) plus the type/spacing/radius scales.
+ *   2. :root / .dark  — the actual oklch values. Every colour MUST be oklch and every
+ *      foreground/background pair MUST keep WCAG AA contrast (≥ 4.5:1 text, ≥ 3:1 large
+ *      text and non-text indicators). Verified ratios are tabled in docs/design-system.md.
+ *   3. @layer base    — document defaults (font, tabular numerals, focus, motion).
+ *
+ * Identity: white cards on a pale blue-grey canvas, deep-navy text and sidebar, one modern
+ * blue primary with a restrained violet chart accent, and four semantic status hues only
+ * (success / warning / destructive / info). Original patterns inspired by modern school-SaaS
+ * references (Behance OneSchool primary, EduManage secondary); no copied assets or layouts.
  */
 @import "tailwindcss" source(none);
 @source "../src";
@@ -11,34 +26,58 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/*
- * Design system definition.
- *
- * The design lives in this file: oklch color tokens on the shadcn variables
- * (--background, --foreground, --primary, --secondary, --muted, --accent, ...) plus
- * new tokens as needed, font tokens, and custom styles and animations.
- * --popover colours dropdown, select, menu and popover panels and follows --card;
- * --accent colours their highlighted item.
- *
- * The @theme inline block maps CSS custom properties to Tailwind utility
- * classes (e.g. --color-primary -> bg-primary, text-primary).
- *
- * The :root and .dark blocks define the actual color values using oklch.
- * All colors MUST use oklch format.
- *
- * To add a new semantic color:
- * 1. Add the variable to :root (light value) and .dark (dark value)
- * 2. Register it in @theme inline as --color-<name>: var(--<name>)
- */
-
 @theme inline {
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
-  --radius-2xl: calc(var(--radius) + 8px);
-  --radius-3xl: calc(var(--radius) + 12px);
-  --radius-4xl: calc(var(--radius) + 16px);
+  /* Typography — IBM Plex Sans Arabic first (Arabic + Latin), Inter as Latin fallback.
+     Mono is for identifiers/codes only; numerals are tabular via the base layer. */
+  --font-sans: "IBM Plex Sans Arabic", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+
+  /* Type scale — line-heights are taller than Tailwind defaults because Arabic glyphs
+     need more vertical room; letter-spacing stays 0 (tracking breaks Arabic joining). */
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1.125rem;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.5rem;
+  --text-base: 1rem;
+  --text-base--line-height: 1.75rem;
+  --text-lg: 1.125rem;
+  --text-lg--line-height: 1.875rem;
+  --text-xl: 1.25rem;
+  --text-xl--line-height: 2rem;
+  --text-2xl: 1.5rem;
+  --text-2xl--line-height: 2.125rem;
+  --text-3xl: 1.875rem;
+  --text-3xl--line-height: 2.5rem;
+  --text-4xl: 2.25rem;
+  --text-4xl--line-height: 2.75rem;
+
+  /* Spacing — 4pt grid (--spacing) plus three semantic layout steps so page/card/section
+     padding is identical on every screen: p-card, gap-section, px-gutter, … */
+  --spacing: 0.25rem;
+  --spacing-card: 1.5rem;
+  --spacing-section: 2rem;
+  --spacing-gutter: 1.5rem;
+
+  /* Radius — one base step; every component derives from --radius. */
+  --radius-sm: calc(var(--radius) - 6px);
+  --radius-md: calc(var(--radius) - 4px);
+  --radius-lg: calc(var(--radius) - 2px);
+  --radius-xl: var(--radius);
+  --radius-2xl: calc(var(--radius) + 4px);
+  --radius-3xl: calc(var(--radius) + 10px);
+  --radius-4xl: calc(var(--radius) + 18px);
+
+  /* Elevation — navy-tinted in light mode, neutral black in dark mode. Registering these
+     here makes shadow-card / shadow-pop real utilities (prefer them over
+     shadow-[var(--shadow-card)] arbitrary values). sm–xl are re-tinted to match. */
+  --shadow-sm: var(--elevation-sm);
+  --shadow-md: var(--elevation-md);
+  --shadow-lg: var(--elevation-lg);
+  --shadow-xl: var(--elevation-xl);
+  --shadow-card: var(--elevation-card);
+  --shadow-pop: var(--elevation-pop);
+
+  /* Colour utilities */
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -55,6 +94,20 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-soft: var(--destructive-soft);
+  --color-destructive-soft-foreground: var(--destructive-soft-foreground);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-success-soft: var(--success-soft);
+  --color-success-soft-foreground: var(--success-soft-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-warning-soft: var(--warning-soft);
+  --color-warning-soft-foreground: var(--warning-soft-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-info-soft: var(--info-soft);
+  --color-info-soft-foreground: var(--info-soft-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -75,102 +128,18 @@
 }
 
 :root {
-  --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.129 0.042 264.695);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.129 0.042 264.695);
-  --popover: var(--card);
-  --popover-foreground: var(--card-foreground);
-  --primary: oklch(0.208 0.042 265.755);
-  --primary-foreground: oklch(0.984 0.003 247.858);
-  --secondary: oklch(0.968 0.007 247.896);
-  --secondary-foreground: oklch(0.208 0.042 265.755);
-  --muted: oklch(0.968 0.007 247.896);
-  --muted-foreground: oklch(0.554 0.046 257.417);
-  --accent: oklch(0.968 0.007 247.896);
-  --accent-foreground: oklch(0.208 0.042 265.755);
-  --destructive: oklch(0.577 0.245 27.325);
-  --destructive-foreground: oklch(0.984 0.003 247.858);
-  --border: oklch(0.929 0.013 255.508);
-  --input: oklch(0.929 0.013 255.508);
-  --ring: oklch(0.704 0.04 256.788);
-  --chart-1: oklch(0.646 0.222 41.116);
-  --chart-2: oklch(0.6 0.118 184.704);
-  --chart-3: oklch(0.398 0.07 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.08);
-  --sidebar: oklch(0.984 0.003 247.858);
-  --sidebar-foreground: oklch(0.129 0.042 264.695);
-  --sidebar-primary: oklch(0.208 0.042 265.755);
-  --sidebar-primary-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-accent: oklch(0.968 0.007 247.896);
-  --sidebar-accent-foreground: oklch(0.208 0.042 265.755);
-  --sidebar-border: oklch(0.929 0.013 255.508);
-  --sidebar-ring: oklch(0.704 0.04 256.788);
-}
+  color-scheme: light;
+  --radius: 0.875rem;
 
-.dark {
-  color-scheme: dark;
-  --background: oklch(0.129 0.042 264.695);
-  --foreground: oklch(0.984 0.003 247.858);
-  --card: oklch(0.208 0.042 265.755);
-  --card-foreground: oklch(0.984 0.003 247.858);
-  --popover: var(--card);
-  --popover-foreground: var(--card-foreground);
-  --primary: oklch(0.929 0.013 255.508);
-  --primary-foreground: oklch(0.208 0.042 265.755);
-  --secondary: oklch(0.279 0.041 260.031);
-  --secondary-foreground: oklch(0.984 0.003 247.858);
-  --muted: oklch(0.279 0.041 260.031);
-  --muted-foreground: oklch(0.704 0.04 256.788);
-  --accent: oklch(0.279 0.041 260.031);
-  --accent-foreground: oklch(0.984 0.003 247.858);
-  --destructive: oklch(0.704 0.191 22.216);
-  --destructive-foreground: oklch(0.984 0.003 247.858);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.551 0.027 264.364);
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.208 0.042 265.755);
-  --sidebar-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-accent: oklch(0.279 0.041 260.031);
-  --sidebar-accent-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.551 0.027 264.364);
-}
-
-@layer base {
-  * {
-    border-color: var(--color-border);
-  }
-
-  body {
-    background-color: var(--color-background);
-    color: var(--color-foreground);
-  }
-}
-
-/* Madrasti palette: deep navy, modern blue, soft neutrals. Overrides the starter tokens above. */
-@theme inline {
-  --color-success: var(--success);
-  --color-success-foreground: var(--success-foreground);
-  --color-warning: var(--warning);
-  --color-warning-foreground: var(--warning-foreground);
-  --font-sans: "IBM Plex Sans Arabic", "Inter", ui-sans-serif, system-ui, sans-serif;
-}
-
-:root {
+  /* Surfaces & text */
   --background: oklch(0.982 0.005 250);
   --foreground: oklch(0.21 0.045 262);
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.21 0.045 262);
+  --popover: var(--card);
+  --popover-foreground: var(--card-foreground);
+
+  /* Brand & neutrals */
   --primary: oklch(0.5 0.19 258);
   --primary-foreground: oklch(0.99 0.003 250);
   --secondary: oklch(0.955 0.012 252);
@@ -179,77 +148,171 @@
   --muted-foreground: oklch(0.48 0.035 258);
   --accent: oklch(0.945 0.022 255);
   --accent-foreground: oklch(0.25 0.06 262);
+
+  /* Semantic status — solid (filled surface + its foreground) and soft (tinted surface
+     for badges/alerts). Warning solid takes dark text; never use warning as text colour
+     on white (2.5:1) — use warning-soft-foreground instead. */
   --destructive: oklch(0.56 0.22 27);
-  --border: oklch(0.915 0.012 255);
-  --input: oklch(0.9 0.014 255);
-  --ring: oklch(0.5 0.19 258);
-  --success: oklch(0.56 0.13 155);
+  --destructive-foreground: oklch(0.99 0.003 250);
+  --destructive-soft: oklch(0.955 0.03 25);
+  --destructive-soft-foreground: oklch(0.45 0.17 27);
+  --success: oklch(0.5 0.13 155);
   --success-foreground: oklch(0.99 0.003 250);
+  --success-soft: oklch(0.95 0.04 155);
+  --success-soft-foreground: oklch(0.38 0.1 155);
   --warning: oklch(0.72 0.15 75);
   --warning-foreground: oklch(0.25 0.05 70);
+  --warning-soft: oklch(0.96 0.05 85);
+  --warning-soft-foreground: oklch(0.42 0.11 65);
+  --info: oklch(0.52 0.14 235);
+  --info-foreground: oklch(0.99 0.003 250);
+  --info-soft: oklch(0.95 0.035 240);
+  --info-soft-foreground: oklch(0.42 0.13 245);
+
+  /* Lines & focus (borders are decorative separation; input/ring carry the 3:1 duty
+     together with labels — see docs/design-system.md) */
+  --border: oklch(0.915 0.012 255);
+  --input: oklch(0.88 0.016 255);
+  --ring: oklch(0.5 0.19 258);
+
+  /* Charts — blue, violet, teal, amber, rose; ≥ 3:1 on card */
   --chart-1: oklch(0.5 0.19 258);
+  --chart-2: oklch(0.55 0.18 295);
+  --chart-3: oklch(0.55 0.11 185);
+  --chart-4: oklch(0.65 0.15 75);
+  --chart-5: oklch(0.58 0.19 15);
+
+  /* Sidebar — deep navy in both modes (fixed institution identity) */
   --sidebar: oklch(0.23 0.055 262);
   --sidebar-foreground: oklch(0.93 0.015 255);
-  --sidebar-primary: oklch(0.6 0.17 258);
+  --sidebar-primary: oklch(0.54 0.17 258);
   --sidebar-primary-foreground: oklch(0.99 0.003 250);
   --sidebar-accent: oklch(0.31 0.065 262);
   --sidebar-accent-foreground: oklch(0.99 0.003 250);
   --sidebar-border: oklch(0.32 0.05 262);
+  --sidebar-ring: oklch(0.68 0.13 258);
+
+  /* Elevation values (mapped to shadow-* utilities in @theme above) */
+  --elevation-sm: 0 1px 2px oklch(0.21 0.045 262 / 0.06);
+  --elevation-md:
+    0 2px 4px oklch(0.21 0.045 262 / 0.06), 0 8px 20px -8px oklch(0.21 0.045 262 / 0.16);
+  --elevation-lg:
+    0 4px 8px oklch(0.21 0.045 262 / 0.07), 0 16px 36px -12px oklch(0.21 0.045 262 / 0.22);
+  --elevation-xl:
+    0 8px 16px oklch(0.21 0.045 262 / 0.08), 0 28px 56px -16px oklch(0.21 0.045 262 / 0.3);
+  --elevation-card:
+    0 1px 2px oklch(0.21 0.045 262 / 0.05), 0 12px 32px -16px oklch(0.21 0.045 262 / 0.18);
+  --elevation-pop:
+    0 4px 8px oklch(0.21 0.045 262 / 0.06), 0 20px 44px -16px oklch(0.21 0.045 262 / 0.28);
+  /* Back-compat aliases for existing shadow-[var(--shadow-card)] call sites. */
+  --shadow-card: var(--elevation-card);
+  --shadow-pop: var(--elevation-pop);
 }
 
 .dark {
+  color-scheme: dark;
+
   --background: oklch(0.17 0.03 262);
   --foreground: oklch(0.95 0.01 255);
   --card: oklch(0.215 0.035 262);
   --card-foreground: oklch(0.95 0.01 255);
+  --popover: var(--card);
+  --popover-foreground: var(--card-foreground);
+
+  /* Dark-mode solids are bright enough to read as text on card, so their foreground
+     flips to deep navy (white on them would fail AA). */
   --primary: oklch(0.62 0.17 258);
-  --primary-foreground: oklch(0.99 0.003 250);
+  --primary-foreground: oklch(0.17 0.03 262);
   --secondary: oklch(0.27 0.04 262);
   --secondary-foreground: oklch(0.95 0.01 255);
   --muted: oklch(0.255 0.035 262);
   --muted-foreground: oklch(0.72 0.03 257);
   --accent: oklch(0.29 0.05 262);
   --accent-foreground: oklch(0.97 0.01 255);
+
   --destructive: oklch(0.65 0.2 25);
-  --border: oklch(0.31 0.035 262);
-  --input: oklch(0.33 0.04 262);
-  --ring: oklch(0.62 0.17 258);
+  --destructive-foreground: oklch(0.17 0.03 262);
+  --destructive-soft: oklch(0.3 0.07 25);
+  --destructive-soft-foreground: oklch(0.85 0.11 25);
   --success: oklch(0.66 0.14 155);
   --success-foreground: oklch(0.17 0.03 262);
+  --success-soft: oklch(0.28 0.06 155);
+  --success-soft-foreground: oklch(0.85 0.1 155);
   --warning: oklch(0.78 0.15 78);
   --warning-foreground: oklch(0.22 0.04 70);
-  --chart-1: oklch(0.62 0.17 258);
+  --warning-soft: oklch(0.3 0.06 75);
+  --warning-soft-foreground: oklch(0.87 0.11 85);
+  --info: oklch(0.7 0.13 235);
+  --info-foreground: oklch(0.17 0.03 262);
+  --info-soft: oklch(0.28 0.06 245);
+  --info-soft-foreground: oklch(0.85 0.09 240);
+
+  --border: oklch(0.31 0.035 262);
+  --input: oklch(0.36 0.04 262);
+  --ring: oklch(0.68 0.15 258);
+
+  --chart-1: oklch(0.68 0.15 258);
+  --chart-2: oklch(0.7 0.15 295);
+  --chart-3: oklch(0.7 0.11 185);
+  --chart-4: oklch(0.78 0.14 80);
+  --chart-5: oklch(0.7 0.16 15);
+
   --sidebar: oklch(0.14 0.03 262);
   --sidebar-foreground: oklch(0.9 0.015 255);
   --sidebar-primary: oklch(0.62 0.17 258);
-  --sidebar-primary-foreground: oklch(0.99 0.003 250);
+  --sidebar-primary-foreground: oklch(0.17 0.03 262);
   --sidebar-accent: oklch(0.24 0.045 262);
   --sidebar-accent-foreground: oklch(0.98 0.005 255);
   --sidebar-border: oklch(0.26 0.035 262);
+  --sidebar-ring: oklch(0.68 0.13 258);
+
+  --elevation-sm: 0 1px 2px oklch(0 0 0 / 0.35);
+  --elevation-md: 0 2px 4px oklch(0 0 0 / 0.35), 0 8px 20px -8px oklch(0 0 0 / 0.5);
+  --elevation-lg: 0 4px 8px oklch(0 0 0 / 0.4), 0 16px 36px -12px oklch(0 0 0 / 0.6);
+  --elevation-xl: 0 8px 16px oklch(0 0 0 / 0.45), 0 28px 56px -16px oklch(0 0 0 / 0.7);
+  --elevation-card: 0 1px 2px oklch(0 0 0 / 0.3), 0 12px 32px -16px oklch(0 0 0 / 0.55);
+  --elevation-pop: 0 4px 8px oklch(0 0 0 / 0.35), 0 20px 44px -16px oklch(0 0 0 / 0.65);
 }
 
-body {
-  font-family: var(--font-sans);
-}
-
-/* --- Madrasti design system additions (original; see docs/design-system.md) --- */
-:root {
-  --radius: 0.875rem;
-  --shadow-card: 0 1px 2px oklch(0.21 0.045 262 / 0.05), 0 12px 32px -16px oklch(0.21 0.045 262 / 0.18);
-  --shadow-pop: 0 4px 8px oklch(0.21 0.045 262 / 0.06), 0 20px 44px -16px oklch(0.21 0.045 262 / 0.28);
-}
-.dark {
-  --shadow-card: 0 1px 2px oklch(0 0 0 / 0.3), 0 12px 32px -16px oklch(0 0 0 / 0.55);
-  --shadow-pop: 0 4px 8px oklch(0 0 0 / 0.35), 0 20px 44px -16px oklch(0 0 0 / 0.65);
-}
 @layer base {
-  html { scroll-behavior: smooth; }
-  body { line-height: 1.65; text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased; }
-  ::selection { background: oklch(0.5 0.19 258 / 0.22); }
-  :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+  * {
+    border-color: var(--color-border);
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    font-family: var(--font-sans);
+    /* Comfortable Arabic body rhythm; text-* utilities carry their own line-height. */
+    line-height: 1.75;
+    /* Tabular numerals everywhere so KPI/table/money columns align; opt out per element
+       with the proportional-nums utility where prose digits should flow. */
+    font-variant-numeric: tabular-nums;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  ::selection {
+    background: oklch(0.5 0.19 258 / 0.22);
+  }
+
+  /* One visible focus treatment for keyboard users on every interactive element. */
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
   @media (prefers-reduced-motion: reduce) {
-    html { scroll-behavior: auto; }
-    *, *::before, *::after {
+    html {
+      scroll-behavior: auto;
+    }
+    *,
+    *::before,
+    *::after {
       animation-duration: 0.01ms !important;
       animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;
