@@ -9,6 +9,8 @@ import {
   type FieldValues,
 } from "react-hook-form";
 
+import { CircleAlert } from "lucide-react";
+
 import { cn } from "@/lib/utils";
 import { Label } from "@/components/ui/label";
 import { FormFieldContext, FormItemContext, useFormField } from "@/components/ui/form-context";
@@ -34,7 +36,7 @@ const FormItem = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivEl
 
     return (
       <FormItemContext.Provider value={{ id }}>
-        <div ref={ref} className={cn("space-y-2", className)} {...props} />
+        <div ref={ref} className={cn("grid gap-1.5", className)} {...props} />
       </FormItemContext.Provider>
     );
   },
@@ -86,7 +88,7 @@ const FormDescription = React.forwardRef<
     <p
       ref={ref}
       id={formDescriptionId}
-      className={cn("text-[0.8rem] text-muted-foreground", className)}
+      className={cn("text-[0.8125rem] leading-5 text-muted-foreground", className)}
       {...props}
     />
   );
@@ -108,10 +110,15 @@ const FormMessage = React.forwardRef<
     <p
       ref={ref}
       id={formMessageId}
-      className={cn("text-[0.8rem] font-medium text-destructive", className)}
+      role="alert"
+      className={cn(
+        "flex items-start gap-1.5 text-[0.8125rem] font-medium leading-5 text-destructive",
+        className,
+      )}
       {...props}
     >
-      {body}
+      <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+      <span>{body}</span>
     </p>
   );
 });
