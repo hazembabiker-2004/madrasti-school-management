@@ -17,6 +17,7 @@ declare
   fee_a uuid; disc_a uuid; inv_a uuid; inv_b uuid; pay_a uuid; amt numeric;
   inv_c uuid; inv_d uuid; pay_b uuid; yr_closed uuid; fee_b2 uuid;
   key_a uuid := gen_random_uuid(); key_b uuid := gen_random_uuid();
+  notif_a uuid; rep jsonb;
 begin
   insert into public.user_accounts (id, email) values
     (admin_id, 'admin@test.madrasti'), (ua, 'owner-a@test.madrasti'), (ub, 'owner-b@test.madrasti'), (uc, 'manager-c@test.madrasti');
@@ -1735,6 +1736,154 @@ begin
   update public.organization_features set enabled = true
    where organization_id = org_a and feature_key = 'finance';
 
+
+
+  -- ===== 22. Phase 12 notifications, reports and global search
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  if not public.has_permission(org_a, 'notifications.send') then raise exception 'T22 owner lacks notifications.send'; end if; passed := passed + 1;
+  -- event notifications from earlier phases reached the owner
+  select count(*) into n from public.my_notifications(org_a, 'all', 200, 0)
+   where kind in ('invoice_issued','grades_published','invitation_accepted');
+  if n < 2 then raise exception 'T22b event notifications missing (%)', n; end if; passed := passed + 1;
+  notif_a := public.send_notification(org_a, 'organization', null, null, null,
+    'إعلان اختبار', 'Test announcement', 'نص الإعلان', 'Announcement body', 'info', '/org');
+  select count(*) into n from public.my_notifications(org_a, 'unread', 200, 0) where id = notif_a;
+  if n <> 1 then raise exception 'T22c broadcast not unread for sender'; end if; passed := passed + 1;
+  perform public.set_notification_state(notif_a, true, null);
+  select count(*) into n from public.my_notifications(org_a, 'read', 200, 0) where id = notif_a;
+  if n <> 1 then raise exception 'T22d mark read failed'; end if; passed := passed + 1;
+  perform public.set_notification_state(notif_a, null, true);
+  select count(*) into n from public.my_notifications(org_a, 'archived', 200, 0) where id = notif_a;
+  if n <> 1 then raise exception 'T22e archive failed'; end if; passed := passed + 1;
+  begin
+    insert into public.notifications (organization_id, audience, kind, title_ar, title_en)
+    values (org_a, 'organization', 'announcement', 'مزيف', 'Fake');
+    ok := false;
+  exception when others then ok := true; end;
+  if not ok then raise exception 'T22f direct notification insert allowed'; end if; passed := passed + 1;
+  begin
+    perform public.send_notification(org_a, 'organization', null, null, null,
+      'رابط خارجي', 'External link', null, null, 'info', 'https://evil.example');
+    ok := false;
+  exception when others then ok := (sqlerrm = 'INVALID_NOTIFICATION'); end;
+  if not ok then raise exception 'T22g external notification link accepted'; end if; passed := passed + 1;
+  -- due/overdue generation is deduped
+  inv_b := public.create_student_invoice(org_a, student_a, yr_a, term_a,
+    jsonb_build_array(jsonb_build_object('description', 'نشاط متأخر', 'quantity', 1, 'unit_amount', 80)),
+    1, current_date - 10, 1, true, null);
+  n := public.generate_due_invoice_notifications(org_a);
+  if n < 1 then raise exception 'T22h overdue notification not generated'; end if; passed := passed + 1;
+  n := public.generate_due_invoice_notifications(org_a);
+  if n <> 0 then raise exception 'T22i overdue notification duplicated (%)', n; end if; passed := passed + 1;
+  -- global search finds own student/section/organization
+  select count(*) into n from public.global_search(org_a, 'طالب متأخر', 30)
+   where kind = 'student' and id = student_a;
+  if n <> 1 then raise exception 'T22j search missed own student'; end if; passed := passed + 1;
+  select count(*) into n from public.global_search(org_a, 'مدارس النيل', 30)
+   where kind = 'organization' and id = org_a;
+  if n <> 1 then raise exception 'T22k search missed own organization'; end if; passed := passed + 1;
+  -- advanced reports aggregate in scope
+  rep := public.advanced_report(org_a, 'finance', current_date - 365, current_date, null);
+  if jsonb_array_length(rep -> 'rows') < 1 then raise exception 'T22l finance report empty'; end if; passed := passed + 1;
+  rep := public.advanced_report(org_a, 'attendance', current_date - 365, current_date, br_a1);
+  if rep ->> 'kind' <> 'attendance' then raise exception 'T22m attendance report malformed'; end if; passed := passed + 1;
+  begin
+    perform public.advanced_report(org_a, 'finance', current_date, current_date - 1, null);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'INVALID_REPORT_RANGE'); end;
+  if not ok then raise exception 'T22n invalid report range accepted'; end if; passed := passed + 1;
+  execute 'reset role';
+
+  -- branch manager (branch A1): sees branch finance alert, cannot
+  -- broadcast to branch A2 or organization-wide
+  perform set_config('request.jwt.claims', json_build_object('sub', uc, 'email', 'manager-c@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  select count(*) into n from public.my_notifications(org_a, 'all', 200, 0)
+   where kind = 'invoice_issued';
+  if n < 1 then raise exception 'T22o branch manager missed branch invoice alert'; end if; passed := passed + 1;
+  begin
+    perform public.send_notification(org_a, 'branch', br_a2, null, null,
+      'إعلان فرع آخر', 'Other branch', null, null, 'info', null);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+  if not ok then raise exception 'T22p branch manager broadcast to other branch'; end if; passed := passed + 1;
+  begin
+    perform public.send_notification(org_a, 'organization', null, null, null,
+      'إعلان عام', 'Org wide', null, null, 'info', null);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+  if not ok then raise exception 'T22q branch manager broadcast organization-wide'; end if; passed := passed + 1;
+  execute 'reset role';
+
+  -- teacher scoped to the other branch: no finance alert, no student hit
+  perform set_config('request.jwt.claims', json_build_object('sub', ud, 'email', 'teacher-d@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  select count(*) into n from public.my_notifications(org_a, 'all', 200, 0)
+   where kind in ('invoice_issued','invoice_overdue','invoice_due');
+  if n <> 0 then raise exception 'T22r finance alert leaked to teacher'; end if; passed := passed + 1;
+  select count(*) into n from public.global_search(org_a, 'طالب أول', 30)
+   where kind = 'student';
+  if n <> 0 then raise exception 'T22s search leaked student across branch scope'; end if; passed := passed + 1;
+  execute 'reset role';
+
+  -- cross-tenant: owner B sees, sends and reports nothing in A
+  perform set_config('request.jwt.claims', json_build_object('sub', ub, 'email', 'owner-b@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  select count(*) into n from public.notifications where organization_id = org_a;
+  if n <> 0 then raise exception 'T22t owner B reads notifications of A'; end if; passed := passed + 1;
+  begin perform public.my_notifications(org_a, 'all', 10, 0); ok := false;
+  exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+  if not ok then raise exception 'T22u owner B listed notifications of A'; end if; passed := passed + 1;
+  begin
+    perform public.send_notification(org_a, 'organization', null, null, null,
+      'اختراق', 'Intrusion', null, null, 'danger', null);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+  if not ok then raise exception 'T22v owner B broadcast into A'; end if; passed := passed + 1;
+  select count(*) into n from public.global_search(org_a, 'طالب أول', 30)
+   where kind = 'student';
+  if n <> 0 then raise exception 'T22w search leaked student across tenants'; end if; passed := passed + 1;
+  begin
+    perform public.advanced_report(org_a, 'finance', current_date - 30, current_date, null);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+  if not ok then raise exception 'T22x owner B reported on A'; end if; passed := passed + 1;
+  execute 'reset role';
+
+  -- ===== 23. Phase 12 feature gates (int11 pattern)
+  update public.organization_features set enabled = false
+   where organization_id = org_a and feature_key in ('notifications','reports');
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  select count(*) into n from public.notifications where organization_id = org_a;
+  if n <> 0 then raise exception 'T23 disabled notifications still readable'; end if; passed := passed + 1;
+  begin perform public.my_notifications(org_a, 'all', 10, 0); ok := false;
+  exception when others then ok := (sqlerrm = 'FEATURE_NOT_ENABLED'); end;
+  if not ok then raise exception 'T23b disabled notifications listed'; end if; passed := passed + 1;
+  begin
+    perform public.send_notification(org_a, 'organization', null, null, null,
+      'معطل', 'Disabled', null, null, 'info', null);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'FEATURE_NOT_ENABLED'); end;
+  if not ok then raise exception 'T23c disabled notifications writable'; end if; passed := passed + 1;
+  begin
+    perform public.advanced_report(org_a, 'finance', current_date - 30, current_date, null);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'FEATURE_NOT_ENABLED'); end;
+  if not ok then raise exception 'T23d disabled reports readable'; end if; passed := passed + 1;
+  begin perform public.generate_due_invoice_notifications(org_a); ok := false;
+  exception when others then ok := (sqlerrm = 'FEATURE_NOT_ENABLED'); end;
+  if not ok then raise exception 'T23e disabled notifications generated'; end if; passed := passed + 1;
+  begin
+    perform public.send_notification(org_a, null, null, null, null,
+      'فارغ', 'Null audience', null, null, 'info', null);
+    ok := false;
+  exception when others then ok := (sqlerrm in ('FEATURE_NOT_ENABLED','INVALID_NOTIFICATION')); end;
+  if not ok then raise exception 'T23f null audience accepted'; end if; passed := passed + 1;
+  execute 'reset role';
+  update public.organization_features set enabled = true
+   where organization_id = org_a and feature_key in ('notifications','reports');
 
   raise exception 'TESTS_PASSED % (all changes rolled back)', passed;
 end $$;

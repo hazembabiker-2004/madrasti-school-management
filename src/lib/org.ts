@@ -56,6 +56,10 @@ export const ORG_PERMS = {
   financeInvoice: "finance.invoice",
   financeCollect: "finance.collect",
   financeCorrect: "finance.correct",
+  notificationsView: "notifications.view",
+  notificationsSend: "notifications.send",
+  reportsView: "reports.view",
+  reportsExport: "reports.export",
 } as const;
 
 export type OrgPerm = (typeof ORG_PERMS)[keyof typeof ORG_PERMS];
