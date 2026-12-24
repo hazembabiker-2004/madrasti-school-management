@@ -451,6 +451,19 @@ describe("unified direction (final UI gate blocker 4)", () => {
     // Credential links are serialized so racing links cannot both
     // skip the identity confirmation (V-01).
     expect(setPassword).toContain("linkQueue.current = linkQueue.current.then");
+    // g31-01-b/c: explicit existing-user flag (never e-mail emptiness),
+    // a catch that keeps the queue chain alive, an explicit waiting
+    // queue instead of overwriting the pending link, and the confirm
+    // consume running inside the same queue.
+    expect(setPassword).toContain("hasExistingUser: existing !== null");
+    expect(setPassword).toContain("pending.hasExistingUser");
+    expect(setPassword).toContain("setPasswordConfirmSessionKnown");
+    expect(setPassword).toContain("linkQueue.current.then(task).catch");
+    expect(setPassword).toContain("waitingUrlsRef.current.push(url)");
+    expect(setPassword).toContain("setPasswordLinkQueued");
+    expect(setPassword).toContain("enqueueLinkTask(async () => {");
+    expect(setPassword).toContain("await consumeLink(link);");
+    expect(setPassword).toContain("await drainWaitingLinks();");
   });
 });
 

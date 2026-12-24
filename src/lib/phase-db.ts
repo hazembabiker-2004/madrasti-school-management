@@ -116,6 +116,8 @@ export const PHASE_RPCS = [
   "send_notification",
   "global_search",
   "advanced_report",
+  // 140000 (g31-05): export path enforcing reports.export server-side.
+  "export_advanced_report",
 ] as const;
 
 export type PhaseRpc = (typeof PHASE_RPCS)[number];

@@ -1,10 +1,14 @@
-// Production build gate: zero warnings, with one measured exception.
+// Production build gate: zero warnings caught by this gate, with measured,
+// explicitly classified notices (never silently passed ones).
 //
 // Rolldown (Vite 8) emits a [PLUGIN_TIMINGS] notice when JS plugin hooks
 // dominate plugin time. In this project the named plugins are mandatory
 // correctness gates, not optional transforms: TanStack Start's
-// import-protection (stops server-only code leaking into the client bundle)
-// and the router code-splitter. Their share is a denominator effect — the
+// import-protection (stops server-only code leaking into the client bundle),
+// the router code-splitter, and Tailwind's Vite plugin (the mandatory CSS
+// compiler; measured 5% / 1.0s on 2026-12-24 — adopted by explicit decision
+// recorded in docs/quality.md, identity-based, no share threshold). Their
+// share is a denominator effect — the
 // native Rolldown pipeline is fast, so the remaining JS hooks look large in
 // percent while the build itself stays in seconds and exits 0. Measured
 // 2026-12-24: the same tree reported import-protection at 34%, 48% and 77%
@@ -15,7 +19,17 @@
 //   is printed as a performance notice with its shares, and passes;
 // - a [PLUGIN_TIMINGS] block naming any other plugin fails (a new slow
 //   plugin is a defect to investigate, not to allowlist blindly);
-// - any other warning fails, as before.
+// - a row inside the block this classifier cannot parse fails closed and
+//   does not stop scanning the rows after it (an unknown format must not
+//   hide a non-allowlisted plugin further down the table);
+// - the upstream codeSplitting debugName line is classified explicitly as
+//   a printed notice (our groups are string-named; see below);
+// - Nitro's ℹ info lines seen in real build logs (auto-generated worker
+//   name, generated deploy files) are classified explicitly as printed
+//   notices; any other ℹ line fails closed as unclassified, so a new
+//   upstream notice cannot slip past unseen;
+// - any other warning fails, coded ([CODE]), free-form ("Warning: ...",
+//   "DeprecationWarning: ...", "⚠ ...") or Rollup-style "(!) ..." alike.
 // Our own lovable-api-contract plugin is deliberately NOT allowlisted: its
 // load hook is serve-only work and is stripped from production builds in
 // vite.config.ts, so it reappearing here means that fix regressed.
@@ -50,11 +64,12 @@ export function classifyBuildOutput(rawOutput) {
       // printed performance notice, and fail on any other unlisted
       // format instead of passing it silently.
       const summary = line.match(
-        /\[PLUGIN_TIMINGS\] JavaScript callbacks ran for [\d.]+s of the [\d.]+s build \((\d+)%\)\./,
+        /\[PLUGIN_TIMINGS\] JavaScript callbacks ran for [\d.]+s of the [\d.]+s build \((\d+(?:\.\d+)?)%\)\./,
       );
+      let sawTableHeader = false;
       for (let j = i + 1; j < lines.length; j += 1) {
         // Legacy Rolldown list format: "- <name> (<x>%)".
-        const legacy = lines[j].match(/^\s*-\s+(\S+)\s+\((\d+)%\)/);
+        const legacy = lines[j].match(/^\s*-\s+(\S+)\s+\((\d+(?:\.\d+)?)%\)/);
         if (legacy) {
           plugins.push({ name: legacy[1], share: Number(legacy[2]) });
           continue;
@@ -63,18 +78,29 @@ export function classifyBuildOutput(rawOutput) {
         // "  9.0s  47%  33  273ms  1.3s  plugin <name> · <hook>"
         // Overlapped hooks print "-" for total and share.
         const table = lines[j].match(
-          /^\s*(?:[\d.]+s|-)\s+(\d+)%\s+\d+\s+\S+\s+\S+\s+plugin\s+(\S+)\s+·/,
+          /^\s*(?:[\d.]+(?:ms|s)|-)\s+<?(\d+(?:\.\d+)?)%\s+[\d,]+\s+\S+\s+\S+\s+plugin\s+(\S+)\s+·/,
         );
-        const overlapped = lines[j].match(/^\s*-\s+-\s+\d+\s+-\s+-\s+plugin\s+(\S+)\s+·/);
+        const overlapped = lines[j].match(/^\s*-\s+-\s+[\d,]+\s+-\s+-\s+plugin\s+(\S+)\s+·/);
         if (table) plugins.push({ name: table[2], share: Number(table[1]) });
         else if (overlapped) plugins.push({ name: overlapped[1], share: 0 });
-        else if (lines[j].includes("total") && lines[j].includes("%build")) continue;
-        else if (plugins.length > 0 || lines[j].trim() === "") {
-          if (lines[j].trim() === "" && plugins.length === 0) continue;
-          break;
-        } else break;
+        else if (lines[j].includes("total") && lines[j].includes("%build")) {
+          sawTableHeader = true;
+          continue;
+        } else if (/means calls of that hook overlapped/.test(lines[j])) break;
+        else if (/^See https:\/\/rolldown\.rs\//.test(lines[j].trim())) break;
+        else if (
+          /\bplugin\b/.test(lines[j]) ||
+          (sawTableHeader && lines[j].includes("%")) ||
+          /^\s*-\s+\S+.*%/.test(lines[j])
+        ) {
+          // A row-shaped line we cannot parse: fail closed, and keep
+          // scanning so it cannot hide later rows from the allowlist.
+          problems.push(`unclassified PLUGIN_TIMINGS row: ${lines[j].trim()}`);
+          continue;
+        } else if (lines[j].trim() === "" && plugins.length === 0 && !sawTableHeader) continue;
+        else break;
       }
-      if (plugins.length === 0 && !summary)
+      if (plugins.length === 0 && (!summary || sawTableHeader))
         problems.push(`unclassified PLUGIN_TIMINGS format: ${line.trim()}`);
       notices.push(
         plugins.length > 0
@@ -108,9 +134,32 @@ export function classifyBuildOutput(rawOutput) {
       notices.push([{ name: "rolldown codeSplitting debugName (upstream group)", share: 0 }]);
       continue;
     }
+    // Nitro ℹ info lines from real build logs (audited 2026-12-24 against
+    // final3/quality-rerun2+3 and cron1705 quality-genapi): the
+    // auto-generated worker name is a deploy-identity default worth
+    // printing, and the generated deploy files are routine. Classify
+    // exactly those; any other ℹ line is an unclassified notice and
+    // fails closed instead of passing silently.
+    if (line.includes("ℹ")) {
+      const worker = line.match(/^\[nitro\] ℹ Using auto generated worker name: (\S+)\s*$/);
+      const generated = line.match(/^(?:\[nitro\] )?ℹ Generated (\S+)\s*$/);
+      if (worker)
+        notices.push([{ name: `nitro auto-generated worker name (${worker[1]})`, share: 0 }]);
+      else if (generated) notices.push([{ name: `nitro generated ${generated[1]}`, share: 0 }]);
+      else problems.push(`unclassified build notice: ${line.trim()}`);
+      continue;
+    }
     const code = line.match(/\[([A-Z][A-Z0-9_]{2,})\]/);
     if (code) problems.push(`build warning [${code[1]}]: ${line.trim()}`);
-    else if (/\bwarn(ing)?\b/i.test(line) && !line.includes("PLUGIN_TIMINGS"))
+    else if (
+      // Free-form warnings with no [CODE]: Rollup's "(!) ..." prefix
+      // (e.g. the chunk-size notice), a "⚠" marker, and Node-style
+      // "DeprecationWarning:"/"ExperimentalWarning:" (no word boundary
+      // before "Warning") must not pass unseen.
+      /^\(\!\)/.test(line.trim()) ||
+      line.includes("⚠") ||
+      ((/\bwarn\b/i.test(line) || /warning/i.test(line)) && !line.includes("PLUGIN_TIMINGS"))
+    )
       problems.push(`build warning: ${line.trim()}`);
   }
   return { notices, problems };
@@ -140,7 +189,7 @@ function main() {
     const { notices, problems } = classifyBuildOutput(captured);
     for (const plugins of notices)
       console.log(
-        "PLUGIN_TIMINGS classified as performance notice (mandatory gate plugins): " +
+        "Build notice classified explicitly (mandatory gate plugins / upstream): " +
           plugins.map((p) => `${p.name} ${p.share}%`).join(", "),
       );
     if (problems.length > 0) {
@@ -149,7 +198,8 @@ function main() {
       process.exit(1);
     }
     console.log(
-      `Build check passed: ${notices.length} PLUGIN_TIMINGS notice(s), 0 other warnings.`,
+      `Build check passed: ${notices.length} classified notice(s), ` +
+        "0 other warnings caught by this gate.",
     );
   });
 }

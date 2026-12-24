@@ -17,6 +17,19 @@ export const en = {
     account: "Account",
     soon: "Soon",
     close: "Close",
+    more: "More",
+    morePages: "More pages",
+    previous: "Previous",
+    next: "Next",
+    previousPage: "Go to previous page",
+    nextPage: "Go to next page",
+    previousSlide: "Previous slide",
+    nextSlide: "Next slide",
+    breadcrumb: "Breadcrumb",
+    pagination: "Pagination",
+    sidebar: "Sidebar",
+    sidebarDescription: "Displays the mobile sidebar.",
+    toggleSidebar: "Toggle Sidebar",
     signature: "Signature",
     receivedBy: "Received by",
   },
@@ -120,6 +133,10 @@ export const en = {
       "You are currently signed in as {{current}}. This link will sign you in as a different account ({{incoming}}) and replace your current session. Continue only if this is your account and you requested the link yourself.",
     setPasswordConfirmUnknown:
       "You are currently signed in as {{current}}. This link will sign you in as another account and replace your current session. Continue only if you requested this link yourself for that account.",
+    setPasswordConfirmSessionKnown:
+      "You already have an active session. This link will sign you in as a different account ({{incoming}}) and replace your current session. Continue only if this is your account and you requested the link yourself.",
+    setPasswordConfirmSessionUnknown:
+      "You already have an active session. This link will sign you in as another account and replace your current session. Continue only if you requested this link yourself for that account.",
     setPasswordConfirmFreshKnown:
       "This link will sign you in as ({{incoming}}) to set its password. Continue only if this is your account and you requested the link or invitation yourself; if someone else sent it, cancel and do not enter a password.",
     setPasswordConfirmFreshUnknown:

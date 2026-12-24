@@ -34,6 +34,10 @@ type Phase = "checking" | "confirm" | "set" | "request";
 
 type PendingLink = {
   link: SetPasswordLink;
+  // Explicit session-existence flag: an existing user may have no
+  // e-mail on the session, and that must never read as a fresh
+  // sign-in. currentEmail is display-only.
+  hasExistingUser: boolean;
   currentEmail: string;
   incomingEmail: string | null;
 };
@@ -126,6 +130,7 @@ function SetPasswordPage() {
       if (authLinkNeedsConfirmation(existing?.id, incoming)) {
         setPending({
           link,
+          hasExistingUser: existing !== null,
           currentEmail: existing?.email ?? "",
           incomingEmail: incoming?.email ?? null,
         });
@@ -221,13 +226,19 @@ function SetPasswordPage() {
           </h1>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">
             {phase === "confirm" && pending
-              ? pending.currentEmail
-                ? pending.incomingEmail
-                  ? t("auth.setPasswordConfirmKnown", {
-                      current: pending.currentEmail,
-                      incoming: pending.incomingEmail,
-                    })
-                  : t("auth.setPasswordConfirmUnknown", { current: pending.currentEmail })
+              ? pending.hasExistingUser
+                ? pending.currentEmail
+                  ? pending.incomingEmail
+                    ? t("auth.setPasswordConfirmKnown", {
+                        current: pending.currentEmail,
+                        incoming: pending.incomingEmail,
+                      })
+                    : t("auth.setPasswordConfirmUnknown", { current: pending.currentEmail })
+                  : pending.incomingEmail
+                    ? t("auth.setPasswordConfirmSessionKnown", {
+                        incoming: pending.incomingEmail,
+                      })
+                    : t("auth.setPasswordConfirmSessionUnknown")
                 : pending.incomingEmail
                   ? t("auth.setPasswordConfirmFreshKnown", { incoming: pending.incomingEmail })
                   : t("auth.setPasswordConfirmFreshUnknown")
@@ -271,7 +282,7 @@ function SetPasswordPage() {
               }}
             >
               {t(
-                pending.currentEmail
+                pending.hasExistingUser
                   ? "auth.setPasswordConfirmCancel"
                   : "auth.setPasswordConfirmFreshCancel",
               )}

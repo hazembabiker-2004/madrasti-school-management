@@ -114,3 +114,27 @@ export function advancedReportOptions(
     staleTime: 30_000,
   });
 }
+
+/**
+ * Export path (g31-05): the server requires reports.export on the
+ * named branch (organization-wide when no branch is named) before
+ * delegating to advanced_report, so CSV rows always come from this
+ * call — never from the view rows already on screen.
+ */
+export async function exportAdvancedReport(
+  orgId: string,
+  kind: ReportKind,
+  from: string,
+  to: string,
+  branchId: string,
+): Promise<AdvancedReport> {
+  return unwrap(
+    await db.rpc("export_advanced_report", {
+      _org: orgId,
+      _kind: kind,
+      _from: from,
+      _to: to,
+      _branch: branchId || null,
+    }),
+  ) as AdvancedReport;
+}

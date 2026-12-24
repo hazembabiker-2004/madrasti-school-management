@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
 import {
@@ -258,5 +260,26 @@ describe("set-password links (V-01 strict parsing)", () => {
     // PKCE code / token hash: identity unknown before exchange.
     expect(authLinkNeedsConfirmation("user-a", null)).toBe(true);
     expect(authLinkNeedsConfirmation(null, null)).toBe(true);
+  });
+});
+
+describe("set-password confirmation: existing session without e-mail (g31-01-b)", () => {
+  const page = readFileSync("src/routes/set-password.tsx", "utf8");
+
+  it("carries an explicit hasExistingUser flag derived from the session user", () => {
+    expect(page).toContain("hasExistingUser: boolean");
+    expect(page).toContain("hasExistingUser: existing !== null");
+  });
+
+  it("fresh wording and fresh cancel key on the flag, never on e-mail emptiness", () => {
+    expect(page).toContain("pending.hasExistingUser");
+    expect(page).toContain("auth.setPasswordConfirmSessionKnown");
+    expect(page).toContain("auth.setPasswordConfirmSessionUnknown");
+    expect(page).not.toContain(
+      'pending.currentEmail\n                  ? "auth.setPasswordConfirmCancel"',
+    );
+    expect(page).toContain(
+      'pending.hasExistingUser\n                  ? "auth.setPasswordConfirmCancel"',
+    );
   });
 });

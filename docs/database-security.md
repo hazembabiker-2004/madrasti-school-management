@@ -149,6 +149,58 @@ direct API callers cannot bypass them (tenant-isolation suite T14):
   policy on `storage.objects`, writes need `organizations.update`, and
   `organizations.logo_path` must point at the organization's own logo.
 
+## التقارير المتقدمة: خصوصية وتصدير — Advanced reports privacy & export
+
+Migration `20261224140000` (g31-05, local only — live application stays
+behind the actual-backup gate like `110000`/`120000`/`130000`) closes two
+report findings in SQL, because the RPC is the surface a direct API
+caller reaches:
+
+- **Small-cohort privacy threshold.** In `advanced_report` grades rows,
+  `average_pct`, `lowest_pct` and `highest_pct` are `null` unless at
+  least **5 distinct students** are scored in that section × subject
+  cohort (`count(distinct student_id)`, A-D1: one student repeated
+  across assessments must not reach the threshold alone; the
+  displayed `scored` count stays a row count). At one distinct
+  student the mean/min/max are one identifiable student's result,
+  and the average leaks exactly as much as the extremes, so all three
+  share the threshold. The value 5 is the Tech Lead decision recorded
+  for g31-05 (adopted 2026-12-24): ordinary sections still report,
+  while no single student's score is the mean, minimum or maximum.
+  Counts (`scored`/`absent`/`excused`/`assessments`) stay visible at
+  any size; the UI renders the nulls as «—» and CSV inherits the same
+  rows, so no client change was needed for the threshold itself.
+- **`reports.export` is enforced server-side.** Viewing stays on
+  `advanced_report` (`reports.view` plus the source-module permission
+  and feature gates). Exporting goes through the new
+  `export_advanced_report` wrapper, which requires `reports.export`
+  on the named branch — or organization-wide when no branch is named,
+  because exporting every branch is an organization-wide act and a
+  branch-scoped exporter must name their branch. An all-branches
+  export also **fails closed when any branch carries an explicit
+  `reports.export` deny** for the caller (A-D2: the organization-wide
+  check alone ignores branch denies, so a denied branch would
+  otherwise ride along in the all-branches CSV while naming it is
+  refused; refusing the whole export instead of silently filtering
+  rows keeps a partial export from masquerading as complete — the
+  caller exports each allowed branch by name, which still works).
+  The web client mirrors this (`hasPermAllWithoutDeny` in
+  `src/lib/org.ts`, used by the reports CSV/print buttons). Only
+  then does the wrapper delegate to `advanced_report` with all its
+  gates unchanged.
+  Permission is checked before branch existence, so the wrapper is not
+  a branch-existence oracle. Execute is granted to `authenticated`
+  only (revoked from `public`, `anon` and `service_role`): exporting
+  is a signed-in user's act, never an anonymous or server-key
+  shortcut. The web CSV button calls this export path and builds the
+  file from its rows, never from the view rows already on screen.
+- **Printing is export, by explicit decision.** The reports print
+  button is bound to the same branch-aware `canExport` as CSV (a
+  printed report is an exported copy), rather than remaining a
+  view-only side door around `reports.export`. This is a client-side
+  binding over data the caller already viewed; the server-side
+  guarantee above covers the export RPC itself.
+
 ## ما يزال على المشغّل — Operator responsibilities
 
 - Rotate any real secrets that were ever committed (historical `.env`) and
@@ -237,24 +289,76 @@ single sitting once he decides. Nothing in this section is executed live yet.
    production deployment with HTTPS; add the SMTP provider's SPF and DKIM
    records and a DMARC record (`p=none` first, tighten after a clean week);
    verify the sender identity in the provider before sending anything.
-2. **Config values:** set `SITE_URL=https://<PROD_DOMAIN>`,
-   `additional_redirect_urls = ["https://<PROD_DOMAIN>/login",
-"https://<PROD_DOMAIN>/setup", "https://<PROD_DOMAIN>/set-password"]`
-   (no localhost, no bare wildcards), and the `SMTP_*` environment
-   values named in the commented `[auth.email.smtp]` template in
-   `supabase/config.toml`. Secrets live only in the operator environment /
-   Secure Vault, never in git or chat.
-3. **Email templates:** Arabic-first invite/confirmation/recovery templates
-   with the production sender name; links must land on `SITE_URL` paths
-   only. Raise `rate_limit_email_sent` from the live value of 2 to the
-   provider's agreed quota in the same change, so invites are not throttled.
+2. **Config values:** set `SITE_URL=https://<PROD_DOMAIN>` and exactly
+   these four `additional_redirect_urls` — three web redirects plus the
+   mobile deep link, no more:
+   `["https://<PROD_DOMAIN>/login", "https://<PROD_DOMAIN>/setup",
+"https://<PROD_DOMAIN>/set-password", "madrasti://set-password"]`
+   (no localhost, no wildcards). The mobile entry is the Expo
+   set-password deep link; without it mobile recovery falls back to the
+   web `site_url` instead of the app. `productionAuthUrlIssues()` in
+   `src/lib/url-safety.ts` carries one documented narrow exception for
+   this exact string only (`MOBILE_SET_PASSWORD_REDIRECT`): a trailing
+   slash, query, fragment, extra path segment, or any other custom
+   scheme is still rejected, and the exception must not be widened
+   silently. Also set the `SMTP_*` environment values named in the
+   commented `[auth.email.smtp]` template in `supabase/config.toml`.
+   Secrets live only in the operator environment / Secure Vault, never
+   in git or chat.
+3. **Email templates:** the Arabic-first RTL invite/confirmation/recovery
+   templates now exist as canonical files in `supabase/templates/`
+   (`invite.html`, `confirmation.html`, `recovery.html`, «دفتر المدرسة»
+   identity), wired in `supabase/config.toml` under
+   `[auth.email.template.invite|confirmation|recovery]` with Arabic
+   subjects, plus preventive `magic_link.html` / `email_change.html` /
+   `reauthentication.html` wired the same way: no code path triggers
+   those three today (no `signInWithOtp`, no email `updateUser`, no
+   `reauthenticate()` nonce UI), and they exist so enabling any of those
+   flows later can never fall back to Supabase's English defaults. The
+   link templates use only Supabase template variables
+   (`{{ .ConfirmationURL }}`, `{{ .SiteURL }}`) — no pinned domain,
+   localhost, or wildcard — while `reauthentication.html` is code-only
+   in Supabase's official format (`{{ .Token }}`, zero links, code kept
+   out of the subject), and `src/test/auth-config.test.ts` guards all
+   six. They are **not live yet**: at this gate, apply them to the
+   hosted project (dashboard Email Templates) with the production
+   sender name and prove the three launched flows with real sends; the
+   three preventive templates must be applied and proven the same way
+   before their flows are ever enabled. The seven security-notification
+   templates (`password_changed`, `email_changed`, `phone_changed`,
+   `mfa_factor_enrolled`, `mfa_factor_unenrolled`, `identity_linked`,
+   `identity_unlinked`) also exist as Arabic RTL
+   `*_notification.html` files wired under
+   `[auth.email.notification.*]`, each declaring `enabled = false`
+   explicitly: per Supabase's official format `enabled` is the separate
+   project-level switch and a notification is sent only when it is
+   turned on, so wiring subject/`content_path` cannot enable one
+   implicitly. They are informational only (zero links, zero codes) and
+   guarded by the same test. Enabling any of them is a separate
+   documented decision — apply its Arabic template to the hosted
+   project and prove it with a real send first — and before any config
+   push, snapshot the hosted notification states and stop if one is
+   unexpectedly on instead of letting the push silently turn it off.
+   Raise
+   `rate_limit_email_sent` from the live value of 2 to the provider's
+   agreed quota in the same change, so invites are not throttled.
 4. **Apply + verify (one sitting, with rollback):** push Auth config, then
    re-read live Auth settings and assert: sign-up closed, anonymous off,
-   confirmation on, site/redirect URLs are production HTTPS, custom SMTP
-   enabled. Send one invite + one confirmation to an operator mailbox and
-   complete both flows end to end. Rollback = re-push the previous config
+   confirmation on, site URL is the production HTTPS origin, the redirect
+   allow-list is exactly the four entries in step 2 (three web HTTPS +
+   `madrasti://set-password` — the mobile captcha return
+   `madrasti://captcha` is a client-side auth-browser redirect Supabase
+   never sees, so it is deliberately not a fifth entry), custom SMTP
+   enabled, the Arabic templates are the hosted ones, and all seven
+   security notifications are still disabled (unless a separate
+   documented decision enabled one with its template proven). Send one invite + one confirmation +
+   one recovery (web and mobile deep link) to an operator mailbox and
+   complete every flow end to end. Rollback = re-push the previous config
    values; no schema or data is touched by this gate.
 5. **Then** the bootstrap claim (checklist item 3 above), followed by
    full live QA across roles on web, mobile, API, and storage with zero
-   test-data residue. The staged migrations themselves are already
-   applied and verified; this plan gates launch, not schema.
+   test-data residue. The first 16 canonical migrations are applied
+   live and verified; the four local corrective migrations
+   `20261224110000`, `20261224120000`, `20261224130000`, and
+   `20261224140000` are **not** live yet and wait for a later GO
+   gate after the first actual backup and restore trial.

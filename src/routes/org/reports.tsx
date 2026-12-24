@@ -32,8 +32,8 @@ import {
   validateReportRange,
   type ReportKind,
 } from "@/lib/notifications";
-import { advancedReportOptions } from "@/lib/notifications-api";
-import { ORG_PERMS } from "@/lib/org";
+import { advancedReportOptions, exportAdvancedReport } from "@/lib/notifications-api";
+import { hasPermAllWithoutDeny, ORG_PERMS } from "@/lib/org";
 import { branchesOptions } from "@/lib/org-api";
 import { fmtDate, orgName as localizedOrgName, usePrefs } from "@/lib/prefs";
 import { useCtx, useOrgPerms } from "@/lib/session";
@@ -83,9 +83,23 @@ function Reports({ orgId, orgName }: { orgId: string; orgName: string }) {
   const [to, setTo] = useState(isoDaysAgo(0));
   const [branchId, setBranchId] = useState("");
 
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<unknown>(null);
+
   const rangeProblem = validateReportRange(from, to);
   const canKind = perms.can(REPORT_PERMS[kind]);
-  const canExport = perms.can(ORG_PERMS.reportsExport);
+  // Export scope mirrors the server (export_advanced_report, g31-05):
+  // a named branch needs reports.export in that branch; exporting
+  // every branch needs it organization-wide with no explicit branch
+  // deny (A-D2: the server fails the all-branches export closed
+  // when any branch is denied, so an org-wide holder denied on one
+  // branch exports branch by branch instead). Printing is bound to
+  // the same canExport by explicit decision (a printed report is an
+  // exported copy; docs/database-security.md), not left as a
+  // view-only side door around reports.export.
+  const canExport = branchId
+    ? perms.canIn(ORG_PERMS.reportsExport, branchId)
+    : hasPermAllWithoutDeny(perms.rows, ORG_PERMS.reportsExport);
   const branches = useQuery(branchesOptions(orgId));
   const report = useQuery({
     ...advancedReportOptions(orgId, kind, from, to, branchId),
@@ -111,9 +125,21 @@ function Reports({ orgId, orgName }: { orgId: string; orgName: string }) {
     return value;
   };
 
-  const exportCsv = () => {
-    const headers = new Map(columns.map((c) => [c, t(`reports.columns.${c}`)]));
-    downloadCsv(`madrasti-${kind}-${from}-${to}.csv`, reportCsv(rows, columns, headers));
+  const exportCsv = async () => {
+    setExporting(true);
+    setExportError(null);
+    try {
+      // Rows come from the server export path, which enforces
+      // reports.export; the view rows on screen are never exported
+      // directly (g31-05).
+      const exported = await exportAdvancedReport(orgId, kind, from, to, branchId);
+      const headers = new Map(columns.map((c) => [c, t(`reports.columns.${c}`)]));
+      downloadCsv(`madrasti-${kind}-${from}-${to}.csv`, reportCsv(exported.rows, columns, headers));
+    } catch (error) {
+      setExportError(error);
+    } finally {
+      setExporting(false);
+    }
   };
 
   return (
@@ -160,8 +186,8 @@ function Reports({ orgId, orgName }: { orgId: string; orgName: string }) {
             <Button
               type="button"
               variant="outline"
-              disabled={!canExport || rows.length === 0}
-              onClick={exportCsv}
+              disabled={!canExport || exporting || rows.length === 0}
+              onClick={() => void exportCsv()}
             >
               <Download className="size-4" aria-hidden />
               {t("reports.exportCsv")}
@@ -169,6 +195,7 @@ function Reports({ orgId, orgName }: { orgId: string; orgName: string }) {
             <PrintButton
               label={t("reports.print")}
               disabled={
+                !canExport ||
                 !canKind ||
                 Boolean(rangeProblem) ||
                 report.isLoading ||
@@ -179,6 +206,13 @@ function Reports({ orgId, orgName }: { orgId: string; orgName: string }) {
           </div>
         </div>
       </div>
+
+      {exportError ? (
+        <Alert className="print:hidden">
+          <ChartNoAxesColumn className="size-4" aria-hidden />
+          <AlertDescription>{t(errorKey(exportError))}</AlertDescription>
+        </Alert>
+      ) : null}
 
       {!canKind ? (
         <Alert>

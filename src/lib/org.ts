@@ -81,6 +81,26 @@ export function hasPermAll(rows: readonly PermRow[] | null | undefined, key: Org
   return Boolean(rows?.some((r) => r.permission_key === key && r.org_wide));
 }
 
+/**
+ * Org-wide with no explicit branch deny: the all-branches export
+ * scope (A-D2). The server (export_advanced_report) fails closed
+ * when any branch carries a reports.export deny, because the
+ * org-wide check alone ignores branch denies; this mirrors it so
+ * the CSV/print buttons do not offer an export the server refuses
+ * (and print cannot carry the denied branch's rows out either).
+ * Naming an allowed branch still uses hasPermIn.
+ */
+export function hasPermAllWithoutDeny(
+  rows: readonly PermRow[] | null | undefined,
+  key: OrgPerm,
+): boolean {
+  return Boolean(
+    rows?.some(
+      (r) => r.permission_key === key && r.org_wide && (r.denied_branch_ids?.length ?? 0) === 0,
+    ),
+  );
+}
+
 export function hasPermIn(
   rows: readonly PermRow[] | null | undefined,
   key: OrgPerm,

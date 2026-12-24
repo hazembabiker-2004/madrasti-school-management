@@ -207,19 +207,79 @@ describe("final3 re-check: drawer navigation focus and blank-print refusals", ()
   it("drawer link focus survives the shell remount on navigation", () => {
     const shell = read("src/components/app/AppShell.tsx");
     expect(shell).toContain("madrasti.focusMainAfterDrawerNav");
-    expect(shell).toContain("sessionStorage.setItem(FOCUS_MAIN_AFTER_DRAWER_NAV");
-    expect(shell).toContain("sessionStorage.removeItem(FOCUS_MAIN_AFTER_DRAWER_NAV)");
+    expect(shell).toContain("writeFocusFlag()");
+    expect(shell).toContain("consumeFocusFlag()");
     // The modal drawer also blocks the global search shortcut, whose
     // dialog portals outside the inert regions.
     expect(shell).toContain("<CommandSearch disabled={drawerOpen} />");
     expect(read("src/components/app/CommandSearch.tsx")).toContain("!disabled &&");
   });
 
-  it("statement and results print buttons refuse empty/loading paper", () => {
-    expect(read("src/routes/org/fees.tsx")).toContain(
-      "invoices.length === 0 && payments.length === 0",
-    );
+  it("results print refuses stale paper; zero statement prints by decision", () => {
+    // g31-01-e: printing during a background refetch would paper the
+    // stale sheet, so the button keys on isFetching, not isLoading.
     const grades = read("src/routes/org/grades.tsx");
-    expect(grades).toContain("results.isLoading || results.isError || ranked.length === 0");
+    expect(grades).toContain("results.isFetching || results.isError || ranked.length === 0");
+    // Documented product decision: an official zero-balance statement
+    // is printable (explicit no-invoices/no-payments sheet), so the
+    // empty-statement block is gone; unresolved lines still block.
+    const fees = read("src/routes/org/fees.tsx");
+    expect(fees).not.toContain("invoices.length === 0 && payments.length === 0");
+    expect(fees).toContain("zero-balance statement IS printable");
+    expect(fees).toContain("disabled={Boolean(selected) && (lines.isPending || lines.isError)}");
+  });
+});
+
+describe("g31-01-d: drawer focus flag and command search disable", () => {
+  const shell = read("src/components/app/AppShell.tsx");
+  const search = read("src/components/app/CommandSearch.tsx");
+
+  it("storage access is guarded and the flag expires", () => {
+    expect(shell).toContain("FOCUS_FLAG_TTL_MS");
+    expect(shell).toContain("Date.now() - writtenAt <= FOCUS_FLAG_TTL_MS");
+    // Every sessionStorage touch sits inside a try in the helpers.
+    const touches = shell.match(/sessionStorage\.(getItem|setItem|removeItem)/g) ?? [];
+    expect(touches).toHaveLength(4);
+    expect(shell.match(/} catch \{/g)?.length ?? 0).toBeGreaterThanOrEqual(3);
+  });
+
+  it("a manual close never consumes the flag; same page closes to opener", () => {
+    // Only the remounted shell (drawer never open here) consumes it;
+    // cancelled/same-page navigation cannot steal a later close.
+    expect(shell).toContain("if (!wasOpenRef.current && consumeFocusFlag())");
+    expect(shell).toContain("onSamePage");
+    expect(shell).toContain("if (active) onSamePage?.()");
+    expect(shell).toContain("else writeFocusFlag()");
+  });
+
+  it("disabling command search closes an already-open dialog", () => {
+    expect(search).toContain("if (disabled !== wasDisabled)");
+    expect(search).toContain("if (disabled) setOpen(false);");
+    expect(search).toContain("disabled={disabled}");
+  });
+});
+
+describe("g31-04: voided receipt stamp and reason reach paper", () => {
+  const fees = read("src/routes/org/fees.tsx");
+  const styles = read("src/styles.css");
+  const receipt = fees.slice(fees.indexOf("receipt-slip"));
+
+  it("voided receipt shows the stamp and the void reason, print-visible", () => {
+    expect(receipt).toContain('receipt.status === "voided" ? (');
+    expect(receipt).toContain("stamp-outline");
+    expect(receipt).toContain('t("finance.paymentStatus.voided")');
+    expect(receipt).toContain('receipt.status === "voided" && receipt.void_reason');
+    expect(receipt).toContain("{receipt.void_reason}");
+    // The stamp/reason live in the slip, not a print:hidden region,
+    // and the stamp ink is forced onto paper.
+    const stampBlock = receipt.slice(0, receipt.indexOf("finance.columns.student"));
+    expect(stampBlock).not.toContain("print:hidden");
+    expect(styles).toContain(".stamp-outline {\n      print-color-adjust: exact;");
+  });
+
+  it("completed receipt carries no stamp", () => {
+    // Exactly one stamp in the file, guarded by the voided status.
+    expect(fees.match(/stamp-outline/g)).toHaveLength(1);
+    expect(receipt).not.toContain('receipt.status === "completed"');
   });
 });

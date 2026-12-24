@@ -1254,7 +1254,9 @@ function Results({
           <Button
             variant="outline"
             disabled={
-              !sectionId || !termId || results.isLoading || results.isError || ranked.length === 0
+              // isFetching, not isLoading: a background refetch must
+              // not print the stale sheet still on screen.
+              !sectionId || !termId || results.isFetching || results.isError || ranked.length === 0
             }
             onClick={() => window.print()}
           >

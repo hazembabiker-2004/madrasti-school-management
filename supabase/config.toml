@@ -1,9 +1,12 @@
 project_id = "lprrpexfdfpfegyqnjny"
 # ---------------------------------------------------------------------------
 # Auth hardening (canonical required settings; see docs/database-security.md).
-# The app has no public sign-up or password-reset screen: accounts are
-# created by the operator / platform admin through a privileged channel
-# (dashboard invite or service role), which bypasses enable_signup=false.
+# The app has no public sign-up screen: accounts are created by the
+# operator / platform admin through a privileged channel (dashboard
+# invite or service role), which bypasses enable_signup=false. Password
+# recovery is self-service from /set-password (web) and the Expo
+# set-password screen (madrasti://set-password), so the recovery
+# template and both redirect entries below are launch-critical.
 # Applying this file to the live project (`supabase config push`) is a
 # launch gate, not a routine step: set SITE_URL to the production HTTPS
 # origin first (never localhost) and list every production redirect URL
@@ -25,6 +28,109 @@ enable_signup = false
 double_confirm_changes = true
 enable_confirmations = true
 secure_password_change = true
+
+# Arabic-first RTL email templates (invite / confirmation / recovery, plus
+# preventive magic_link / email_change / reauthentication) in the
+# «دفتر المدرسة» identity; canonical files live in supabase/templates/.
+# Link templates use only Supabase template variables
+# ({{ .ConfirmationURL }} and {{ .SiteURL }}, plus {{ .Email }} /
+# {{ .NewEmail }} in the body) — never a pinned domain, localhost, or
+# wildcard. The reauthentication template is code-only per Supabase's
+# official format: it carries {{ .Token }} and no link at all (no
+# ConfirmationURL / SiteURL), and the code is deliberately kept out of
+# the subject line. The magic_link, email_change, and reauthentication
+# templates are preventive only: no code path triggers them today (no
+# signInWithOtp, no email updateUser, no reauthenticate() nonce UI), and
+# they are wired now so enabling any of those flows later can never fall
+# back to Supabase's English defaults. Before any of those flows is
+# enabled, its template must be applied to the hosted project and proven
+# with a real send, and (for the link flows) its redirect destination
+# allow-listed.
+# These sections configure local/CLI templates; applying them to the
+# hosted project (dashboard Email Templates, then a real send per flow)
+# is a launch gate and is NOT done yet — see docs/database-security.md.
+# No SMTP/domain values are committed here.
+[auth.email.template.invite]
+subject = "دعوة للانضمام إلى مدرستي | Madrasti"
+content_path = "./supabase/templates/invite.html"
+
+[auth.email.template.confirmation]
+subject = "تأكيد بريدك في مدرستي | Madrasti"
+content_path = "./supabase/templates/confirmation.html"
+
+[auth.email.template.recovery]
+subject = "استعادة كلمة مرور مدرستي | Madrasti"
+content_path = "./supabase/templates/recovery.html"
+
+# Preventive only (see note above): not triggered by any current code path.
+[auth.email.template.magic_link]
+subject = "رابط تسجيل دخولك إلى مدرستي | Madrasti"
+content_path = "./supabase/templates/magic_link.html"
+
+# Preventive only (see note above): not triggered by any current code path.
+[auth.email.template.email_change]
+subject = "تأكيد تغيير بريدك في مدرستي | Madrasti"
+content_path = "./supabase/templates/email_change.html"
+
+# Preventive only (see note above): not triggered by any current code path.
+# Code-only template ({{ .Token }}); no ConfirmationURL or other link.
+[auth.email.template.reauthentication]
+subject = "رمز إعادة التحقق في مدرستي | Madrasti"
+content_path = "./supabase/templates/reauthentication.html"
+
+# Security notification templates (official Supabase format:
+# auth.email.notification.<type> with enabled / subject / content_path).
+# Preventive only and explicitly DISABLED: per Supabase's docs these
+# emails are sent only when the respective notification is turned on at
+# the project level, and "enabled" is that separate switch — wiring a
+# subject/content_path does not turn a notification on. Every section
+# below therefore declares enabled = false, so applying this file can
+# never enable one implicitly; flipping any to true is a separate
+# documented decision that also requires applying the Arabic template
+# to the hosted project and proving it with a real send first. Before
+# any config push, snapshot the hosted notification states: if one is
+# unexpectedly on there, stop and decide explicitly instead of letting
+# the push silently turn it off. The templates are informational only
+# (zero links, zero codes — anti-phishing by design) and use only the
+# official event variables (Email, plus OldEmail / Phone+OldPhone /
+# FactorType / Provider in their own notification). No current code
+# path can trigger most of them (no phone auth, no MFA UI, no identity
+# linking); password/email changes exist, so their Arabic templates
+# must already be in place before those notifications are ever enabled.
+[auth.email.notification.password_changed]
+enabled = false
+subject = "تنبيه أمني: تم تغيير كلمة مرور مدرستي | Madrasti"
+content_path = "./supabase/templates/password_changed_notification.html"
+
+[auth.email.notification.email_changed]
+enabled = false
+subject = "تنبيه أمني: تم تغيير بريد حسابك في مدرستي | Madrasti"
+content_path = "./supabase/templates/email_changed_notification.html"
+
+[auth.email.notification.phone_changed]
+enabled = false
+subject = "تنبيه أمني: تم تغيير رقم هاتف حسابك في مدرستي | Madrasti"
+content_path = "./supabase/templates/phone_changed_notification.html"
+
+[auth.email.notification.mfa_factor_enrolled]
+enabled = false
+subject = "تنبيه أمني: أُضيفت وسيلة تحقق إلى حسابك في مدرستي | Madrasti"
+content_path = "./supabase/templates/mfa_factor_enrolled_notification.html"
+
+[auth.email.notification.mfa_factor_unenrolled]
+enabled = false
+subject = "تنبيه أمني: أُزيلت وسيلة تحقق من حسابك في مدرستي | Madrasti"
+content_path = "./supabase/templates/mfa_factor_unenrolled_notification.html"
+
+[auth.email.notification.identity_linked]
+enabled = false
+subject = "تنبيه أمني: رُبطت طريقة دخول بحسابك في مدرستي | Madrasti"
+content_path = "./supabase/templates/identity_linked_notification.html"
+
+[auth.email.notification.identity_unlinked]
+enabled = false
+subject = "تنبيه أمني: أُزيلت طريقة دخول من حسابك في مدرستي | Madrasti"
+content_path = "./supabase/templates/identity_unlinked_notification.html"
 
 # Custom SMTP is a launch gate (docs/database-security.md): Supabase's built-in
 # mailer is rate-limited (live rate_limit_email_sent=2) and not for production

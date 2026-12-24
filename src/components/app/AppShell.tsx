@@ -52,6 +52,41 @@ type NavItem = { to: string; key: string; shortKey?: string; icon: typeof Layout
 // shell consumes this flag and focuses its main landmark instead of
 // leaving focus on <body> where the unmounted link was.
 const FOCUS_MAIN_AFTER_DRAWER_NAV = "madrasti.focusMainAfterDrawerNav";
+// A navigation that was cancelled (or targeted the current page)
+// must not leave a flag that steals focus from a later, unrelated
+// drawer close: the flag carries its timestamp, expires quickly,
+// and is only consumed by a shell that never had the drawer open
+// (the remounted post-navigation shell). Storage access itself can
+// throw (blocked cookies/private modes), so every touch is guarded.
+const FOCUS_FLAG_TTL_MS = 10_000;
+
+function writeFocusFlag() {
+  try {
+    sessionStorage.setItem(FOCUS_MAIN_AFTER_DRAWER_NAV, String(Date.now()));
+  } catch {
+    // Focus return is best-effort; storage failure must not break nav.
+  }
+}
+
+function clearFocusFlag() {
+  try {
+    sessionStorage.removeItem(FOCUS_MAIN_AFTER_DRAWER_NAV);
+  } catch {
+    // Same best-effort contract as writeFocusFlag.
+  }
+}
+
+function consumeFocusFlag(): boolean {
+  try {
+    const raw = sessionStorage.getItem(FOCUS_MAIN_AFTER_DRAWER_NAV);
+    if (raw === null) return false;
+    sessionStorage.removeItem(FOCUS_MAIN_AFTER_DRAWER_NAV);
+    const writtenAt = Number(raw);
+    return Number.isFinite(writtenAt) && Date.now() - writtenAt <= FOCUS_FLAG_TTL_MS;
+  } catch {
+    return false;
+  }
+}
 type NavGroup = { key: string; items: NavItem[] };
 
 function isActive(item: NavItem, pathname: string) {
@@ -113,6 +148,8 @@ export function AppShell({
   // focus to <body> through a hidden button.
   const [closeReason, setCloseReason] = useState<"opener" | "navigation" | "resize">("opener");
   const openDrawer = (event: { currentTarget: HTMLElement }) => {
+    // A fresh drawer session supersedes any stale navigation flag.
+    clearFocusFlag();
     openerRef.current = event.currentTarget;
     setCloseReason("opener");
     setDrawerOpen(true);
@@ -135,12 +172,16 @@ export function AppShell({
   // lock can never outlive the hidden drawer.
   useEffect(() => {
     if (!drawerOpen) {
-      if (sessionStorage.getItem(FOCUS_MAIN_AFTER_DRAWER_NAV)) {
-        sessionStorage.removeItem(FOCUS_MAIN_AFTER_DRAWER_NAV);
+      // Only the remounted post-navigation shell (drawer never open
+      // in this instance) may consume the flag. A manual close in
+      // the same instance -- including after a cancelled or
+      // same-page navigation -- clears it and returns focus by
+      // close cause below instead of being stolen to main.
+      if (!wasOpenRef.current && consumeFocusFlag()) {
         document.getElementById("main-content")?.focus();
-        wasOpenRef.current = false;
         return;
       }
+      clearFocusFlag();
       if (wasOpenRef.current) {
         wasOpenRef.current = false;
         const reason = closeReason;
@@ -289,6 +330,11 @@ export function AppShell({
               pathname={pathname}
               variant="drawer"
               onClose={() => setDrawerOpen(false)}
+              onSamePage={() => {
+                clearFocusFlag();
+                setCloseReason("opener");
+                setDrawerOpen(false);
+              }}
             />
           </aside>
         </>
@@ -424,11 +470,13 @@ function SidebarBody({
   pathname,
   variant,
   onClose,
+  onSamePage,
 }: {
   groups: NavGroup[];
   pathname: string;
   variant: "drawer" | "rail-or-full";
   onClose?: () => void;
+  onSamePage?: (() => void) | undefined;
 }) {
   const { t } = useTranslation();
   const drawer = variant === "drawer";
@@ -487,6 +535,7 @@ function SidebarBody({
                   label={t(item.key)}
                   rail={!drawer}
                   drawer={drawer}
+                  onSamePage={onSamePage}
                 />
               ))}
             </ul>
@@ -511,12 +560,14 @@ function NavLink({
   label,
   rail,
   drawer,
+  onSamePage,
 }: {
   item: NavItem;
   pathname: string;
   label: string;
   rail: boolean;
   drawer: boolean;
+  onSamePage?: (() => void) | undefined;
 }) {
   const active = isActive(item, pathname);
   const Icon = item.icon;
@@ -525,7 +576,15 @@ function NavLink({
       <Link
         to={item.to}
         onClick={
-          drawer ? () => sessionStorage.setItem(FOCUS_MAIN_AFTER_DRAWER_NAV, "1") : undefined
+          drawer
+            ? () => {
+                // Same page: no navigation will remount the shell,
+                // so close the drawer and return focus to the
+                // opener instead of arming the focus flag.
+                if (active) onSamePage?.();
+                else writeFocusFlag();
+              }
+            : undefined
         }
         aria-current={active ? "page" : undefined}
         aria-label={label}

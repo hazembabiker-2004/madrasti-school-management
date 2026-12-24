@@ -139,6 +139,7 @@ import {
 } from "@/lib/grades-api";
 import {
   advancedReportOptions,
+  exportAdvancedReport,
   generateDueInvoiceNotifications,
   globalSearchOptions,
   markAllNotificationsRead,
@@ -492,6 +493,18 @@ describe("notifications-api runtime", () => {
     fake.state.rpcResults.set("advanced_report", { data: { rows: [] }, error: null });
     await runQueryFn(advancedReportOptions("org-1", "attendance", "2026-12-01", "2026-12-31", ""));
     expect(lastRpc()?.args).toMatchObject({ _branch: null, _kind: "attendance" });
+  });
+
+  it("report export goes through the server export path, not the view RPC", async () => {
+    fake.state.rpcResults.set("export_advanced_report", {
+      data: { kind: "grades", rows: [] },
+      error: null,
+    });
+    await exportAdvancedReport("org-1", "grades", "2026-12-01", "2026-12-31", "branch-1");
+    expect(lastRpc()?.name).toBe("export_advanced_report");
+    expect(lastRpc()?.args).toMatchObject({ _branch: "branch-1", _kind: "grades" });
+    await exportAdvancedReport("org-1", "grades", "2026-12-01", "2026-12-31", "");
+    expect(lastRpc()?.args).toMatchObject({ _branch: null });
   });
 });
 

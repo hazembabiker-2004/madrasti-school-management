@@ -22,6 +22,23 @@ import { after, describe, it } from "node:test";
 
 import { lockedPackages } from "./audit-deps.mjs";
 import { classifyBuildOutput } from "./check-build.mjs";
+import {
+  collectPages,
+  confirmationToken,
+  EXPECTED_PROJECT_REF as QA_CLEANUP_PROJECT_REF,
+  membershipDeviations,
+  parseArgs,
+  planCleanup,
+  validateDestination,
+  validateManifest,
+} from "./qa-cleanup.mjs";
+import {
+  ORG_ROLES,
+  parseSeedArgs,
+  PLATFORM_ROLE,
+  seedSummary,
+  validateSeedManifest,
+} from "./qa-seed.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const roots = [];
@@ -473,6 +490,61 @@ describe("check-docs", () => {
     const { status, output } = run("check-docs.mjs", root);
     assert.equal(status, 1);
     assert.match(output, /does not document quality step: lint/);
+  });
+
+  // Pinned SQL numbers in prose must match expected-counts.txt and the
+  // suite sources; stale counts once passed every gate silently.
+  const PINNED_DOCS = {
+    ...DOCS_BASE,
+    "supabase/tests/expected-counts.txt": "tenant_isolation 2\nrls_p0 3\n",
+    "supabase/tests/tenant_isolation.sql":
+      "raise exception 'T1 broken'; raise exception 'T2 broken';\n",
+    "supabase/tests/rls_p0.sql":
+      "raise exception 'T3 broken'; raise exception 'T4 broken'; " +
+      "raise exception 'T5 broken';\n",
+  };
+
+  it("accepts pinned SQL counts that match expected-counts", () => {
+    const root = fixture({
+      ...PINNED_DOCS,
+      "README.md":
+        "# Madrasti\n\n`tenant_isolation` 2 و`rls_p0` 3؛ المجموع 5 " +
+        "و5 تسمية فريدة. الحزم بالأعداد المثبتة 2/3. " +
+        "See [quality](docs/quality.md).\n",
+    });
+    const { status, output } = run("check-docs.mjs", root);
+    assert.equal(status, 0, output);
+  });
+
+  it("rejects a suite count drifting from expected-counts", () => {
+    const root = fixture({
+      ...PINNED_DOCS,
+      "README.md": "# Madrasti\n\n`tenant_isolation` 99\n",
+    });
+    const { status, output } = run("check-docs.mjs", root);
+    assert.equal(status, 1);
+    assert.match(output, /SQL suite tenant_isolation count 99 drifts/);
+  });
+
+  it("rejects a drifted count in the pinned slash list", () => {
+    const root = fixture({
+      ...PINNED_DOCS,
+      "README.md": "# Madrasti\n\nالحزم الأربع بالأعداد المثبتة 2/4\n",
+    });
+    const { status, output } = run("check-docs.mjs", root);
+    assert.equal(status, 1);
+    assert.match(output, /SQL suite rls_p0 count 4 in list 2\/4 drifts/);
+  });
+
+  it("rejects a stale assertion total and label count", () => {
+    const root = fixture({
+      ...PINNED_DOCS,
+      "README.md": "# Madrasti\n\nالمجموع 7، و9 تسمية فريدة.\n",
+    });
+    const { status, output } = run("check-docs.mjs", root);
+    assert.equal(status, 1);
+    assert.match(output, /SQL assertion total 7 drifts/);
+    assert.match(output, /unique assertion label count 9 drifts/);
   });
 });
 
@@ -1096,6 +1168,8 @@ describe("ci-rollback destination guard and rehearsal", () => {
   // state. The script's own accounting (order, markers, fingerprint,
   // ledger) is what is under test.
   const rollbackFiles = [
+    "20_reports_privacy_export140000_rollback.sql",
+    "19_digit_scripts130000_rollback.sql",
     "18_be_sql_b120000_rollback.sql",
     "17_team150_sql_a_rollback.sql",
     "16_f345_rollback.sql",
@@ -1136,7 +1210,7 @@ case "$file" in
   *) echo "ERROR: ROLLBACK_NOT_CONFIRMED"; exit 1 ;;
   esac
   case "$file" in
-  *17_team150_sql_a*|*16_f345*|*18_be_sql_b120000*)
+  *17_team150_sql_a*|*16_f345*|*18_be_sql_b120000*|*19_digit_scripts130000*|*20_reports_privacy_export140000*)
     case "$args" in
     *rollback_allow_security_regression*) ;;
     *) echo "ERROR: ROLLBACK_REFUSED_SECURITY_REGRESSION"; exit 1 ;;
@@ -1176,6 +1250,8 @@ exit 0
       "supabase/tests/expected-counts.txt": "tenant_isolation 7\n",
     };
     const markers = {
+      "20_reports_privacy_export140000_rollback.sql": "ROLLBACK_REPORTS140000_OK",
+      "19_digit_scripts130000_rollback.sql": "ROLLBACK_DIGITSCRIPTS130000_OK",
       "18_be_sql_b120000_rollback.sql": "ROLLBACK_BE120000_OK",
       "17_team150_sql_a_rollback.sql": "ROLLBACK_TEAM150SQLA110000_OK",
       "16_f345_rollback.sql": "ROLLBACK_F345100000_OK",
@@ -1309,12 +1385,72 @@ describe("check-build PLUGIN_TIMINGS classification", () => {
     assert.match(problems[0], /non-allowlisted plugin lovable-api-contract/);
   });
 
+  it("rejects an unknown third-party plugin row in the Rolldown 1.5 table", () => {
+    const { problems } = classifyBuildOutput(
+      table15("   3.0s     16%    120   25ms   1.0s  plugin some-unknown-plugin · transform\n"),
+    );
+    assert.equal(problems.length, 1);
+    assert.match(problems[0], /non-allowlisted plugin some-unknown-plugin/);
+  });
+
+  it("fails closed on an unparseable table row without hiding later rows", () => {
+    const { problems } = classifyBuildOutput(
+      table15(
+        "   1.0s      5%      1   1.0s   1.0s  plugin @tailwindcss/vite:generate:build - transform\n" +
+          "   2.0s     11%   2557    1ms    9ms  plugin lovable-api-contract · load\n",
+      ),
+    );
+    assert.equal(problems.length, 2);
+    assert.match(problems[0], /unclassified PLUGIN_TIMINGS row/);
+    assert.match(problems[1], /non-allowlisted plugin lovable-api-contract/);
+  });
+
+  it("rejects a 1.5 table header with no parseable rows instead of passing the summary", () => {
+    const { problems } = classifyBuildOutput(table15(""));
+    assert.equal(problems.length, 1);
+    assert.match(problems[0], /unclassified PLUGIN_TIMINGS format/);
+  });
+
+  it("rejects free-form warnings with no [CODE] marker", () => {
+    const { problems } = classifyBuildOutput(
+      "Warning: a free-form build warning\n" +
+        "(!) Some chunks are larger than 500 kB after minification. Consider:\n",
+    );
+    assert.equal(problems.length, 2);
+    assert.match(problems[0], /free-form build warning/);
+    assert.match(problems[1], /larger than 500 kB/);
+  });
+
   it("classifies the upstream codeSplitting debugName notice explicitly", () => {
     const { notices, problems } = classifyBuildOutput(
       "`output.codeSplitting.groups[3].name` is a function. Set `output.codeSplitting.groups[3].debugName` so the bundler timing report can identify this group.\n",
     );
     assert.deepEqual(problems, []);
     assert.equal(notices.length, 1);
+  });
+
+  it("classifies known Nitro ℹ notices from real build logs, rejects unknown ones", () => {
+    const { notices, problems } = classifyBuildOutput(
+      "[nitro] ℹ Using auto generated worker name: tanstack-start-ts\n" +
+        "ℹ Generated .output/nitro.json\n" +
+        "ℹ Generated .wrangler/deploy/config.json\n",
+    );
+    assert.deepEqual(problems, []);
+    assert.equal(notices.length, 3);
+    assert.match(notices[0][0].name, /auto-generated worker name \(tanstack-start-ts\)/);
+    const unknown = classifyBuildOutput("[nitro] ℹ Something new upstream wants us to know\n");
+    assert.equal(unknown.problems.length, 1);
+    assert.match(unknown.problems[0], /unclassified build notice/);
+  });
+
+  it("rejects Node-style and symbol-marked warnings with no word boundary", () => {
+    const { problems } = classifyBuildOutput(
+      "(node:123) DeprecationWarning: an API is deprecated\n" +
+        "⚠ Some chunk is larger than expected\n",
+    );
+    assert.equal(problems.length, 2);
+    assert.match(problems[0], /DeprecationWarning/);
+    assert.match(problems[1], /larger than expected/);
   });
 
   it("accepts a build with no notices at all", () => {
@@ -1339,5 +1475,798 @@ describe("audit-deps lockfile parsing", () => {
       { name: "react", version: "18.3.1" },
       { name: "react", version: "19.3.1" },
     ]);
+  });
+});
+
+describe("pre-commit hook and CI pins (secret-scan stage 1)", () => {
+  const hook = join(here, "pre-commit");
+
+  function gitRepo(files) {
+    const root = fixture(files);
+    const git = (args) => spawnSync("git", args, { cwd: root, encoding: "utf8" });
+    assert.equal(git(["init", "--quiet"]).status, 0);
+    assert.equal(git(["add", "--all"]).status, 0);
+    return root;
+  }
+
+  function runHook(cwd, env) {
+    const result = spawnSync("bash", [hook], {
+      cwd,
+      encoding: "utf8",
+      env: env ? { ...process.env, ...env } : process.env,
+    });
+    return { status: result.status, output: `${result.stdout}${result.stderr}` };
+  }
+
+  it("rejects staging a root .env file", () => {
+    const root = gitRepo({ ".env": "EXAMPLE_NAME=placeholder\n" });
+    const { status, output } = runHook(root);
+    assert.notEqual(status, 0);
+    assert.match(output, /refusing to commit '\.env'/);
+  });
+
+  it("rejects staging nested .env variants and .envrc", () => {
+    for (const path of ["expo/.env.local", "config/.env.production", ".envrc"]) {
+      const root = gitRepo({ [path]: "EXAMPLE_NAME=placeholder\n" });
+      const { status, output } = runHook(root);
+      assert.notEqual(status, 0, `${path} must be rejected`);
+      assert.match(output, /refusing to commit/);
+    }
+  });
+
+  it("allows .env.example files and ordinary staged files", () => {
+    const root = gitRepo({
+      ".env.example": "EXAMPLE_NAME=\n",
+      "expo/.env.example": "EXAMPLE_NAME=\n",
+      "src/app.ts": "export const app = true;\n",
+    });
+    const { status, output } = runHook(root);
+    assert.equal(status, 0, output);
+  });
+
+  it("fails closed outside a git repository", () => {
+    const root = fixture({ "lonely.txt": "no repository here\n" });
+    const { status } = runHook(root);
+    assert.notEqual(status, 0);
+  });
+
+  it("rejects case variants and *.env names, allows *.env.example", () => {
+    for (const path of [".ENV", ".Env.local", "prod.env", "config/secrets.env.local"]) {
+      const root = gitRepo({ [path]: "EXAMPLE_NAME=placeholder\n" });
+      const { status, output } = runHook(root);
+      assert.notEqual(status, 0, `${path} must be rejected`);
+      assert.match(output, /refusing to commit/);
+    }
+    const root = gitRepo({ "prod.env.example": "EXAMPLE_NAME=\n" });
+    assert.equal(runHook(root).status, 0);
+  });
+
+  it("allows a staged .env deletion but rejects renaming an example to .env", () => {
+    const root = fixture({ ".env.example": "EXAMPLE_NAME=\n", "keep.txt": "x\n" });
+    const git = (args) => spawnSync("git", args, { cwd: root, encoding: "utf8" });
+    assert.equal(git(["init", "--quiet"]).status, 0);
+    git(["config", "user.email", "t@example.invalid"]);
+    git(["config", "user.name", "t"]);
+    assert.equal(git(["add", "--all"]).status, 0);
+    assert.equal(git(["commit", "--quiet", "-m", "base"]).status, 0);
+    assert.equal(git(["mv", ".env.example", ".env"]).status, 0);
+    assert.notEqual(runHook(root).status, 0, "rename to .env must be rejected");
+    assert.equal(git(["reset", "--quiet", "--hard", "HEAD"]).status, 0);
+    writeFileSync(join(root, ".env"), "EXAMPLE_NAME=placeholder\n");
+    assert.equal(git(["add", "--force", ".env"]).status, 0);
+    assert.equal(git(["commit", "--quiet", "-m", "track env"]).status, 0);
+    assert.equal(git(["rm", "--quiet", ".env"]).status, 0);
+    assert.equal(runHook(root).status, 0, "staged deletion is the cleanup path");
+  });
+
+  it("fails closed when git cannot list the staged files", () => {
+    const root = gitRepo({ "ok.txt": "hello\n" });
+    const realGit = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+    assert.ok(realGit, "git must be on PATH for this fixture");
+    const stubDir = join(root, "stubbin");
+    mkdirSync(stubDir, { recursive: true });
+    const stub = join(stubDir, "git");
+    writeFileSync(
+      stub,
+      `#!/usr/bin/env bash\nif [ "$1" = "diff" ]; then echo "simulated diff failure" >&2; exit 42; fi\nexec "${realGit}" "$@"\n`,
+    );
+    chmodSync(stub, 0o755);
+    const { status, output } = runHook(root, { PATH: `${stubDir}:${process.env.PATH}` });
+    assert.notEqual(status, 0, "a swallowed git diff failure must not wave the commit through");
+    assert.match(output, /fail closed/);
+  });
+
+  it("rejects a value inside .env.example and expo/.env.example (names only)", () => {
+    for (const path of [".env.example", "expo/.env.example", "foo/.env.example"]) {
+      const root = gitRepo({ [path]: "# names only\nFAKE_KEY=dummy-value\n" });
+      const { status, output } = runHook(root);
+      assert.notEqual(status, 0, `${path} with a value must be rejected`);
+      assert.match(output, /names with empty values only/);
+      assert.doesNotMatch(output, /dummy-value/, "the value itself must never print");
+    }
+    const clean = gitRepo({
+      ".env.example": "# comment\n\nEXAMPLE_NAME=\n  # indented comment\nexport OTHER_NAME=\n",
+      "expo/.env.example": "EXPO_PUBLIC_EXAMPLE=\n",
+    });
+    assert.equal(runHook(clean).status, 0);
+    // The staged blob is checked, not the worktree: a value staged
+    // then cleaned in the worktree still refuses, and the reverse
+    // (clean staged, dirty worktree) passes.
+    const root = gitRepo({ ".env.example": "FAKE_KEY=dummy-value\n" });
+    writeFileSync(join(root, ".env.example"), "FAKE_KEY=\n");
+    assert.notEqual(runHook(root).status, 0, "staged value must refuse despite clean worktree");
+    const git = (args) => spawnSync("git", args, { cwd: root, encoding: "utf8" });
+    assert.equal(git(["add", ".env.example"]).status, 0);
+    writeFileSync(join(root, ".env.example"), "FAKE_KEY=dummy-value\n");
+    assert.equal(runHook(root).status, 0, "clean staged blob passes despite dirty worktree");
+  });
+
+  it("rejects a typechange turning a tracked .env symlink into a file", () => {
+    const root = fixture({ "target.txt": "x\n" });
+    const git = (args) => spawnSync("git", args, { cwd: root, encoding: "utf8" });
+    assert.equal(git(["init", "--quiet"]).status, 0);
+    git(["config", "user.email", "t@example.invalid"]);
+    git(["config", "user.name", "t"]);
+    symlinkSync("target.txt", join(root, ".env"));
+    assert.equal(git(["add", "--all"]).status, 0);
+    assert.equal(git(["commit", "--quiet", "-m", "base"]).status, 0);
+    rmSync(join(root, ".env"));
+    writeFileSync(join(root, ".env"), "EXAMPLE_NAME=placeholder\n");
+    assert.equal(git(["add", ".env"]).status, 0);
+    const status = git(["status", "--porcelain"]).stdout;
+    assert.match(status, /^T {2}\.env/m, `expected a typechange, got: ${status}`);
+    assert.notEqual(runHook(root).status, 0, "typechanged .env must be rejected");
+  });
+
+  it("invokes gitleaks staged and redacted, and propagates its verdict", () => {
+    const root = gitRepo({ "ok.txt": "hello\n", ".github/gitleaks.toml": 'title = "t"\n' });
+    const stubDir = join(root, "stubbin");
+    mkdirSync(stubDir, { recursive: true });
+    const argsFile = join(root, "gitleaks-args.txt");
+    const stub = join(stubDir, "gitleaks");
+    writeFileSync(
+      stub,
+      `#!/usr/bin/env bash\nprintf '%s\\n' "$@" > "${argsFile}"\nexit "\${FAKE_GITLEAKS_EXIT:-0}"\n`,
+    );
+    chmodSync(stub, 0o755);
+    const env = { PATH: `${stubDir}:${process.env.PATH}` };
+    assert.equal(runHook(root, env).status, 0);
+    const args = readFileSync(argsFile, "utf8").split("\n");
+    for (const flag of ["git", "--pre-commit", "--staged", "--redact", "--exit-code", "1"]) {
+      assert.ok(args.includes(flag), `gitleaks must be invoked with ${flag}`);
+    }
+    assert.ok(
+      args.some((arg) => arg.endsWith(join(".github", "gitleaks.toml"))),
+      "gitleaks must use the repository allowlist config",
+    );
+    assert.notEqual(
+      runHook(root, { ...env, FAKE_GITLEAKS_EXIT: "1" }).status,
+      0,
+      "a gitleaks finding must refuse the commit",
+    );
+  });
+
+  it("pins every workflow action to a full SHA with a version comment", () => {
+    const ci = readFileSync(join(here, "..", ".github", "workflows", "ci.yml"), "utf8");
+    const uses = ci.match(/^\s*- uses: .+$/gm) ?? [];
+    assert.ok(uses.length >= 5, "expected checkout/setup-bun uses lines");
+    for (const line of uses) {
+      assert.match(line, /@[0-9a-f]{40} # v\d+\.\d+\.\d+$/, line);
+    }
+    assert.doesNotMatch(ci, /ubuntu-latest/);
+    assert.equal(ci.match(/runs-on: ubuntu-24\.04/g)?.length, 3);
+    assert.equal(ci.match(/bun-version: "1\.4\.4"/g)?.length, 2);
+    assert.match(ci, /image: postgres:17\.12@sha256:[0-9a-f]{64}/);
+    assert.doesNotMatch(ci, /pull_request_target/);
+    // No job pushes back: the checkout token is never persisted, and
+    // only superseded PR runs are cancelled — a main push must always
+    // reach a completed verdict.
+    assert.equal(ci.match(/persist-credentials: false/g)?.length, 3);
+    assert.match(ci, /cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}/);
+    assert.match(ci, /permissions:\n {2}contents: read/);
+    assert.doesNotMatch(ci, /continue-on-error/);
+    // Executable lines only (comments stripped): a flag surviving
+    // only in a comment must not satisfy the guard.
+    const exec = ci
+      .split("\n")
+      .filter((line) => !/^\s*#/.test(line))
+      .join("\n");
+    assert.equal(exec.match(/persist-credentials: false/g)?.length, 3);
+    assert.match(exec, /^permissions:\n {2}contents: read$/m);
+    assert.doesNotMatch(exec, /^ {2}contents: write/m);
+    // Per-job concurrency: quality/db cancel superseded PR runs
+    // only; secret-scan is unique per commit and never cancels, so
+    // no queued push batch can be dropped unscanned.
+    assert.match(exec, /group: ci-quality-\$\{\{ github\.ref \}\}/);
+    assert.match(exec, /group: ci-db-\$\{\{ github\.ref \}\}/);
+    assert.match(exec, /group: secret-scan-\$\{\{ github\.ref \}\}-\$\{\{ github\.sha \}\}/);
+    assert.equal(
+      exec.match(/cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}/g)?.length,
+      2,
+    );
+    assert.equal(exec.match(/cancel-in-progress: false/g)?.length, 1);
+    assert.doesNotMatch(exec, /cancel-in-progress: true/);
+  });
+
+  it("keeps secret-scan stage 1 scoped, redacted and fail-closed", () => {
+    const ci = readFileSync(join(here, "..", ".github", "workflows", "ci.yml"), "utf8");
+    // Executable lines only: flags left behind in comments prove
+    // nothing about what CI would run.
+    const exec = ci
+      .split("\n")
+      .filter((line) => !/^\s*#/.test(line))
+      .join("\n");
+    assert.match(exec, /^ {2}secret-scan:$/m);
+    assert.match(exec, /GITLEAKS_VERSION: "\d+\.\d+\.\d+"/);
+    assert.match(exec, /GITLEAKS_SHA256: "[0-9a-f]{64}"/);
+    assert.match(exec, /sha256sum --check --strict/);
+    assert.match(exec, /--redact/);
+    assert.match(exec, /--exit-code 1/);
+    assert.match(exec, /--log-opts="\$\{range\}"/);
+    assert.match(exec, /--config \.github\/gitleaks\.toml/);
+    assert.match(exec, /fetch-depth: 0/);
+    // Range guards, executable: malformed SHA, the all-zero SHA of a
+    // first/force push, absent base, empty range, unsupported event.
+    assert.match(exec, /\^\[0-9a-f\]\{40\}\$/);
+    assert.match(exec, /"0{40}"/);
+    assert.match(exec, /git cat-file -e/);
+    assert.match(exec, /empty commit range/);
+    assert.match(exec, /unsupported event/);
+    assert.match(exec, /base\.\.\$\{head\}|range="\$\{base\}\.\.\$\{head\}"/);
+    const dependabot = readFileSync(join(here, "..", ".github", "dependabot.yml"), "utf8");
+    assert.match(dependabot, /package-ecosystem: "github-actions"/);
+    assert.match(dependabot, /interval: "weekly"/);
+    const gitleaks = readFileSync(join(here, "..", ".github", "gitleaks.toml"), "utf8");
+    const gitleaksExec = gitleaks
+      .split("\n")
+      .filter((line) => !/^\s*#/.test(line))
+      .join("\n");
+    assert.match(gitleaksExec, /useDefault = true/);
+    assert.match(gitleaksExec, /regexTarget = "line"/);
+    // No path exemption anywhere: .env.example files scan like
+    // everything else, and paths + condition = "AND" was probed to
+    // exempt the whole file in the pinned gitleaks, so the two
+    // disposable CI Postgres lines are allowlisted by anchored
+    // whole-line regex alone — both ends, exactly two regexes.
+    assert.doesNotMatch(gitleaksExec, /^\s*paths\s*=/m);
+    assert.doesNotMatch(gitleaksExec, /condition\s*=/);
+    const regexes = [...gitleaksExec.matchAll(/'''(.+?)'''/g)].map((match) => match[1]);
+    assert.equal(regexes.length, 2, "exactly the two CI Postgres lines are allowlisted");
+    for (const regex of regexes) {
+      assert.ok(regex.startsWith("^"), `allowlist regex must anchor at line start: ${regex}`);
+      assert.ok(regex.endsWith("$"), `allowlist regex must anchor at line end: ${regex}`);
+    }
+    assert.match(regexes[0], /POSTGRES_PASSWORD:/);
+    assert.match(regexes[1], /DATABASE_URL:/);
+  });
+});
+
+describe("qa-cleanup guards", () => {
+  const orgA = {
+    id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    name: "QA300-A",
+    slug: "qa300-a",
+  };
+  const orgB = {
+    id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    name: "QA300-B",
+    slug: "qa300-b",
+  };
+  const userA = {
+    id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+    email: "qa300-owner-a@example.invalid",
+  };
+  const manifest = { organizations: [orgA, orgB], authUsers: [userA] };
+
+  it("accepts a QA300- seed manifest", () => {
+    assert.deepEqual(validateManifest(manifest), []);
+  });
+
+  it("refuses an organization without the QA300- name prefix", () => {
+    const errors = validateManifest({
+      organizations: [{ ...orgA, name: "Real School" }],
+      authUsers: [],
+    });
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /must start with QA300-.*refusing non-QA organization/);
+  });
+
+  it("refuses an organization without the qa300- slug prefix", () => {
+    const errors = validateManifest({
+      organizations: [{ ...orgA, slug: "real-school" }],
+      authUsers: [],
+    });
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /slug must start with qa300-/);
+  });
+
+  it("refuses an auth account without the qa300- email prefix", () => {
+    const errors = validateManifest({
+      organizations: [orgA],
+      authUsers: [{ ...userA, email: "owner@example.invalid" }],
+    });
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /email local part must start with qa300-/);
+  });
+
+  it("refuses duplicate ids, non-uuid ids and over-cap manifests", () => {
+    assert.match(
+      validateManifest({ organizations: [orgA, orgA], authUsers: [] }).join("\n"),
+      /duplicate id in manifest/,
+    );
+    assert.match(
+      validateManifest({
+        organizations: [{ ...orgA, id: "not-a-uuid" }],
+        authUsers: [],
+      }).join("\n"),
+      /not a lowercase uuid/,
+    );
+    const many = Array.from({ length: 5 }, (_, i) => ({
+      id: `aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa${i}`,
+      name: `QA300-${i}`,
+      slug: `qa300-${i}`,
+    }));
+    assert.match(validateManifest({ organizations: many, authUsers: [] }).join("\n"), /cap is 4/);
+  });
+
+  it("defaults to dry-run: no apply flag means no deletion path", () => {
+    const { args, errors } = parseArgs(["--manifest", "seed.json"]);
+    assert.deepEqual(errors, []);
+    const plan = planCleanup(manifest, args, {});
+    assert.equal(plan.mode, "dry-run");
+    assert.deepEqual(plan.errors, []);
+    assert.match(plan.token, /^QA300-DELETE-2-ORGS-1-USERS-[0-9a-f]{12}$/);
+  });
+
+  it("refuses confirmation flags without --apply as ambiguous", () => {
+    const token = confirmationToken(manifest);
+    const { args } = parseArgs(["--manifest", "seed.json", "--confirm", token]);
+    const plan = planCleanup(manifest, args, { QA_CLEANUP_AUTHORIZED: "yes" });
+    assert.equal(plan.mode, "refused");
+    assert.match(plan.errors.join("\n"), /without --apply/);
+  });
+
+  it("refuses apply without the environment authorization", () => {
+    const token = confirmationToken(manifest);
+    const { args } = parseArgs([
+      "--manifest",
+      "seed.json",
+      "--apply",
+      "--confirm",
+      token,
+      "--confirm-again",
+      token,
+    ]);
+    const plan = planCleanup(manifest, args, {});
+    assert.equal(plan.mode, "refused");
+    assert.match(plan.errors.join("\n"), /QA_CLEANUP_AUTHORIZED=yes/);
+  });
+
+  it("refuses apply with a single or mismatched confirmation", () => {
+    const token = confirmationToken(manifest);
+    const single = parseArgs(["--manifest", "seed.json", "--apply", "--confirm", token]).args;
+    const singlePlan = planCleanup(manifest, single, { QA_CLEANUP_AUTHORIZED: "yes" });
+    assert.equal(singlePlan.mode, "refused");
+    assert.match(singlePlan.errors.join("\n"), /--confirm-again does not match/);
+
+    const wrong = parseArgs([
+      "--manifest",
+      "seed.json",
+      "--apply",
+      "--confirm",
+      token,
+      "--confirm-again",
+      "QA300-DELETE-2-ORGS-1-USERS-000000000000",
+    ]).args;
+    const wrongPlan = planCleanup(manifest, wrong, { QA_CLEANUP_AUTHORIZED: "yes" });
+    assert.equal(wrongPlan.mode, "refused");
+    assert.match(wrongPlan.errors.join("\n"), /--confirm-again does not match/);
+  });
+
+  it("allows apply only with authorization and the exact token twice", () => {
+    const token = confirmationToken(manifest);
+    const { args } = parseArgs([
+      "--manifest",
+      "seed.json",
+      "--apply",
+      "--confirm",
+      token,
+      "--confirm-again",
+      token,
+    ]);
+    const plan = planCleanup(manifest, args, { QA_CLEANUP_AUTHORIZED: "yes" });
+    assert.equal(plan.mode, "apply");
+    assert.deepEqual(plan.errors, []);
+  });
+
+  it("binds the token to the manifest: editing the seed invalidates it", () => {
+    const edited = {
+      organizations: [orgA, { ...orgB, name: "QA300-B2" }],
+      authUsers: [userA],
+    };
+    assert.notEqual(confirmationToken(edited), confirmationToken(manifest));
+    const { args } = parseArgs([
+      "--manifest",
+      "seed.json",
+      "--apply",
+      "--confirm",
+      confirmationToken(manifest),
+      "--confirm-again",
+      confirmationToken(manifest),
+    ]);
+    const plan = planCleanup(edited, args, { QA_CLEANUP_AUTHORIZED: "yes" });
+    assert.equal(plan.mode, "refused");
+  });
+
+  it("keeps the pinned project ref in sync with project-guard.ts", () => {
+    const guard = readFileSync(
+      join(here, "..", "src", "integrations", "supabase", "project-guard.ts"),
+      "utf8",
+    );
+    const ref = /EXPECTED_PROJECT_REF = "([a-z0-9]{20})"/.exec(guard)?.[1];
+    assert.equal(QA_CLEANUP_PROJECT_REF, ref);
+  });
+
+  it("reads the service credential only from the operator environment", () => {
+    const body = readFileSync(join(here, "qa-cleanup.mjs"), "utf8");
+    assert.match(body, /process\.env\["SUPABASE_SERVICE_ROLE_KEY"\]/);
+    assert.doesNotMatch(body, /sb_secret_[A-Za-z0-9]|eyJ[A-Za-z0-9_-]{20,}/);
+  });
+
+  it("CLI refuses a non-QA manifest before any network or credential use", () => {
+    const root = fixture({
+      "seed.json": JSON.stringify({
+        organizations: [{ ...orgA, name: "Real School" }],
+        authUsers: [],
+      }),
+    });
+    const result = spawnSync(
+      process.execPath,
+      [join(here, "qa-cleanup.mjs"), "--manifest", join(root, "seed.json")],
+      {
+        encoding: "utf8",
+        env: { ...process.env, SUPABASE_URL: "", SUPABASE_SERVICE_ROLE_KEY: "" },
+      },
+    );
+    assert.equal(result.status, 2);
+    assert.match(`${result.stdout}${result.stderr}`, /refusing non-QA organization/);
+  });
+
+  it("CLI dry-run without operator credentials fails closed, deleting nothing", () => {
+    const root = fixture({ "seed.json": JSON.stringify(manifest) });
+    const result = spawnSync(
+      process.execPath,
+      [join(here, "qa-cleanup.mjs"), "--manifest", join(root, "seed.json")],
+      {
+        encoding: "utf8",
+        env: { ...process.env, SUPABASE_URL: "", SUPABASE_SERVICE_ROLE_KEY: "" },
+      },
+    );
+    assert.equal(result.status, 2);
+    assert.match(`${result.stdout}${result.stderr}`, /must be set in the operator environment/);
+  });
+
+  it("sees pending invites: invite_email must be a manifest account", () => {
+    const row = (overrides) => ({
+      organization_id: orgA.id,
+      user_id: null,
+      invite_email: userA.email,
+      status: "invited",
+      ...overrides,
+    });
+    // Pending invite for a manifest account: contained.
+    assert.deepEqual(membershipDeviations([row({})], manifest), []);
+    // Active manifest member with matching invite_email: contained.
+    assert.deepEqual(
+      membershipDeviations([row({ user_id: userA.id, status: "active" })], manifest),
+      [],
+    );
+    // Pending invite to a real person (user_id null): the cascade
+    // would delete it silently, so it is a deviation, and the
+    // address itself is never echoed.
+    const realInvite = membershipDeviations(
+      [row({ invite_email: "real.person@example.com" })],
+      manifest,
+    );
+    assert.equal(realInvite.length, 1);
+    assert.match(realInvite[0], /invite_email.*not a manifest account/);
+    assert.doesNotMatch(realInvite.join("\n"), /real\.person/);
+    // Unrecorded qa300- invite is still outside the seed record.
+    assert.equal(
+      membershipDeviations([row({ invite_email: "qa300-ghost@example.invalid" })], manifest).length,
+      1,
+    );
+    // Manifest user linked under a different invite_email, and a
+    // non-manifest user, both deviate.
+    assert.match(
+      membershipDeviations(
+        [row({ user_id: userA.id, invite_email: "qa300-other@example.invalid" })],
+        manifest,
+      ).join("\n"),
+      /different invite_email/,
+    );
+    assert.match(
+      membershipDeviations(
+        [row({ user_id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd" })],
+        manifest,
+      ).join("\n"),
+      /non-manifest user/,
+    );
+  });
+
+  it("paginates REST lists to the exact total, past short server pages", async () => {
+    const all = [1, 2, 3, 4, 5];
+    // Server caps pages at 2 rows although 1000 were requested:
+    // stopping at the first short page would truncate to 2.
+    const capped = async (offset) => ({ rows: all.slice(offset, offset + 2), total: all.length });
+    assert.deepEqual(await collectPages(capped, 1000), all);
+    assert.deepEqual(await collectPages(async () => ({ rows: [], total: 0 })), []);
+    await assert.rejects(
+      collectPages(async (offset) => ({ rows: offset === 0 ? [1] : [], total: 3 })),
+      /empty page before its exact total/,
+    );
+    let calls = 0;
+    await assert.rejects(
+      collectPages(async () => ({ rows: [1], total: (calls += 1) === 1 ? 5 : 6 })),
+      /row count changed while paging/,
+    );
+    await assert.rejects(
+      collectPages(async () => ({ rows: [1], total: 100001 })),
+      /exceeds the scan cap/,
+    );
+  });
+
+  it("pins the destination: bare https origin, no non-default port", () => {
+    const pinned = `https://${QA_CLEANUP_PROJECT_REF}.supabase.co`;
+    assert.equal(validateDestination(pinned), null);
+    assert.equal(validateDestination(`${pinned}:443`), null);
+    assert.match(validateDestination(`${pinned}:8443`), /bare https origin/);
+    assert.match(validateDestination(`http://${QA_CLEANUP_PROJECT_REF}.supabase.co`), /bare https/);
+    assert.match(validateDestination(`${pinned}/rest/v1`), /bare https origin/);
+    assert.match(
+      validateDestination("https://aaaaaaaaaaaaaaaaaaaa.supabase.co"),
+      /does not point at the pinned/,
+    );
+    assert.match(validateDestination("not a url"), /not a valid URL/);
+  });
+
+  it("refuses redirects and re-verifies containment before the cascade", () => {
+    const body = readFileSync(join(here, "qa-cleanup.mjs"), "utf8");
+    // request(), requestAll() and countRows() all refuse redirects,
+    // so the apikey header cannot leak cross-origin.
+    assert.ok((body.match(/redirect: "error"/g) ?? []).length >= 3);
+    // The containment queries run at verification and again
+    // immediately before the organization delete (TOCTOU recheck).
+    assert.ok((body.match(/membershipContainmentDeviations\(\)/g) ?? []).length >= 2);
+    assert.match(body, /containment changed before organization delete/);
+    // Organization-less activity is counted before and after, and a
+    // non-zero after-count fails the zero-residue claim.
+    assert.ok((body.match(/activityLogsWithoutOrganization/g) ?? []).length >= 3);
+    assert.match(body, /organization-less activity rows remain/);
+    // Every REST list read is paginated; no bare list request remains.
+    assert.doesNotMatch(
+      body,
+      /await request\(\s*`\/rest\/v1\/(organizations|organization_memberships|user_roles)\?select=/,
+    );
+  });
+
+  it("never echoes manifest values in validation or CLI errors", () => {
+    const errors = validateManifest({
+      organizations: [{ ...orgA, name: "FAKESECRETVALUE123" }],
+      authUsers: [{ ...userA, email: "qa300-@example.invalid" }],
+    });
+    assert.doesNotMatch(errors.join("\n"), /FAKESECRETVALUE123/);
+    for (const email of ["qa300-x@@example.invalid", "qa300-x@example.invalid ", "qa300-@x.io"]) {
+      assert.equal(
+        validateManifest({ organizations: [orgA], authUsers: [{ ...userA, email }] }).length,
+        1,
+        email,
+      );
+    }
+    const root = fixture({ "seed.json": '{"organizations": "FAKESECRETVALUE123' });
+    const result = spawnSync(
+      process.execPath,
+      [join(here, "qa-cleanup.mjs"), "--manifest", join(root, "seed.json")],
+      { encoding: "utf8" },
+    );
+    assert.equal(result.status, 2);
+    assert.match(`${result.stdout}${result.stderr}`, /cannot read manifest: invalid JSON/);
+    assert.doesNotMatch(`${result.stdout}${result.stderr}`, /FAKESECRETVALUE123/);
+  });
+
+  it("refuses duplicate flags, unknown values and --help masking errors", () => {
+    assert.match(
+      parseArgs(["--manifest", "a.json", "--manifest", "b.json"]).errors.join("\n"),
+      /duplicate argument: --manifest/,
+    );
+    const unknown = parseArgs(["--manifest", "a.json", "FAKESECRETVALUE123"]).errors.join("\n");
+    assert.match(unknown, /unknown argument \(value not echoed\)/);
+    assert.doesNotMatch(unknown, /FAKESECRETVALUE123/);
+    const help = spawnSync(process.execPath, [join(here, "qa-cleanup.mjs"), "--help", "--bogus"], {
+      encoding: "utf8",
+    });
+    assert.equal(help.status, 2);
+  });
+});
+
+describe("qa-seed contract", () => {
+  const template = JSON.parse(readFileSync(join(here, "qa-seed.template.json"), "utf8"));
+  const clone = () => JSON.parse(JSON.stringify(template));
+  const recorded = () => {
+    const manifest = clone();
+    let n = 0;
+    const uuid = () => `123e4567-e89b-42d3-a456-${String((n += 1)).padStart(12, "0")}`;
+    for (const org of manifest.organizations) org.id = uuid();
+    for (const user of manifest.authUsers) user.id = uuid();
+    return manifest;
+  };
+
+  it("accepts the shipped template in plan phase with countable totals", () => {
+    assert.deepEqual(validateSeedManifest(template, "plan"), []);
+    assert.deepEqual(seedSummary(template), {
+      schema: "qa300-seed/v1",
+      seedKey: "QA300-SEED-001",
+      organizations: 2,
+      branches: 4,
+      identities: 14,
+      authUsers: 12,
+      roles: 9,
+      students: 60,
+      invoices: 20,
+      logoObjects: 2,
+    });
+  });
+
+  it("covers exactly the nine roles across the 14 identities", () => {
+    assert.equal(ORG_ROLES.length + 1, 9);
+    const roles = new Set(template.identities.map((identity) => identity.role));
+    for (const role of [...ORG_ROLES, PLATFORM_ROLE]) assert.ok(roles.has(role), role);
+    assert.equal(template.identities.length, 14);
+    assert.equal(template.authUsers.length, 12);
+  });
+
+  it("refuses the dummy template as a recorded manifest", () => {
+    const errors = validateSeedManifest(template, "recorded");
+    assert.equal(errors.length, 14);
+    assert.match(errors[0], /recorded lowercase uuid/);
+  });
+
+  it("accepts a recorded manifest and cleanup reads the same file", () => {
+    const manifest = recorded();
+    assert.deepEqual(validateSeedManifest(manifest, "recorded"), []);
+    assert.deepEqual(validateManifest(manifest), []);
+  });
+
+  it("refuses naming-contract deviations", () => {
+    const cases = [
+      [(m) => (m.organizations[0].name = "Real School"), /name must start with QA300-/],
+      [(m) => (m.organizations[0].slug = "real-school"), /slug must be qa300-org-a/],
+      [(m) => (m.organizations[1].branches[0].name = "Branch"), /branches\[0\]\.name/],
+      [(m) => (m.organizations[0].dataMarker = "QA300-B"), /dataMarker must be QA300-A/],
+      [
+        (m) => (m.authUsers[0].email = "qa300-owner-a@gmail.com"),
+        /email must be qa300-owner-a@example\.invalid/,
+      ],
+      [(m) => (m.seedKey = "SEED-1"), /seedKey must look like QA300-SEED-001/],
+    ];
+    for (const [mutate, pattern] of cases) {
+      const manifest = clone();
+      mutate(manifest);
+      assert.match(validateSeedManifest(manifest, "plan").join("\n"), pattern);
+    }
+  });
+
+  it("refuses identity drift: missing role, wrong scope, recorded Admin", () => {
+    const missing = clone();
+    missing.identities = missing.identities.slice(0, 13);
+    assert.match(validateSeedManifest(missing, "plan").join("\n"), /exactly 14 entries/);
+
+    const rescoped = clone();
+    rescoped.identities[7].branchKey = "QA300-BRANCH-A1";
+    assert.match(
+      validateSeedManifest(rescoped, "plan").join("\n"),
+      /identities\[7\]\.branchKey must be "QA300-BRANCH-A2"/,
+    );
+
+    const adminRecorded = clone();
+    adminRecorded.identities[0].authUserKey = "QA300-USER-OWNER-A";
+    assert.match(
+      validateSeedManifest(adminRecorded, "plan").join("\n"),
+      /identities\[0\]\.authUserKey must be null/,
+    );
+  });
+
+  it("refuses a plan that cannot hold the seed, by the numbers", () => {
+    const starter = clone();
+    starter.organizations[0].plan = "starter";
+    assert.match(
+      validateSeedManifest(starter, "plan").join("\n"),
+      /plan starter allows 1 branches but the seed needs 2 \(LIMIT_BRANCHES_REACHED\)/,
+    );
+    const enterprise = clone();
+    enterprise.organizations.forEach((org) => (org.plan = "enterprise"));
+    assert.deepEqual(validateSeedManifest(enterprise, "plan"), []);
+    const unknown = clone();
+    unknown.organizations[0].plan = "free";
+    assert.match(validateSeedManifest(unknown, "plan").join("\n"), /plan must be one of/);
+  });
+
+  it("refuses seed-count drift", () => {
+    const manifest = clone();
+    manifest.organizations[1].counts.students = 31;
+    assert.match(
+      validateSeedManifest(manifest, "plan").join("\n"),
+      /counts\.students must be exactly 30 \(got 31\)/,
+    );
+  });
+
+  it("refuses secret fields, secret values and unknown fields", () => {
+    const withPassword = clone();
+    withPassword.authUsers[0].password = "hunter2";
+    assert.match(
+      validateSeedManifest(withPassword, "plan").join("\n"),
+      /secret-bearing fields are forbidden/,
+    );
+    const withSecret = clone();
+    withSecret.organizations[0].name = "QA300-sb_secret_abcdef";
+    assert.match(validateSeedManifest(withSecret, "plan").join("\n"), /looks like a secret/);
+    const withExtra = clone();
+    withExtra.notes = "extra";
+    assert.match(validateSeedManifest(withExtra, "plan").join("\n"), /unknown field/);
+  });
+
+  it("refuses duplicate and dummy recorded ids", () => {
+    const duplicate = recorded();
+    duplicate.authUsers[0].id = duplicate.organizations[0].id;
+    assert.match(
+      validateSeedManifest(duplicate, "recorded").join("\n"),
+      /duplicates another recorded id/,
+    );
+    const dummy = recorded();
+    dummy.organizations[0].id = "00000000-0000-4000-8000-000000000001";
+    assert.match(validateSeedManifest(dummy, "recorded").join("\n"), /dummy uuid/);
+    const realInPlan = recorded();
+    assert.match(validateSeedManifest(realInPlan, "plan").join("\n"), /QA300-PLACEHOLDER-ORG-A/);
+  });
+
+  it("parses CLI args strictly", () => {
+    assert.deepEqual(parseSeedArgs(["--manifest", "s.json"]).errors, []);
+    assert.equal(parseSeedArgs(["--manifest", "s.json"]).args.phase, "plan");
+    assert.match(parseSeedArgs([]).errors.join("\n"), /--manifest .* is required/);
+    assert.match(
+      parseSeedArgs(["--manifest", "s.json", "--phase", "live"]).errors.join("\n"),
+      /--phase must be plan or recorded/,
+    );
+    assert.match(parseSeedArgs(["--apply"]).errors.join("\n"), /unknown argument: --apply/);
+  });
+
+  it("CLI validates the template offline and refuses a drifting seed", () => {
+    const ok = spawnSync(
+      process.execPath,
+      [join(here, "qa-seed.mjs"), "--manifest", join(here, "qa-seed.template.json")],
+      {
+        encoding: "utf8",
+        env: { ...process.env, SUPABASE_URL: "", SUPABASE_SERVICE_ROLE_KEY: "" },
+      },
+    );
+    assert.equal(ok.status, 0);
+    assert.match(ok.stdout, /"identities": 14/);
+
+    const drifting = clone();
+    drifting.organizations[0].plan = "starter";
+    const root = fixture({ "seed.json": JSON.stringify(drifting) });
+    const refused = spawnSync(
+      process.execPath,
+      [join(here, "qa-seed.mjs"), "--manifest", join(root, "seed.json")],
+      { encoding: "utf8" },
+    );
+    assert.equal(refused.status, 2);
+    assert.match(`${refused.stdout}${refused.stderr}`, /LIMIT_BRANCHES_REACHED/);
+  });
+
+  it("validator itself touches no network and no environment credential", () => {
+    const body = readFileSync(join(here, "qa-seed.mjs"), "utf8");
+    assert.doesNotMatch(body, /fetch\(|process\.env|SUPABASE_/);
+    assert.doesNotMatch(body, /sb_secret_[A-Za-z0-9]|eyJ[A-Za-z0-9_-]{20,}/);
   });
 });

@@ -545,5 +545,21 @@ begin
     raise exception 'T4158 leap-day period_end over-redacted: %', meta;
   end if; passed := passed + 1;
 
+  -- g31-01-a (20261224130000): Thai/Myanmar/mathematical-bold digit
+  -- scripts are counted like the original five; a 9-digit phone in
+  -- any of them is redacted from "name", a split across keys still
+  -- reaches the ceiling through the second translate, and a plain
+  -- entity name still passes.
+  meta := public.sanitize_metadata(
+    jsonb_build_object('name', '๐๙๑๒', 'code', '34567'));
+  if public.sanitize_metadata(jsonb_build_object('name', '๐๙๑๒๓๔๕๖๗')) ->> 'name' <> '[redacted]'
+     or public.sanitize_metadata(jsonb_build_object('name', '၀၉၁၂၃၄၅၆၇')) ->> 'name' <> '[redacted]'
+     or public.sanitize_metadata(jsonb_build_object('name', '𝟎𝟗𝟏𝟐𝟑𝟒𝟓𝟔𝟕')) ->> 'name' <> '[redacted]'
+     or meta ->> 'name' <> '[redacted]' or meta ->> 'code' <> '[redacted]'
+     or public.sanitize_metadata(
+          jsonb_build_object('name', 'مدرسة النيل')) ->> 'name' <> 'مدرسة النيل' then
+    raise exception 'T4159 Thai/Myanmar/math-bold phone survived or legit name over-redacted: %', meta;
+  end if; passed := passed + 1;
+
   raise exception 'TESTS_PASSED % (all changes rolled back)', passed;
 end $$;

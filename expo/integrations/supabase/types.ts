@@ -4204,6 +4204,16 @@ export type Database = {
         }
         Returns: undefined
       }
+      export_advanced_report: {
+        Args: {
+          _branch?: string
+          _from: string
+          _kind: string
+          _org: string
+          _to: string
+        }
+        Returns: NonNullable<Json>
+      }
       feature_enabled_for_caller: {
         Args: {
           _feature: string

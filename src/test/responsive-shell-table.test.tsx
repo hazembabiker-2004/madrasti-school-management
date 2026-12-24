@@ -111,7 +111,7 @@ describe("thumb pagination", () => {
     expect(active).toHaveAttribute("aria-current", "page");
     expect(active.className).toContain("min-h-11");
     expect(active.className).toContain("border-brass");
-    const previous = screen.getByRole("link", { name: "Go to previous page" });
+    const previous = screen.getByRole("link", { name: ar.common.previousPage });
     expect(previous.className).toContain("ps-2.5");
     expect(previous.className).not.toContain("pl-2.5");
     expect(container.innerHTML).toContain("rtl:-scale-x-100");

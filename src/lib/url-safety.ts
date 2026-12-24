@@ -51,6 +51,19 @@ export type ProductionAuthUrls = {
   signupOpen: boolean;
 };
 
+/**
+ * The ONE documented non-HTTPS redirect exception: the Expo app's exact
+ * set-password deep link (scheme `madrasti` in expo/app.json;
+ * SET_PASSWORD_REDIRECT in expo/lib/madrasti/logic.ts). Mobile password
+ * recovery cannot land on an HTTPS origin, so this single exact string is
+ * allow-listed alongside the three production web redirects. The exception
+ * is an exact string match only — no wildcard, no scheme/host/path
+ * variants: a trailing slash, query, fragment, extra path segment, or any
+ * other custom scheme still fails the gate below as `redirect_not_https`.
+ * Do not widen this without a documented owner/Tech Lead decision.
+ */
+export const MOBILE_SET_PASSWORD_REDIRECT = "madrasti://set-password";
+
 function parseHttpsUrl(value: string): URL | null {
   try {
     const url = new URL(value);
@@ -96,6 +109,9 @@ export function productionAuthUrlIssues(config: ProductionAuthUrls): string[] {
   }
   if (config.redirectUrls.length === 0) issues.push("redirect_allow_list_empty");
   for (const entry of config.redirectUrls) {
+    // Exact-match mobile exception only (see MOBILE_SET_PASSWORD_REDIRECT);
+    // every variant falls through to the HTTPS checks and is rejected.
+    if (entry === MOBILE_SET_PASSWORD_REDIRECT) continue;
     if (entry.includes("*")) {
       issues.push("redirect_wildcard");
       continue;

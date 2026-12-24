@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Automated rollback rehearsal (بقايا #26/#39, adapted to the unified
-# stack through 20261224120000): applies ci_bootstrap + every migration
+# stack through 20261224140000): applies ci_bootstrap + every migration
 # to a throwaway local Postgres, runs every pinned SQL suite, exercises
 # the rollback guards (missing confirm flag, out-of-order, missing
 # security-regression flag), rolls back in strict reverse order
-# (18 -> 17 -> 16 -> 15 -> 14 -> 13 -> 12 -> 11 -> 10c -> 10b -> 10 -> 09 ->
-# 08 -> 07 -> 06) to the phase-01 baseline, re-applies 06..120000, and runs the
+# (20 -> 19 -> 18 -> 17 -> 16 -> 15 -> 14 -> 13 -> 12 -> 11 -> 10c -> 10b -> 10 -> 09 ->
+# 08 -> 07 -> 06) to the phase-01 baseline, re-applies 06..140000, and runs the
 # suites again. The public-schema fingerprint after re-apply must equal
 # the fingerprint before rollback, so a rollback that silently leaves
 # (or a re-apply that silently loses) a table/function/policy/trigger
@@ -186,7 +186,7 @@ run_step "migration history table" -c \
   "create schema if not exists supabase_migrations;
    create table if not exists supabase_migrations.schema_migrations (version text primary key)"
 
-echo "== apply baseline -> 120000"
+echo "== apply baseline -> 140000"
 for migration in supabase/migrations/*.sql; do
   apply_migration "$migration"
 done
@@ -197,6 +197,24 @@ assert_eq "anon table grants after apply" \
 run_suites "after apply"
 
 echo "== rollback guards refuse"
+expect_refusal "20 without confirm flag" "ROLLBACK_NOT_CONFIRMED" \
+  -f supabase/rollback/20_reports_privacy_export140000_rollback.sql
+expect_refusal "20 without security-regression flag" "ROLLBACK_REFUSED_SECURITY_REGRESSION" \
+  -c "set madrasti.rollback_confirm = 'reports140000'" \
+  -f supabase/rollback/20_reports_privacy_export140000_rollback.sql
+expect_refusal "19 out of order" "ROLLBACK_OUT_OF_ORDER" \
+  -c "set madrasti.rollback_confirm = 'digitscripts130000'" \
+  -c "set madrasti.rollback_allow_security_regression = 'I_UNDERSTAND_THIS_REOPENS_DIGIT_SCRIPT_GAP'" \
+  -f supabase/rollback/19_digit_scripts130000_rollback.sql
+expect_refusal "19 without confirm flag" "ROLLBACK_NOT_CONFIRMED" \
+  -f supabase/rollback/19_digit_scripts130000_rollback.sql
+expect_refusal "19 without security-regression flag" "ROLLBACK_REFUSED_SECURITY_REGRESSION" \
+  -c "set madrasti.rollback_confirm = 'digitscripts130000'" \
+  -f supabase/rollback/19_digit_scripts130000_rollback.sql
+expect_refusal "18 out of order" "ROLLBACK_OUT_OF_ORDER" \
+  -c "set madrasti.rollback_confirm = 'be120000'" \
+  -c "set madrasti.rollback_allow_security_regression = 'I_UNDERSTAND_THIS_REOPENS_TEAM150_BE_SQL_B_FINDINGS'" \
+  -f supabase/rollback/18_be_sql_b120000_rollback.sql
 expect_refusal "18 without confirm flag" "ROLLBACK_NOT_CONFIRMED" \
   -f supabase/rollback/18_be_sql_b120000_rollback.sql
 expect_refusal "18 without security-regression flag" "ROLLBACK_REFUSED_SECURITY_REGRESSION" \
@@ -219,7 +237,11 @@ expect_refusal "12 out of order" "ROLLBACK_OUT_OF_ORDER" \
   -c "set madrasti.rollback_confirm = 'phase12'" \
   -f supabase/rollback/12_phase12_rollback.sql
 
-echo "== reverse rollback 18 -> 06"
+echo "== reverse rollback 20 -> 06"
+rollback_step 20_reports_privacy_export140000_rollback.sql 20261224140000 reports140000 \
+  I_UNDERSTAND_THIS_REOPENS_REPORTS_PRIVACY_EXPORT_FINDINGS ROLLBACK_REPORTS140000_OK
+rollback_step 19_digit_scripts130000_rollback.sql 20261224130000 digitscripts130000 \
+  I_UNDERSTAND_THIS_REOPENS_DIGIT_SCRIPT_GAP ROLLBACK_DIGITSCRIPTS130000_OK
 rollback_step 18_be_sql_b120000_rollback.sql 20261224120000 be120000 \
   I_UNDERSTAND_THIS_REOPENS_TEAM150_BE_SQL_B_FINDINGS ROLLBACK_BE120000_OK
 rollback_step 17_team150_sql_a_rollback.sql 20261224110000 team150sqla110000 \
@@ -261,7 +283,7 @@ assert_eq "org-assets bucket absent at baseline" \
 assert_eq "migration ledger back to baseline trio" \
   "$(scalar "select count(*) from supabase_migrations.schema_migrations")" "3"
 
-echo "== re-apply 06 -> 120000"
+echo "== re-apply 06 -> 140000"
 for migration in supabase/migrations/*.sql; do
   case "$migration" in
   *_phase01_*)
