@@ -811,3 +811,5 @@ grant execute on function public.record_student_payment(uuid, numeric, text, tex
 drop function if exists public.academics_feature_enabled(uuid);
 
 commit;
+
+select 'ROLLBACK_P0P1090000_OK' as rollback_marker;

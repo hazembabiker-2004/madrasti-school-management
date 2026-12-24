@@ -14,6 +14,11 @@
 //   supabase/tests/expected-counts.txt, and assertion labels (T14a,
 //   T16r2, ...) that are unique across every suite, so a failure message
 //   always names exactly one assertion;
+// - every post-baseline migration has exactly one rollback script in
+//   supabase/rollback/ naming it (`Reverts migration <version>`), with
+//   a confirm flag and exactly one ROLLBACK_*_OK marker, so a migration
+//   can never land without its rehearsed way back (ci-rollback.sh
+//   proves the same scripts dynamically on a throwaway Postgres);
 // - tables created by canonical migrations appear in the generated
 //   Supabase types, so a frozen types.ts cannot silently lag the schema.
 //
@@ -172,6 +177,46 @@ if (migrationTables.size > 0) {
   }
 }
 
+// Rollback completeness: one script per post-baseline migration.
+const rollbackByVersion = new Map();
+for (const file of listSql("supabase/rollback")) {
+  const body = readFileSync(at(`supabase/rollback/${file}`), "utf8");
+  const reverts = body.match(/Reverts migration (\d{14})\b/);
+  if (!reverts) {
+    problems.push(`rollback script ${file} does not name the migration it reverts`);
+    continue;
+  }
+  if (rollbackByVersion.has(reverts[1])) {
+    problems.push(
+      `duplicate rollback scripts for migration ${reverts[1]}: ${rollbackByVersion.get(reverts[1])} and ${file}`,
+    );
+  }
+  rollbackByVersion.set(reverts[1], file);
+  const markers = [...body.matchAll(/select 'ROLLBACK_[A-Z0-9_]+_OK'/g)].length;
+  if (markers !== 1) {
+    problems.push(
+      `rollback script ${file} must select exactly one ROLLBACK_*_OK marker, found ${markers}`,
+    );
+  }
+  if (!/madrasti\.rollback_confirm/.test(body)) {
+    problems.push(`rollback script ${file} has no madrasti.rollback_confirm guard`);
+  }
+}
+for (const file of migrationFiles) {
+  const match = MIGRATION_NAME.exec(file);
+  if (!match || file.includes("_phase01_")) continue;
+  if (!rollbackByVersion.has(match[1])) {
+    problems.push(
+      `migration ${file} has no rollback script in supabase/rollback/ naming it (Reverts migration ${match[1]})`,
+    );
+  }
+}
+for (const [version, file] of rollbackByVersion) {
+  if (!timestamps.has(version)) {
+    problems.push(`rollback script ${file} reverts unknown migration ${version}`);
+  }
+}
+
 // SQL test suites: marker, pinned count, unique assertion labels.
 const suites = listSql("supabase/tests").filter((file) => file !== "ci_bootstrap.sql");
 if (!existsSync(at("supabase/tests/ci_bootstrap.sql"))) {
@@ -210,10 +255,11 @@ for (const file of suites) {
   if (!pins.has(name)) {
     problems.push(`suite ${name} has no pinned count in ${pinsPath}`);
   }
-  // Labels are T<digits> plus an optional alphanumeric suffix (T14a,
+  // Labels are T<digits> (tenant/RLS suites) or H<digits> (pre-live
+  // hardening suite) plus an optional alphanumeric suffix (T14a,
   // T16r2, T17z9); requiring a digit right after T keeps the
   // TESTS_PASSED marker itself out of the label set.
-  for (const label of body.matchAll(/raise exception '(T\d+[a-z0-9]*)\b/g)) {
+  for (const label of body.matchAll(/raise exception '([TH]\d+[a-z0-9]*)\b/g)) {
     const seen = labels.get(label[1]);
     if (seen && seen !== file) {
       problems.push(`assertion label ${label[1]} is used by both ${seen} and ${file}`);
@@ -236,5 +282,6 @@ if (problems.length > 0) {
 console.log(
   `SQL source check passed: legacy copies identical, ${timestamps.size} canonical migration(s) ` +
     `pinned in ${MANIFEST_PATH}, ` +
-    `${suites.length} pinned suite(s), ${labels.size} unique assertion label(s).`,
+    `${suites.length} pinned suite(s), ${labels.size} unique assertion label(s), ` +
+    `${rollbackByVersion.size} rollback script(s).`,
 );

@@ -370,3 +370,5 @@ begin
 end $$;
 
 commit;
+
+select 'ROLLBACK_SERVERP1080000_OK' as rollback_marker;

@@ -25,8 +25,10 @@
     "check:docs": "node scripts/check-docs.mjs",
     "test:scripts": "node --test scripts/gates.test.mjs",
     "quality:db": "bash scripts/ci-db.sh",
-    "quality:all": "bun run quality && bun run quality:db",
-    "test:expo": "cd expo && bun run test"
+    "quality:all": "bun run quality && bun run quality:db && bun run quality:rollback",
+    "test:expo": "cd expo && bun run test",
+    "quality:rollback": "bash scripts/ci-rollback.sh",
+    "test:rollback": "bash scripts/test-rollback.sh"
   },
   "overrides": {
     "rolldown": "1.2.1",

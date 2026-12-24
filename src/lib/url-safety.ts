@@ -34,3 +34,79 @@ export function safeInternalPath(value: unknown): string | null {
   if (value.split("/").some((segment) => segment === "." || segment === "..")) return null;
   return value;
 }
+
+/**
+ * Production Auth URL gate (salvaged from PR #33): the checklist the
+ * production Supabase Auth URL configuration must satisfy before launch
+ * (see docs/production-urls-and-headers.md). Pure and read-only — no live
+ * configuration is read or written here; run the intended values through
+ * it before applying them anywhere.
+ */
+export type ProductionAuthUrls = {
+  /** Supabase Auth site_url: the production origin, nothing else. */
+  siteUrl: string;
+  /** Supabase Auth uri_allow_list entries: exact callback URLs. */
+  redirectUrls: readonly string[];
+  /** True while public sign-up is open; production must close it. */
+  signupOpen: boolean;
+};
+
+function parseHttpsUrl(value: string): URL | null {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+function isLocalHost(hostname: string): boolean {
+  // URL keeps IPv6 brackets in some runtimes ("[::1]").
+  const host = hostname.replace(/^\[|\]$/g, "");
+  return (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host === "127.0.0.1" ||
+    host === "::1" ||
+    host === "0.0.0.0"
+  );
+}
+
+function hasCredentials(url: URL): boolean {
+  return url.username !== "" || url.password !== "";
+}
+
+/**
+ * Launch gate for Auth URLs: returns issue codes, empty means the
+ * configuration is production-shaped. Wildcards and localhost redirects
+ * are open-redirect / token-leak surface and always fail the gate, as do
+ * embedded credentials, fragments, and a site_url that is not a bare
+ * origin.
+ */
+export function productionAuthUrlIssues(config: ProductionAuthUrls): string[] {
+  const issues: string[] = [];
+  const site = parseHttpsUrl(config.siteUrl);
+  if (!site) issues.push("site_url_not_https");
+  else {
+    if (isLocalHost(site.hostname)) issues.push("site_url_localhost");
+    if (hasCredentials(site)) issues.push("site_url_credentials");
+    if (site.pathname !== "/" || site.search !== "" || site.hash !== "") {
+      issues.push("site_url_not_origin");
+    }
+  }
+  if (config.redirectUrls.length === 0) issues.push("redirect_allow_list_empty");
+  for (const entry of config.redirectUrls) {
+    if (entry.includes("*")) {
+      issues.push("redirect_wildcard");
+      continue;
+    }
+    const url = parseHttpsUrl(entry);
+    if (!url) issues.push("redirect_not_https");
+    else if (isLocalHost(url.hostname)) issues.push("redirect_localhost");
+    else if (hasCredentials(url)) issues.push("redirect_credentials");
+    else if (url.hash !== "") issues.push("redirect_fragment");
+    else if (site && url.origin !== site.origin) issues.push("redirect_cross_origin");
+  }
+  if (config.signupOpen) issues.push("signup_open");
+  return [...new Set(issues)];
+}
