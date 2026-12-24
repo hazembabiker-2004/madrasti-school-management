@@ -14,6 +14,9 @@ declare
   assess_a uuid; assess_b uuid; subj_a uuid; gscore_a uuid; pct numeric;
   assess_c uuid; gscore_b uuid; ue uuid := gen_random_uuid(); mem_e uuid; role_viewer uuid; pe_e uuid;
   room_a uuid; entry_a uuid; section_b2 uuid; section_c2 uuid; room_b2 uuid; entry_b2 uuid;
+  fee_a uuid; disc_a uuid; inv_a uuid; inv_b uuid; pay_a uuid; amt numeric;
+  inv_c uuid; inv_d uuid; pay_b uuid; yr_closed uuid; fee_b2 uuid;
+  key_a uuid := gen_random_uuid(); key_b uuid := gen_random_uuid();
 begin
   insert into public.user_accounts (id, email) values
     (admin_id, 'admin@test.madrasti'), (ua, 'owner-a@test.madrasti'), (ub, 'owner-b@test.madrasti'), (uc, 'manager-c@test.madrasti');
@@ -460,7 +463,7 @@ begin
     execute 'set local role authenticated';
     begin
       insert into public.organization_features (organization_id, feature_key, enabled)
-      values (org_a, 'finance', true); ok := false;
+      values (org_a, 'hr', true); ok := false;
     exception when others then ok := (sqlerrm = 'FEATURE_UNAVAILABLE'); end;
     if not ok then raise exception 'T14w unavailable feature enabled'; end if; passed := passed + 1;
     execute 'reset role';
@@ -1512,6 +1515,225 @@ begin
   execute 'reset role';
   update public.organization_features set enabled = true
    where organization_id = org_a and feature_key = 'timetable';
+
+
+  -- ===== 19. Phase 11 fees and finance (re-founded on int10)
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  if not public.has_permission(org_a, 'finance.manage') then raise exception 'T19 owner lacks finance.manage'; end if; passed := passed + 1;
+  if not public.finance_feature_enabled(org_a) then raise exception 'T19a finance feature not seeded on'; end if; passed := passed + 1;
+  fee_a := public.save_fee_item(org_a, null, null, null, yr_a, 'رسوم دراسية', 'TUITION', 'tuition', 1000);
+  begin
+    perform public.save_fee_item(org_a, null, null, null, yr_a, 'مكرر', 'TUITION', 'tuition', 5);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'FEE_CODE_TAKEN'); end;
+  if not ok then raise exception 'T19b duplicate fee code accepted'; end if; passed := passed + 1;
+  disc_a := public.save_student_discount(org_a, null, student_a, yr_a, 'percent', 10, 'منحة تفوق');
+  inv_a := public.create_student_invoice(org_a, student_a, yr_a, term_a,
+    jsonb_build_array(jsonb_build_object('fee_item_id', fee_a, 'quantity', 1)),
+    3, current_date - 40, 1, true, null);
+  select total into amt from public.student_invoices where id = inv_a;
+  if amt <> 900 then raise exception 'T19c discount total wrong (%)', amt; end if; passed := passed + 1;
+  select count(*) into n from public.invoice_installments where invoice_id = inv_a;
+  if n <> 3 then raise exception 'T19d installments missing'; end if; passed := passed + 1;
+  select (finance_summary(org_a, yr_a) ->> 'overdue_total')::numeric into amt;
+  if amt <> 600 then raise exception 'T19e overdue total wrong (%)', amt; end if; passed := passed + 1;
+  begin
+    perform public.record_student_payment(inv_a, 901, 'cash', null, current_date);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'PAYMENT_EXCEEDS_BALANCE'); end;
+  if not ok then raise exception 'T19f overpayment accepted'; end if; passed := passed + 1;
+  pay_a := public.record_student_payment(inv_a, 300, 'cash', null, current_date);
+  select balance into amt from public.student_invoices where id = inv_a;
+  if amt <> 600 then raise exception 'T19g balance after payment wrong (%)', amt; end if; passed := passed + 1;
+  select count(*) into n from public.invoice_installments
+   where invoice_id = inv_a and seq = 1 and status = 'paid';
+  if n <> 1 then raise exception 'T19h FIFO allocation failed'; end if; passed := passed + 1;
+  begin
+    perform public.cancel_student_invoice(inv_a, 'خطأ');
+    ok := false;
+  exception when others then ok := (sqlerrm = 'INVOICE_HAS_PAYMENTS'); end;
+  if not ok then raise exception 'T19i cancel with payments accepted'; end if; passed := passed + 1;
+  begin perform public.void_student_payment(pay_a, ''); ok := false;
+  exception when others then ok := (sqlerrm = 'CORRECTION_REASON_REQUIRED'); end;
+  if not ok then raise exception 'T19j void without reason accepted'; end if; passed := passed + 1;
+  perform public.void_student_payment(pay_a, 'إيصال مكرر');
+  select balance into amt from public.student_invoices where id = inv_a;
+  if amt <> 900 then raise exception 'T19k balance after void wrong (%)', amt; end if; passed := passed + 1;
+  select count(*) into n from public.finance_corrections
+   where entity_id = pay_a and action = 'void';
+  if n <> 1 then raise exception 'T19l void audit missing'; end if; passed := passed + 1;
+  pay_a := public.record_student_payment(inv_a, 900, 'bank_transfer', 'REF-1', current_date);
+  select count(*) into n from public.student_invoices where id = inv_a and status = 'paid' and balance = 0;
+  if n <> 1 then raise exception 'T19m full payment did not settle invoice'; end if; passed := passed + 1;
+  inv_b := public.create_student_invoice(org_a, student_a, yr_a, term_a,
+    jsonb_build_array(jsonb_build_object('description', 'نشاط', 'quantity', 1, 'unit_amount', 50)),
+    1, current_date, 1, true, null);
+  perform public.cancel_student_invoice(inv_b, 'أُلغي النشاط');
+  select count(*) into n from public.student_invoices where id = inv_b and status = 'cancelled';
+  if n <> 1 then raise exception 'T19n cancel failed'; end if; passed := passed + 1;
+  begin
+    insert into public.student_invoices (organization_id, branch_id, student_id, academic_year_id,
+      invoice_number, currency_code, subtotal, total, balance)
+    values (org_a, br_a1, student_a, yr_a, 'INV-FAKE', 'SDG', 1, 1, 1);
+    ok := false;
+  exception when others then ok := true; end;
+  if not ok then raise exception 'T19o direct invoice insert allowed'; end if; passed := passed + 1;
+  execute 'reset role';
+
+  perform set_config('request.jwt.claims', json_build_object('sub', ub, 'email', 'owner-b@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  select count(*) into n from public.student_invoices where organization_id = org_a;
+  if n <> 0 then raise exception 'T19p owner B reads invoices of A'; end if; passed := passed + 1;
+  select count(*) into n from public.student_payments where organization_id = org_a;
+  if n <> 0 then raise exception 'T19q owner B reads payments of A'; end if; passed := passed + 1;
+  begin
+    perform public.record_student_payment(inv_a, 1, 'cash', null, current_date);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+  if not ok then raise exception 'T19r owner B collected on invoice of A'; end if; passed := passed + 1;
+  execute 'reset role';
+
+  -- ===== 20. Finance integrity (agent-7 slice): installments,
+  -- idempotency, rounding, numbering
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  inv_c := public.create_student_invoice(org_a, student_a2, yr_a, term_a,
+    jsonb_build_array(jsonb_build_object('description', 'رمزي', 'quantity', 1, 'unit_amount', 0.03)),
+    60, current_date, 1, true, null);
+  select coalesce(sum(amount), 0) into amt from public.invoice_installments where invoice_id = inv_c;
+  if amt <> 0.03 then raise exception 'T20 installments sum % <> total', amt; end if; passed := passed + 1;
+  select count(*) into n from public.invoice_installments
+   where invoice_id = inv_c and amount < 0;
+  if n <> 0 then raise exception 'T20b negative installment created'; end if; passed := passed + 1;
+  select count(*) into n from public.invoice_installments
+   where invoice_id = inv_c and amount = 0 and status = 'paid';
+  if n <> 57 then raise exception 'T20c zero installments not settled (%)', n; end if; passed := passed + 1;
+  inv_c := public.create_student_invoice(org_a, student_a2, yr_a, term_a,
+    jsonb_build_array(jsonb_build_object('description', 'نشاط', 'quantity', 1, 'unit_amount', 100)),
+    1, current_date, 1, true, null, key_a);
+  inv_d := public.create_student_invoice(org_a, student_a2, yr_a, term_a,
+    jsonb_build_array(jsonb_build_object('description', 'نشاط', 'quantity', 1, 'unit_amount', 100)),
+    1, current_date, 1, true, null, key_a);
+  if inv_c <> inv_d then raise exception 'T20d retried invoice billed twice'; end if; passed := passed + 1;
+  begin
+    perform public.create_student_invoice(org_a, student_a2, yr_a, term_a,
+      jsonb_build_array(jsonb_build_object('description', 'نشاط', 'quantity', 1, 'unit_amount', 101)),
+      1, current_date, 1, true, null, key_a);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'IDEMPOTENCY_KEY_REUSED'); end;
+  if not ok then raise exception 'T20e idempotency key reused with new total'; end if; passed := passed + 1;
+  pay_b := public.record_student_payment(inv_c, 40, 'cash', null, current_date, key_b);
+  if public.record_student_payment(inv_c, 40, 'cash', null, current_date, key_b) <> pay_b then
+    raise exception 'T20f retried payment collected twice';
+  end if; passed := passed + 1;
+  select balance into amt from public.student_invoices where id = inv_c;
+  if amt <> 60 then raise exception 'T20g balance after idempotent payment %', amt; end if; passed := passed + 1;
+  begin
+    perform public.record_student_payment(inv_c, 41, 'cash', null, current_date, key_b);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'IDEMPOTENCY_KEY_REUSED'); end;
+  if not ok then raise exception 'T20h payment key reused with new amount'; end if; passed := passed + 1;
+  begin perform public.record_student_payment(inv_c, 0.001, 'cash', null, current_date); ok := false;
+  exception when others then ok := (sqlerrm = 'INVALID_PAYMENT'); end;
+  if not ok then raise exception 'T20i sub-cent payment accepted'; end if; passed := passed + 1;
+  begin perform public.save_fee_item(org_a, null, null, null, yr_a, 'رمزي', 'TINY', 'other', 0.001); ok := false;
+  exception when others then ok := (sqlerrm = 'INVALID_FEE_ITEM'); end;
+  if not ok then raise exception 'T20j sub-cent fee item accepted'; end if; passed := passed + 1;
+  begin perform public.save_student_discount(org_a, null, student_a2, yr_a, 'percent', 0.001, 'رمزي'); ok := false;
+  exception when others then ok := (sqlerrm = 'INVALID_DISCOUNT'); end;
+  if not ok then raise exception 'T20k sub-cent discount accepted'; end if; passed := passed + 1;
+  inv_d := public.create_student_invoice(org_a, student_a2, yr_a, term_a,
+    jsonb_build_array(jsonb_build_object('description', 'كتب', 'quantity', 3, 'unit_amount', 10.005)),
+    1, current_date, 1, true, null);
+  select count(*) into n from public.invoice_lines
+   where invoice_id = inv_d and amount = quantity * unit_amount;
+  if n <> 1 then raise exception 'T20l line amount disagrees with quantity x unit'; end if; passed := passed + 1;
+  disc_a := public.save_student_discount(org_a, null, student_a2, yr_a, 'percent', 100, 'منحة كاملة');
+  inv_d := public.create_student_invoice(org_a, student_a2, yr_a, term_a,
+    jsonb_build_array(jsonb_build_object('description', 'رسوم', 'quantity', 1, 'unit_amount', 50)),
+    2, current_date, 1, true, null);
+  select count(*) into n from public.student_invoices
+   where id = inv_d and status = 'paid' and balance = 0;
+  if n <> 1 then raise exception 'T20m fully discounted invoice not settled'; end if; passed := passed + 1;
+  perform public.set_discount_status(disc_a, 'inactive');
+  select (finance_summary(org_a, yr_a) ->> 'invoiced_total')::numeric into amt;
+  inv_d := public.create_student_invoice(org_a, student_a2, yr_a, term_a,
+    jsonb_build_array(jsonb_build_object('description', 'مسودة', 'quantity', 1, 'unit_amount', 777)),
+    1, current_date, 1, false, null);
+  if (finance_summary(org_a, yr_a) ->> 'invoiced_total')::numeric <> amt then
+    raise exception 'T20n draft invoice inflates invoiced total';
+  end if; passed := passed + 1;
+  insert into public.academic_years (organization_id, name, code, starts_on, ends_on, status)
+  values (org_a, 'عام مغلق', 'CLOSED1', current_date - 400, current_date - 40, 'closed')
+  returning id into yr_closed;
+  begin
+    perform public.create_student_invoice(org_a, student_a2, yr_closed, null,
+      jsonb_build_array(jsonb_build_object('description', 'قديم', 'quantity', 1, 'unit_amount', 10)),
+      1, current_date, 1, true, null);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'ACADEMIC_YEAR_CLOSED'); end;
+  if not ok then raise exception 'T20o invoice issued into a closed year'; end if; passed := passed + 1;
+  select count(*) into n from (
+    select invoice_number from public.student_invoices where organization_id = org_a
+     group by invoice_number having count(*) > 1) dup;
+  if n <> 0 then raise exception 'T20p duplicate invoice numbers'; end if; passed := passed + 1;
+  execute 'reset role';
+
+  -- ===== 21. Separation of duties, branch hijack, feature gate
+  insert into public.user_permission_overrides
+    (organization_id, membership_id, permission_key, effect, branch_id)
+  values (org_a, mem_c, 'finance.correct', 'grant', br_a1);
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  inv_b := public.create_student_invoice(org_a, student_a2, yr_a, term_a,
+    jsonb_build_array(jsonb_build_object('description', 'فصل مهام', 'quantity', 1, 'unit_amount', 20)),
+    1, current_date, 1, true, null);
+  begin
+    perform public.cancel_student_invoice(inv_b, 'ذاتي');
+    ok := false;
+  exception when others then ok := (sqlerrm = 'CORRECTOR_MUST_DIFFER'); end;
+  if not ok then raise exception 'T21 creator cancelled own invoice despite another holder'; end if; passed := passed + 1;
+  pay_b := public.record_student_payment(inv_b, 20, 'cash', null, current_date);
+  begin
+    perform public.void_student_payment(pay_b, 'ذاتي');
+    ok := false;
+  exception when others then ok := (sqlerrm = 'CORRECTOR_MUST_DIFFER'); end;
+  if not ok then raise exception 'T21b collector voided own receipt despite another holder'; end if; passed := passed + 1;
+  fee_b2 := public.save_fee_item(org_a, null, br_a2, null, yr_a, 'رسوم فرع٢', 'BR2FEE', 'other', 10);
+  execute 'reset role';
+  perform set_config('request.jwt.claims', json_build_object('sub', uc, 'email', 'manager-c@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  perform public.void_student_payment(pay_b, 'مراجعة مدير الفرع');
+  passed := passed + 1;
+  begin
+    perform public.save_fee_item(org_a, fee_b2, br_a1, null, yr_a, 'رسوم فرع٢', 'BR2FEE', 'other', 10);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+  if not ok then raise exception 'T21d branch manager hijacked other-branch fee item'; end if; passed := passed + 1;
+  execute 'reset role';
+  delete from public.user_permission_overrides
+   where membership_id = mem_c and permission_key = 'finance.correct';
+
+  update public.organization_features set enabled = false
+   where organization_id = org_a and feature_key = 'finance';
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  select count(*) into n from public.student_invoices where organization_id = org_a;
+  if n <> 0 then raise exception 'T21e disabled feature still readable'; end if; passed := passed + 1;
+  begin
+    perform public.save_fee_item(org_a, null, null, null, yr_a, 'معطل', 'OFF1', 'other', 10);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'FEATURE_NOT_ENABLED'); end;
+  if not ok then raise exception 'T21f disabled feature still writable'; end if; passed := passed + 1;
+  begin
+    perform public.finance_summary(org_a, yr_a);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'FEATURE_NOT_ENABLED'); end;
+  if not ok then raise exception 'T21g disabled feature summary readable'; end if; passed := passed + 1;
+  execute 'reset role';
+  update public.organization_features set enabled = true
+   where organization_id = org_a and feature_key = 'finance';
 
 
   raise exception 'TESTS_PASSED % (all changes rolled back)', passed;

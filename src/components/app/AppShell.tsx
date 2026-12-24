@@ -26,6 +26,7 @@ import {
   ShieldCheck,
   Sun,
   Users,
+  Wallet,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -93,6 +94,7 @@ export function AppShell({
         { to: "/org/attendance", key: "nav.attendance", icon: ClipboardCheck },
         { to: "/org/grades", key: "nav.grades", icon: Award },
         { to: "/org/timetable", key: "nav.timetable", icon: CalendarDays },
+        { to: "/org/fees", key: "nav.fees", icon: Wallet },
         { to: "/org/registration", key: "nav.registration", icon: Hash },
         { to: "/org/subscription", key: "nav.subscription", icon: CreditCard },
         { to: "/org/audit", key: "nav.audit", icon: ScrollText },

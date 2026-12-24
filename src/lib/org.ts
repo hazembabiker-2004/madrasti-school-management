@@ -51,6 +51,11 @@ export const ORG_PERMS = {
   gradesCorrect: "grades.correct",
   timetableView: "timetable.view",
   timetableManage: "timetable.manage",
+  financeView: "finance.view",
+  financeManage: "finance.manage",
+  financeInvoice: "finance.invoice",
+  financeCollect: "finance.collect",
+  financeCorrect: "finance.correct",
 } as const;
 
 export type OrgPerm = (typeof ORG_PERMS)[keyof typeof ORG_PERMS];
