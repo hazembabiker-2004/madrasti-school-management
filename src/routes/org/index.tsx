@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Building2, GitBranch, Network, Settings2, Zap } from "lucide-react";
+import { GitBranch, Network, Settings2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -9,9 +9,11 @@ import {
   LoadingState,
   type FirstRunStep,
 } from "@/components/app/states";
+import { QuickActions, type QuickAction } from "@/components/app/dashboard-ui";
 import { RequireOrg } from "@/components/org/RequireOrg";
 import { OrgStatusBadge, StatCard } from "@/components/platform/shared";
 import { Button } from "@/components/ui/button";
+import { formatPercent, initials, sharePercent } from "@/lib/dashboard";
 import { hasPerm, ORG_PERMS } from "@/lib/org";
 import { branchesOptions, departmentsOptions, orgProfileOptions } from "@/lib/org-api";
 import { orgName, usePrefs } from "@/lib/prefs";
@@ -95,8 +97,11 @@ function OrgHome({ orgId }: { orgId: string }) {
     <div className="space-y-6">
       <section className="notebook-surface p-6">
         <div className="flex flex-wrap items-center gap-3">
-          <span className="stamp-outline grid size-11 place-items-center text-primary">
-            <Building2 className="size-5" aria-hidden />
+          <span
+            className="stamp-outline grid size-11 shrink-0 place-items-center font-bold text-primary"
+            aria-hidden
+          >
+            {initials(orgName(organization, lang))}
           </span>
           <div className="min-w-0">
             <h2 className="truncate text-xl font-bold">{orgName(organization, lang)}</h2>
@@ -119,6 +124,19 @@ function OrgHome({ orgId }: { orgId: string }) {
               icon={GitBranch}
               label={t("org.branchesActive")}
               value={branchRows.filter((b) => b.status === "active").length}
+              hint={
+                branchRows.length > 0
+                  ? t("org.activeShare", {
+                      percent: formatPercent(
+                        sharePercent(
+                          branchRows.filter((b) => b.status === "active").length,
+                          branchRows.length,
+                        ),
+                        lang,
+                      ),
+                    })
+                  : undefined
+              }
             />
             <StatCard icon={GitBranch} label={t("org.branchesTotal")} value={branchRows.length} />
           </>
@@ -129,6 +147,19 @@ function OrgHome({ orgId }: { orgId: string }) {
               icon={Network}
               label={t("org.departmentsActive")}
               value={departmentRows.filter((d) => d.status === "active").length}
+              hint={
+                departmentRows.length > 0
+                  ? t("org.activeShare", {
+                      percent: formatPercent(
+                        sharePercent(
+                          departmentRows.filter((d) => d.status === "active").length,
+                          departmentRows.length,
+                        ),
+                        lang,
+                      ),
+                    })
+                  : undefined
+              }
             />
             <StatCard
               icon={Network}
@@ -139,38 +170,41 @@ function OrgHome({ orgId }: { orgId: string }) {
         ) : null}
       </div>
 
-      <section className="notebook-surface p-6">
-        <h2 className="mb-4 flex items-center gap-2 font-bold">
-          <span className="stamp-outline grid size-9 place-items-center text-primary">
-            <Zap className="size-4" aria-hidden />
-          </span>
-          {t("org.quickActions")}
-        </h2>
-        <div className="flex flex-wrap gap-3">
-          <Button asChild variant="outline">
-            <Link to="/org/profile">
-              <Settings2 className="size-4" aria-hidden />
-              {t("org.openProfile")}
-            </Link>
-          </Button>
-          {canBranches ? (
-            <Button asChild variant="outline">
-              <Link to="/org/branches">
-                <GitBranch className="size-4" aria-hidden />
-                {t("org.openBranches")}
-              </Link>
-            </Button>
-          ) : null}
-          {canDepartments ? (
-            <Button asChild variant="outline">
-              <Link to="/org/departments">
-                <Network className="size-4" aria-hidden />
-                {t("org.openDepartments")}
-              </Link>
-            </Button>
-          ) : null}
-        </div>
-      </section>
+      <QuickActions
+        title={t("org.quickActions")}
+        actions={[
+          {
+            key: "profile",
+            icon: Settings2,
+            label: t("org.openProfile"),
+            hint: t("org.profileHint"),
+            to: "/org/profile",
+            primary: true,
+          },
+          ...(canBranches
+            ? [
+                {
+                  key: "branches",
+                  icon: GitBranch,
+                  label: t("org.openBranches"),
+                  hint: t("org.branchesHint"),
+                  to: "/org/branches",
+                } satisfies QuickAction,
+              ]
+            : []),
+          ...(canDepartments
+            ? [
+                {
+                  key: "departments",
+                  icon: Network,
+                  label: t("org.openDepartments"),
+                  hint: t("org.departmentsHint"),
+                  to: "/org/departments",
+                } satisfies QuickAction,
+              ]
+            : []),
+        ]}
+      />
     </div>
   );
 }
