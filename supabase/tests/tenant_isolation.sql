@@ -13,6 +13,7 @@ declare
   org_c uuid; plan_custom uuid; sess_p uuid;
   assess_a uuid; assess_b uuid; subj_a uuid; gscore_a uuid; pct numeric;
   assess_c uuid; gscore_b uuid; ue uuid := gen_random_uuid(); mem_e uuid; role_viewer uuid; pe_e uuid;
+  room_a uuid; entry_a uuid; section_b2 uuid; section_c2 uuid; room_b2 uuid; entry_b2 uuid;
 begin
   insert into public.user_accounts (id, email) values
     (admin_id, 'admin@test.madrasti'), (ua, 'owner-a@test.madrasti'), (ub, 'owner-b@test.madrasti'), (uc, 'manager-c@test.madrasti');
@@ -1357,6 +1358,160 @@ begin
   execute 'reset role';
   update public.organization_features set enabled = true
    where organization_id = org_a and feature_key = 'grades';
+
+
+  -- ===== 18. Phase 10 timetable (re-founded on int9)
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  if not public.has_permission(org_a, 'timetable.manage') then raise exception 'T18 owner lacks timetable.manage'; end if; passed := passed + 1;
+  if not public.timetable_feature_enabled(org_a) then raise exception 'T18a timetable feature not seeded on'; end if; passed := passed + 1;
+  room_a := public.save_timetable_room(org_a, null, br_a1, 'قاعة العلوم', 'LAB-1', 40);
+  entry_a := public.save_timetable_entry(org_a, null, section_a, subj_a, staff_a, room_a, term_a, 0, 1);
+  begin
+    perform public.save_timetable_entry(org_a, null, section_a, subj_a, null, null, term_a, 0, 1);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'TIMETABLE_SECTION_CONFLICT'); end;
+  if not ok then raise exception 'T18b section conflict accepted'; end if; passed := passed + 1;
+  insert into public.class_sections (organization_id, branch_id, grade_level_id, academic_year_id, name, code)
+  select org_a, br_a1, grade_level_id, yr_a, 'شعبة ب', 'B2' from public.class_sections where id = section_a
+  returning id into section_b2;
+  begin
+    perform public.save_timetable_entry(org_a, null, section_b2, subj_a, staff_a, null, term_a, 0, 1);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'TIMETABLE_TEACHER_CONFLICT'); end;
+  if not ok then raise exception 'T18c teacher conflict accepted'; end if; passed := passed + 1;
+  begin
+    perform public.save_timetable_entry(org_a, null, section_b2, subj_a, null, room_a, term_a, 0, 1);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'TIMETABLE_ROOM_CONFLICT'); end;
+  if not ok then raise exception 'T18d room conflict accepted'; end if; passed := passed + 1;
+  begin
+    perform public.save_timetable_entry(org_a, null, section_b2, subj_a, null, null, term_a, 7, 1);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'INVALID_SLOT'); end;
+  if not ok then raise exception 'T18e invalid day accepted'; end if; passed := passed + 1;
+  perform public.move_timetable_entry(entry_a, 1, 2);
+  select count(*) into n from public.timetable_entries
+   where id = entry_a and day_of_week = 1 and period = 2 and status = 'active';
+  if n <> 1 then raise exception 'T18f drag move failed'; end if; passed := passed + 1;
+  begin
+    insert into public.timetable_entries
+      (organization_id, branch_id, class_section_id, subject_id, academic_year_id, academic_term_id, day_of_week, period)
+    values (org_a, br_a1, section_a, subj_a, yr_a, term_a, 2, 1);
+    ok := false;
+  exception when others then ok := true; end;
+  if not ok then raise exception 'T18g direct entry insert allowed'; end if; passed := passed + 1;
+  -- a room with live lessons cannot be deactivated or moved to another branch
+  begin
+    perform public.set_timetable_room_status(room_a, 'inactive');
+    ok := false;
+  exception when others then ok := (sqlerrm = 'ROOM_IN_USE'); end;
+  if not ok then raise exception 'T18h room in use deactivated'; end if; passed := passed + 1;
+  begin
+    perform public.save_timetable_room(org_a, room_a, br_a2, 'قاعة العلوم', 'LAB-1', 40);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'ROOM_IN_USE'); end;
+  if not ok then raise exception 'T18i room in use moved across branches'; end if; passed := passed + 1;
+  -- explicit clock-time overlap across periods conflicts for the teacher
+  perform public.save_timetable_entry(org_a, entry_a, section_a, subj_a, staff_a, room_a,
+    term_a, 1, 2, '08:00'::time, '08:45'::time, null);
+  begin
+    perform public.save_timetable_entry(org_a, null, section_b2, subj_a, staff_a, null,
+      term_a, 1, 3, '08:30'::time, '09:15'::time, null);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'TIMETABLE_TEACHER_CONFLICT'); end;
+  if not ok then raise exception 'T18j clock-time teacher overlap accepted'; end if; passed := passed + 1;
+  perform public.remove_timetable_entry(entry_a);
+  entry_a := public.save_timetable_entry(org_a, null, section_a, subj_a, staff_a, room_a, term_a, 1, 2);
+  passed := passed + 1;
+  -- second-branch fixtures for hijack checks
+  insert into public.class_sections (organization_id, branch_id, grade_level_id, academic_year_id, name, code)
+  select org_a, br_a2, grade_level_id, yr_a, 'شعبة فرع٢', 'C2' from public.class_sections where id = section_a
+  returning id into section_c2;
+  room_b2 := public.save_timetable_room(org_a, null, br_a2, 'قاعة فرع٢', 'LAB-2', 30);
+  entry_b2 := public.save_timetable_entry(org_a, null, section_c2, subj_a, null, room_b2, term_a, 0, 1);
+  execute 'reset role';
+
+  -- entry teacher (role scoped to the other branch) reads own lesson, cannot manage
+  perform set_config('request.jwt.claims', json_build_object('sub', ud, 'email', 'teacher-d@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  if not public.is_timetable_teacher(org_a, entry_a) then
+    raise exception 'T18k timetable teacher link not detected'; end if; passed := passed + 1;
+  select count(*) into n from public.timetable_entries where id = entry_a;
+  if n <> 1 then raise exception 'T18l teacher cannot read own lesson'; end if; passed := passed + 1;
+  begin perform public.remove_timetable_entry(entry_a); ok := false;
+  exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+  if not ok then raise exception 'T18m teacher removed a lesson'; end if; passed := passed + 1;
+  execute 'reset role';
+  -- an explicit branch deny stops the teacher read path
+  insert into public.user_permission_overrides (organization_id, membership_id, permission_key, effect, branch_id)
+  values (org_a, mem_d, 'timetable.view', 'deny', br_a1);
+  perform set_config('request.jwt.claims', json_build_object('sub', ud, 'email', 'teacher-d@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  if public.can_timetable(org_a, br_a1, entry_a, 'timetable.view') then
+    raise exception 'T18n branch deny did not stop teacher timetable path'; end if; passed := passed + 1;
+  select count(*) into n from public.timetable_entries where id = entry_a;
+  if n <> 0 then raise exception 'T18o denied teacher still reads lesson'; end if; passed := passed + 1;
+  execute 'reset role';
+  delete from public.user_permission_overrides
+   where membership_id = mem_d and permission_key = 'timetable.view';
+
+  -- branch manager of br_a1 cannot hijack br_a2 entry/room into br_a1
+  perform set_config('request.jwt.claims', json_build_object('sub', uc, 'email', 'manager-c@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  begin
+    perform public.save_timetable_entry(org_a, entry_b2, section_a, subj_a, null, null, term_a, 2, 1);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+  if not ok then raise exception 'T18p branch manager hijacked other-branch entry'; end if; passed := passed + 1;
+  begin
+    perform public.save_timetable_room(org_a, room_b2, br_a1, 'قاعة فرع٢', 'LAB-2', 30);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+  if not ok then raise exception 'T18q branch manager hijacked other-branch room'; end if; passed := passed + 1;
+  execute 'reset role';
+
+  -- cross-tenant: owner B sees and creates nothing in A
+  perform set_config('request.jwt.claims', json_build_object('sub', ub, 'email', 'owner-b@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  select count(*) into n from public.timetable_entries where organization_id = org_a;
+  if n <> 0 then raise exception 'T18r owner B reads timetable of A'; end if; passed := passed + 1;
+  select count(*) into n from public.timetable_rooms where organization_id = org_a;
+  if n <> 0 then raise exception 'T18s owner B reads rooms of A'; end if; passed := passed + 1;
+  begin
+    perform public.save_timetable_entry(org_a, null, section_a, subj_a, null, null, term_a, 3, 1);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+  if not ok then raise exception 'T18t owner B created entry in A'; end if; passed := passed + 1;
+  execute 'reset role';
+
+  -- lifecycle: a closed term rejects new entries
+  update public.academic_terms set status = 'closed' where id = term_a;
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  begin
+    perform public.save_timetable_entry(org_a, null, section_a, subj_a, null, null, term_a, 4, 1);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'TERM_CLOSED'); end;
+  if not ok then raise exception 'T18u entry in closed term accepted'; end if; passed := passed + 1;
+  execute 'reset role';
+  update public.academic_terms set status = 'active' where id = term_a;
+
+  -- feature gate: disabling timetable stops reads and writes
+  update public.organization_features set enabled = false
+   where organization_id = org_a and feature_key = 'timetable';
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  select count(*) into n from public.timetable_entries where organization_id = org_a;
+  if n <> 0 then raise exception 'T18v disabled feature still readable'; end if; passed := passed + 1;
+  begin
+    perform public.save_timetable_entry(org_a, null, section_a, subj_a, null, null, term_a, 4, 1);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'FEATURE_NOT_ENABLED'); end;
+  if not ok then raise exception 'T18w disabled feature still writable'; end if; passed := passed + 1;
+  execute 'reset role';
+  update public.organization_features set enabled = true
+   where organization_id = org_a and feature_key = 'timetable';
 
 
   raise exception 'TESTS_PASSED % (all changes rolled back)', passed;
