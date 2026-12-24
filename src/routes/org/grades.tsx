@@ -1191,7 +1191,7 @@ function Results({ orgId, sectionId, setSectionId, termId, setTermId }: PickerPr
       ) : ranked.length === 0 ? (
         <EmptyState title={t("grades.emptyResults")} hint={t("grades.emptyResultsHint")} />
       ) : selected ? (
-        <div className="space-y-4 notebook-surface p-6">
+        <div className="space-y-4 notebook-surface ledger-margin p-6">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-4">
             <div>
               <h2 className="text-xl font-bold">{t("grades.reportCard")}</h2>
@@ -1255,6 +1255,7 @@ function Results({ orgId, sectionId, setSectionId, termId, setTermId }: PickerPr
               </TableRow>
             </TableBody>
           </Table>
+          <p className="sign-line mt-10 text-xs text-muted-foreground">{t("common.signature")}</p>
         </div>
       ) : (
         <div className="space-y-3">

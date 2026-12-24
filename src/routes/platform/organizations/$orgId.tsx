@@ -83,7 +83,7 @@ function Card({
   return (
     <section className="notebook-surface p-6">
       <h2 className="mb-4 flex items-center gap-2 font-bold">
-        <span className="grid size-9 place-items-center rounded-xl bg-accent text-accent-foreground">
+        <span className="stamp-outline grid size-9 place-items-center text-primary">
           <Icon className="size-4" aria-hidden />
         </span>
         {title}

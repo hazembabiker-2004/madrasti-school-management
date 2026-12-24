@@ -119,6 +119,17 @@ export type InvoiceLineDraft = {
 };
 
 /** Round to 2 decimals the way numeric(14,2) does (half away from zero). */
+/**
+ * True when a typed amount carries more than two decimal places.
+ * The server rejects sub-cent amounts (never rounds them silently),
+ * so the client refuses them first with the same contract. String
+ * based: Number("10.005") is not exactly representable.
+ */
+export function hasSubCentPrecision(raw: string): boolean {
+  const decimals = /^[+-]?\d*\.(\d+)$/.exec(raw.trim())?.[1] ?? "";
+  return decimals.length > 2 && /[1-9]/.test(decimals.slice(2));
+}
+
 export function roundMoney(value: number): number {
   return Math.round(value * 100 + 1e-6) / 100;
 }
@@ -253,7 +264,12 @@ export function validateFeeItem(input: {
   if (!(FEE_CATEGORIES as readonly string[]).includes(input.category))
     errors["category"] = "category";
   const amount = Number(input.amount);
-  if (!Number.isFinite(amount) || roundMoney(amount) <= 0 || roundMoney(amount) > 100_000_000)
+  if (
+    !Number.isFinite(amount) ||
+    hasSubCentPrecision(input.amount) ||
+    roundMoney(amount) <= 0 ||
+    roundMoney(amount) > 100_000_000
+  )
     errors["amount"] = "amount";
   return errors;
 }
@@ -266,7 +282,8 @@ export function validateDiscount(input: {
   const errors: Record<string, string> = {};
   const value = Number(input.value);
   if (input.kind !== "percent" && input.kind !== "fixed") errors["kind"] = "kind";
-  if (!Number.isFinite(value) || roundMoney(value) <= 0) errors["value"] = "value";
+  if (!Number.isFinite(value) || hasSubCentPrecision(input.value) || roundMoney(value) <= 0)
+    errors["value"] = "value";
   if (input.kind === "percent" && roundMoney(value) > 100) errors["value"] = "value";
   if (input.kind === "fixed" && roundMoney(value) > 100_000_000) errors["value"] = "value";
   if (input.reason.trim().length < 1 || input.reason.trim().length > 300)
@@ -285,7 +302,12 @@ export function validatePayment(input: {
 }): Record<string, string> {
   const errors: Record<string, string> = {};
   const amount = Number(input.amount);
-  if (!Number.isFinite(amount) || roundMoney(amount) <= 0 || roundMoney(amount) > 100_000_000)
+  if (
+    !Number.isFinite(amount) ||
+    hasSubCentPrecision(input.amount) ||
+    roundMoney(amount) <= 0 ||
+    roundMoney(amount) > 100_000_000
+  )
     errors["amount"] = "amount";
   else if (roundMoney(amount) > input.balance) errors["amount"] = "exceeds";
   if (!(PAYMENT_METHODS as readonly string[]).includes(input.method)) errors["method"] = "method";
@@ -327,9 +349,19 @@ export function validateInvoiceDraft(input: {
     )
       errors["lines"] = "lineDescription";
     if (line.description.trim().length > 200) errors["lines"] = "lineDescription";
-    if (!Number.isFinite(qty) || roundMoney(qty) <= 0 || roundMoney(qty) > 10_000)
+    if (
+      !Number.isFinite(qty) ||
+      hasSubCentPrecision(line.quantity) ||
+      roundMoney(qty) <= 0 ||
+      roundMoney(qty) > 10_000
+    )
       errors["lines"] = "lineQuantity";
-    if (!Number.isFinite(unit) || roundMoney(unit) < 0 || roundMoney(unit) > 100_000_000)
+    if (
+      !Number.isFinite(unit) ||
+      hasSubCentPrecision(line.unitAmount) ||
+      roundMoney(unit) < 0 ||
+      roundMoney(unit) > 100_000_000
+    )
       errors["lines"] = "lineAmount";
   }
   if (!errors["lines"] && linesSubtotal(input.lines) <= 0) errors["lines"] = "linesRequired";

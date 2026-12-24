@@ -163,3 +163,110 @@ describe("wave-notebook remaining surfaces", () => {
     expect(read("expo/app.json")).toContain('"userInterfaceStyle": "automatic"');
   });
 });
+
+describe("wave-agents design audit: no generic residue", () => {
+  it("defaults branding to chalkboard and brass, never SaaS blue/violet", () => {
+    const phase5 = read("src/lib/phase5.ts");
+    expect(phase5).toContain('primaryColor: "#175c3a", accentColor: "#8a6414"');
+    expect(phase5).not.toContain("#1d4ed8");
+    expect(phase5).not.toContain("#7c3aed");
+  });
+
+  it("keeps notification severity on identity tokens, not the stock palette", () => {
+    const notifications = read("src/lib/notifications.ts");
+    expect(notifications).toContain('success: "bg-success/10 text-success"');
+    expect(notifications).toContain('warning: "bg-warning text-warning-foreground"');
+    expect(notifications).not.toContain("emerald-");
+    expect(notifications).not.toContain("amber-");
+  });
+
+  it("serves the last-resort error page as an Arabic RTL register sheet", () => {
+    const page = read("src/lib/error-page.ts");
+    expect(page).toContain('<html lang="ar" dir="rtl">');
+    expect(page).toContain("background: #f6f1e7");
+    expect(page).toContain("border-inline-start: 3px solid");
+    expect(page).toContain("border-block-end: 3px double #8a6414");
+    expect(page).not.toContain("#fafafa");
+    expect(page).not.toContain('lang="en"');
+  });
+
+  it("gives popovers the one notebook shadow and logical RTL spacing", () => {
+    for (const path of [
+      "src/components/ui/chart.tsx",
+      "src/components/ui/context-menu.tsx",
+      "src/components/ui/dropdown-menu.tsx",
+      "src/components/ui/menubar.tsx",
+      "src/components/ui/hover-card.tsx",
+      "src/components/ui/popover.tsx",
+      "src/components/ui/sheet.tsx",
+      "src/components/ui/sonner.tsx",
+    ]) {
+      const source = read(path);
+      expect(source).toContain("shadow-[var(--shadow-pop)]");
+      expect(source).not.toMatch(/shadow-(md|lg|xl)\b/);
+      expect(source).not.toContain("space-x-");
+    }
+    for (const path of [
+      "src/components/ui/context-menu.tsx",
+      "src/components/ui/dropdown-menu.tsx",
+      "src/components/ui/menubar.tsx",
+    ]) {
+      const source = read(path);
+      expect(source).not.toContain("pl-8");
+      expect(source).not.toContain("absolute left-2");
+    }
+    expect(read("expo/components/native/MenuButton.tsx")).toContain("absolute end-0");
+  });
+
+  it("prints a signature place on the receipt slip and the report card", () => {
+    expect(read("src/routes/org/fees.tsx")).toContain("sign-line");
+    const grades = read("src/routes/org/grades.tsx");
+    expect(grades).toContain("notebook-surface ledger-margin");
+    expect(grades).toContain("sign-line");
+  });
+
+  it("keeps the Expo notebook palette identical to the web tokens", () => {
+    const ui = read("expo/components/madrasti/ui.tsx");
+    expect(ui).toContain('muted: "#4f5d54"');
+    expect(ui).toContain('primary: "#7fbf97"');
+    expect(ui).toContain('text: "#ede8da"');
+    expect(ui).not.toContain("#7ac79b");
+    expect(ui).not.toContain("#ede6d6");
+  });
+});
+
+describe("wave-agents design audit: chips, warning ink, logical auto margins", () => {
+  it("marks dashboard sections with a stamp outline, not a tinted icon chip", () => {
+    for (const path of [
+      "src/routes/dashboard.tsx",
+      "src/routes/org/index.tsx",
+      "src/routes/platform/organizations/$orgId.tsx",
+    ]) {
+      const source = read(path);
+      expect(source).toContain("stamp-outline grid size-9");
+      expect(source).not.toContain("rounded-xl bg-accent");
+    }
+  });
+
+  it("inks warning icons in brass, never the pale warning ground", () => {
+    for (const path of ["src/routes/dashboard.tsx", "src/routes/org/index.tsx"]) {
+      const source = read(path);
+      expect(source).toContain('className="size-5 text-brass"');
+      expect(source).not.toContain("text-warning");
+    }
+  });
+
+  it("pushes menu shortcuts and chevrons with logical margins", () => {
+    for (const path of [
+      "src/components/ui/command.tsx",
+      "src/components/ui/context-menu.tsx",
+      "src/components/ui/dropdown-menu.tsx",
+      "src/components/ui/menubar.tsx",
+    ]) {
+      const source = read(path);
+      expect(source).toContain("ms-auto");
+      expect(source).not.toContain("ml-auto");
+    }
+    expect(read("src/components/ui/drawer.tsx")).not.toContain("tracking-tight");
+  });
+});

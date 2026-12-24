@@ -1,7 +1,7 @@
-import {
-  NotoSansArabic_400Regular,
-  NotoSansArabic_700Bold,
-} from "@expo-google-fonts/noto-sans-arabic";
+// Subpath imports: the package root re-exports all nine weights, which
+// would bundle ~1.7MB of fonts for the two weights actually used.
+import { NotoSansArabic_400Regular } from "@expo-google-fonts/noto-sans-arabic/400Regular";
+import { NotoSansArabic_700Bold } from "@expo-google-fonts/noto-sans-arabic/700Bold";
 import { useFonts } from "expo-font";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";

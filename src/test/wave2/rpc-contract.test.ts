@@ -218,7 +218,7 @@ const calledNames = [...new Set(calls.map((c) => c.name))].sort();
 
 describe("FE <-> RPC contract", () => {
   it("finds a substantial call surface in web + Expo (parser sanity)", () => {
-    expect(functions.size).toBe(117);
+    expect(functions.size).toBe(118);
     expect(tables.size).toBe(60);
     expect(calls.length).toBeGreaterThanOrEqual(80);
     expect(calledNames.length).toBeGreaterThanOrEqual(69);

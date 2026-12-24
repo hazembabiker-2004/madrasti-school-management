@@ -360,7 +360,7 @@ export const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
 export type Branding = { primaryColor: string; accentColor: string };
 
-export const DEFAULT_BRANDING: Branding = { primaryColor: "#1d4ed8", accentColor: "#7c3aed" };
+export const DEFAULT_BRANDING: Branding = { primaryColor: "#175c3a", accentColor: "#8a6414" };
 
 /** organization_settings.branding is free-form jsonb; read only known keys. */
 export function readBranding(value: unknown): Branding {

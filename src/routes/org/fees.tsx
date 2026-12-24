@@ -1277,6 +1277,9 @@ function PaymentsTab({
                   <span>{receipt.reference}</span>
                 </p>
               ) : null}
+              <p className="sign-line mt-8 text-xs text-muted-foreground">
+                {t("common.receivedBy")} · {t("common.signature")}
+              </p>
             </div>
             <DialogFooter className="print:hidden">
               <Button variant="outline" onClick={() => setReceipt(null)}>

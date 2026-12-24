@@ -33,7 +33,7 @@ function Card({
   return (
     <section className="notebook-surface p-6">
       <h2 className="mb-4 flex items-center gap-2 font-bold">
-        <span className="grid size-9 place-items-center rounded-xl bg-accent text-accent-foreground">
+        <span className="stamp-outline grid size-9 place-items-center text-primary">
           <Icon className="size-4" aria-hidden />
         </span>
         {title}
@@ -65,7 +65,7 @@ function DashboardPage() {
           {data.needs_setup ? (
             <section className="notebook-surface ledger-margin p-6">
               <h2 className="flex items-center gap-2 font-bold">
-                <TriangleAlert className="size-5 text-warning" aria-hidden />
+                <TriangleAlert className="size-5 text-brass" aria-hidden />
                 {t("dashboard.needsAttention")}
               </h2>
               <p className="mt-2 text-sm leading-6 text-muted-foreground">

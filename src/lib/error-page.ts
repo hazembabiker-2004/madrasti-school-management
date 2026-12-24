@@ -1,28 +1,32 @@
+// Last-resort server error page: no bundle, no fonts, no i18n runtime, so
+// it carries the «دفتر المدرسة» identity by hand — paper ground, ink text,
+// ledger margin at the start edge, brass double rule, chalkboard-green
+// action — and speaks Arabic first, like the rest of the product.
 export function renderErrorPage(): string {
   return `<!doctype html>
-<html lang="en">
+<html lang="ar" dir="rtl">
   <head>
     <meta charset="utf-8" />
-    <title>This page didn't load</title>
+    <title>مدرستي — لم تُحمَّل الصفحة</title>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <style>
-      body { font: 15px/1.5 system-ui, -apple-system, sans-serif; background: #fafafa; color: #111; display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1.5rem; }
-      .card { max-width: 28rem; width: 100%; text-align: center; padding: 2rem; }
-      h1 { font-size: 1.25rem; margin: 0 0 0.5rem; }
-      p { color: #4b5563; margin: 0 0 1.5rem; }
-      .actions { display: flex; gap: 0.5rem; justify-content: center; flex-wrap: wrap; }
-      a, button { padding: 0.5rem 1rem; border-radius: 0.375rem; font: inherit; cursor: pointer; text-decoration: none; border: 1px solid transparent; }
-      .primary { background: #111; color: #fff; }
-      .secondary { background: #fff; color: #111; border-color: #d1d5db; }
+      body { font: 15px/1.7 "IBM Plex Sans Arabic", system-ui, sans-serif; background: #f6f1e7; color: #1e2b26; display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1.5rem; }
+      .sheet { max-width: 28rem; width: 100%; background: #fffdf8; border: 1px solid #d8cfbb; border-inline-start: 3px solid #c98a72; border-radius: 0.625rem; padding: 2rem; }
+      h1 { font-size: 1.25rem; margin: 0 0 0.5rem; padding-block-end: 0.75rem; border-block-end: 3px double #8a6414; }
+      p { color: #4f5d54; margin: 1rem 0 1.5rem; }
+      .actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+      a, button { padding: 0.625rem 1rem; border-radius: 0.375rem; font: inherit; cursor: pointer; text-decoration: none; border: 1px solid transparent; }
+      .primary { background: #175c3a; color: #fffdf8; }
+      .secondary { background: #fffdf8; color: #1e2b26; border-color: #7a7261; }
     </style>
   </head>
   <body>
-    <div class="card">
-      <h1>This page didn't load</h1>
-      <p>Something went wrong on our end. You can try refreshing or head back home.</p>
+    <div class="sheet">
+      <h1>لم تُحمَّل الصفحة</h1>
+      <p>حدث خلل من جهتنا. جرّب التحديث أو عد إلى الصفحة الرئيسية.</p>
       <div class="actions">
-        <button class="primary" onclick="location.reload()">Try again</button>
-        <a class="secondary" href="/">Go home</a>
+        <button class="primary" onclick="location.reload()">حاول مرة أخرى</button>
+        <a class="secondary" href="/">العودة إلى الرئيسية</a>
       </div>
     </div>
   </body>

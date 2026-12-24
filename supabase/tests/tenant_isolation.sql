@@ -1894,12 +1894,13 @@ begin
   begin perform public.save_student_discount(org_a, null, student_a2, yr_a, 'percent', 0.001, 'رمزي'); ok := false;
   exception when others then ok := (sqlerrm = 'INVALID_DISCOUNT'); end;
   if not ok then raise exception 'T20k sub-cent discount accepted'; end if; passed := passed + 1;
-  inv_d := public.create_student_invoice(org_a, student_a2, yr_a, term_a,
-    jsonb_build_array(jsonb_build_object('description', 'كتب', 'quantity', 3, 'unit_amount', 10.005)),
-    1, current_date, 1, true, null);
-  select count(*) into n from public.invoice_lines
-   where invoice_id = inv_d and amount = quantity * unit_amount;
-  if n <> 1 then raise exception 'T20l line amount disagrees with quantity x unit'; end if; passed := passed + 1;
+  begin
+    perform public.create_student_invoice(org_a, student_a2, yr_a, term_a,
+      jsonb_build_array(jsonb_build_object('description', 'كتب', 'quantity', 3, 'unit_amount', 10.005)),
+      1, current_date, 1, true, null);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'INVALID_INVOICE_LINE'); end;
+  if not ok then raise exception 'T20l sub-cent invoice line rounded silently'; end if; passed := passed + 1;
   disc_a := public.save_student_discount(org_a, null, student_a2, yr_a, 'percent', 100, 'منحة كاملة');
   inv_d := public.create_student_invoice(org_a, student_a2, yr_a, term_a,
     jsonb_build_array(jsonb_build_object('description', 'رسوم', 'quantity', 1, 'unit_amount', 50)),
@@ -2367,6 +2368,131 @@ begin
     begin update public.grade_corrections set reason = 'عبث' where id = att_corr_id; ok := false;
     exception when others then ok := (sqlerrm = 'CORRECTIONS_IMMUTABLE'); end;
     if not ok then raise exception 'T26s grade correction updated'; end if; passed := passed + 1;
+  end;
+
+  -- ===== 27. P0/P1 corrective (20261224090000): sub-cent rejection,
+  -- fee-item catalog identity + grade/discount branch scope, source
+  -- feature gates, role audience reach, broadcast rate limit.
+  declare
+    stu27 uuid; inv27 uuid; fee27 uuid; grade27 uuid; role27 uuid;
+    mem_owner uuid; notif27 uuid;
+  begin
+    execute 'reset role';
+    update public.organization_features set enabled = true
+     where organization_id = org_a
+       and feature_key in ('finance', 'reports', 'notifications', 'academics');
+    select id into mem_owner from public.organization_memberships
+     where organization_id = org_a and user_id = ua;
+    insert into public.grade_levels (organization_id, stage_id, name, code, sort_order)
+    values (org_a, stage_a, 'الصف الثاني', 'G2', 2) returning id into grade27;
+    insert into public.roles (organization_id, scope, key, name_ar, name_en)
+    values (org_a, 'organization', 'empty_role27', 'دور فارغ', 'Empty role')
+    returning id into role27;
+    perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    stu27 := public.create_student(org_a, br_a1, 'طالب سبعة وعشرين', null, 'male', '2018-06-01');
+    begin
+      perform public.save_fee_item(org_a, null, null, null, yr_a, 'دقيق', 'SUBCENT', 'other', 10.005);
+      ok := false;
+    exception when others then ok := (sqlerrm = 'INVALID_FEE_ITEM'); end;
+    if not ok then raise exception 'T27 sub-cent fee item rounded silently'; end if; passed := passed + 1;
+    begin
+      perform public.save_student_discount(org_a, null, stu27, yr_a, 'fixed', 10.005, 'خصم دقيق');
+      ok := false;
+    exception when others then ok := (sqlerrm = 'INVALID_DISCOUNT'); end;
+    if not ok then raise exception 'T27b sub-cent discount rounded silently'; end if; passed := passed + 1;
+    begin
+      perform public.create_student_invoice(org_a, stu27, yr_a, term_a,
+        jsonb_build_array(jsonb_build_object('description', 'نشاط', 'quantity', 1, 'unit_amount', 10.005)),
+        1, current_date, 1, true, null);
+      ok := false;
+    exception when others then ok := (sqlerrm = 'INVALID_INVOICE_LINE'); end;
+    if not ok then raise exception 'T27c sub-cent invoice line rounded silently'; end if; passed := passed + 1;
+    -- Catalog identity: client price/description under a fee item are ignored.
+    inv27 := public.create_student_invoice(org_a, stu27, yr_a, term_a,
+      jsonb_build_array(jsonb_build_object(
+        'fee_item_id', fee_a, 'quantity', 1, 'unit_amount', 1, 'description', 'مزيف')),
+      1, current_date, 1, true, null);
+    select count(*) into n from public.invoice_lines
+     where invoice_id = inv27 and unit_amount = 1000 and description = 'رسوم دراسية';
+    if n <> 1 then raise exception 'T27d fee item price/description overridden by client'; end if; passed := passed + 1;
+    begin
+      perform public.record_student_payment(inv27, 10.005, 'cash', null, current_date);
+      ok := false;
+    exception when others then ok := (sqlerrm = 'INVALID_PAYMENT'); end;
+    if not ok then raise exception 'T27e sub-cent payment rounded silently'; end if; passed := passed + 1;
+    -- Grade-scoped fee item refused for a student enrolled in another grade.
+    fee27 := public.save_fee_item(org_a, null, null, grade27, yr_a, 'رسوم صف ثانٍ', 'G2FEE', 'tuition', 500);
+    begin
+      perform public.create_student_invoice(org_a, student_a, yr_a, term_a,
+        jsonb_build_array(jsonb_build_object('fee_item_id', fee27, 'quantity', 1)),
+        1, current_date, 1, true, null);
+      ok := false;
+    exception when others then ok := (sqlerrm = 'FEE_ITEM_NOT_FOUND'); end;
+    if not ok then raise exception 'T27f grade-scoped fee item billed to another grade'; end if; passed := passed + 1;
+    -- A discount granted in another branch does not follow the student.
+    execute 'reset role';
+    insert into public.student_discounts
+      (organization_id, branch_id, student_id, academic_year_id, kind, value, reason)
+    values (org_a, br_a2, stu27, yr_a, 'fixed', 100, 'خصم فرع آخر');
+    perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    inv27 := public.create_student_invoice(org_a, stu27, yr_a, term_a,
+      jsonb_build_array(jsonb_build_object('description', 'نشاط', 'quantity', 1, 'unit_amount', 500)),
+      1, current_date, 1, true, null);
+    select discount_total into amt from public.student_invoices where id = inv27;
+    if amt <> 0 then raise exception 'T27g cross-branch discount applied (%)', amt; end if; passed := passed + 1;
+    -- Source feature off: finance numbers leave through no report/alert.
+    execute 'reset role';
+    update public.organization_features set enabled = false
+     where organization_id = org_a and feature_key = 'finance';
+    perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    begin
+      perform public.advanced_report(org_a, 'finance', current_date - 30, current_date, null);
+      ok := false;
+    exception when others then ok := (sqlerrm = 'FEATURE_NOT_ENABLED'); end;
+    if not ok then raise exception 'T27h finance report bypasses disabled finance'; end if; passed := passed + 1;
+    begin
+      perform public.generate_due_invoice_notifications(org_a);
+      ok := false;
+    -- finance.view itself is feature-gated (070000 permission_feature),
+    -- so the refusal may surface as FORBIDDEN before the explicit gate.
+    exception when others then ok := (sqlerrm in ('FEATURE_NOT_ENABLED', 'FORBIDDEN')); end;
+    if not ok then raise exception 'T27i due alerts generated with finance disabled'; end if; passed := passed + 1;
+    execute 'reset role';
+    update public.organization_features set enabled = true
+     where organization_id = org_a and feature_key = 'finance';
+    perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    begin
+      perform public.send_notification(org_a, 'role', null, null, role27,
+        'إعلان بلا مستقبل', 'No recipients', null, null, 'info', '/org');
+      ok := false;
+    exception when others then ok := (sqlerrm = 'NOTIFICATION_RECIPIENT_NOT_FOUND'); end;
+    if not ok then raise exception 'T27j role announcement with zero recipients sent'; end if; passed := passed + 1;
+    -- Branch-scoped role holders receive role announcements.
+    notif27 := public.send_notification(org_a, 'role', null, null, role_bm,
+      'إعلان مديري الفروع', 'Branch managers', null, null, 'info', '/org');
+    perform set_config('request.jwt.claims', json_build_object('sub', uc, 'email', 'manager-c@test.madrasti')::text, true);
+    select count(*) into n from public.my_notifications(org_a, 'all', 200, 0)
+     where id = notif27;
+    if n <> 1 then raise exception 'T27k branch-scoped role holder missed role announcement'; end if; passed := passed + 1;
+    -- Broadcast rate limit: 30 announcements/hour per sender.
+    execute 'reset role';
+    insert into public.notifications
+      (organization_id, audience, kind, title_ar, title_en, created_by)
+    select org_a, 'organization', 'announcement', 'إعلان مكرر', 'Repeated', mem_owner
+      from generate_series(1, 30);
+    perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    begin
+      perform public.send_notification(org_a, 'organization', null, null, null,
+        'إعلان زائد', 'One too many', null, null, 'info', '/org');
+      ok := false;
+    exception when others then ok := (sqlerrm = 'NOTIFICATION_RATE_LIMITED'); end;
+    if not ok then raise exception 'T27l announcement rate limit missing'; end if; passed := passed + 1;
+    execute 'reset role';
   end;
 
   raise exception 'TESTS_PASSED % (all changes rolled back)', passed;

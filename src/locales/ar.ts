@@ -17,6 +17,8 @@ export const ar = {
     account: "الحساب",
     soon: "قريباً",
     close: "إغلاق",
+    signature: "التوقيع",
+    receivedBy: "استلم المبلغ",
   },
   nav: {
     overview: "نظرة عامة",
@@ -1714,6 +1716,7 @@ export const ar = {
     INVALID_NOTIFICATION: "بيانات الإشعار غير صالحة.",
     NOTIFICATION_NOT_FOUND: "الإشعار غير موجود أو ليس ضمن نطاقك.",
     NOTIFICATION_RECIPIENT_NOT_FOUND: "المستلم المحدد غير موجود في المؤسسة.",
+    NOTIFICATION_RATE_LIMITED: "بلغت حد إرسال الإعلانات (30 في الساعة). انتظر ثم حاول مجدداً.",
     INVALID_NOTIFICATION_FILTER: "مرشح الإشعارات غير صالح.",
     INVALID_REPORT: "نوع التقرير غير صالح.",
     INVALID_REPORT_RANGE: "نطاق تاريخ التقرير غير صالح أو أوسع من خمس سنوات.",
