@@ -1,15 +1,22 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  dragTargetState,
   entryAt,
   gridPeriods,
   isRoomDraftDirty,
+  isTruncated,
+  pickDefaultTerm,
+  roomUsage,
+  sectionsForTerm,
   isSlotDraftDirty,
   slotConflicts,
   subjectHue,
   subjectLoads,
   validateRoom,
   validateSlot,
+  weekendCount,
+  withCurrent,
   type TimetableEntry,
 } from "@/lib/timetable";
 
@@ -121,6 +128,8 @@ describe("phase 10 timetable logic", () => {
     expect(validateSlot({ ...base, day: 7 })["day"]).toBe("invalid");
     expect(validateSlot({ ...base, period: 13 })["period"]).toBe("invalid");
     expect(validateSlot({ ...base, endsAt: "07:00" })["endsAt"]).toBe("endsBeforeStarts");
+    expect(validateSlot({ ...base, endsAt: "" })["endsAt"]).toBe("timePair");
+    expect(validateSlot({ ...base, startsAt: "" })["startsAt"]).toBe("timePair");
     expect(validateRoom({ branchId: "b", name: "قاعة 1", code: "R-1", capacity: "40" })).toEqual(
       {},
     );
@@ -189,5 +198,94 @@ describe("phase 10 timetable logic", () => {
     expect(subjectHue("math")).toBe(subjectHue("math"));
     expect(subjectHue("math")).toBeGreaterThanOrEqual(0);
     expect(subjectHue("math")).toBeLessThan(360);
+  });
+
+  it("picks the current term, filters sections by its year, counts weekend lessons", () => {
+    const terms = [
+      {
+        id: "old",
+        academic_year_id: "y1",
+        starts_on: "2025-09-01",
+        ends_on: "2025-12-31",
+        status: "active",
+        sort_order: 1,
+      },
+      {
+        id: "now",
+        academic_year_id: "y2",
+        starts_on: "2026-09-01",
+        ends_on: "2026-12-31",
+        status: "active",
+        sort_order: 1,
+      },
+      {
+        id: "next",
+        academic_year_id: "y2",
+        starts_on: "2027-01-10",
+        ends_on: "2027-05-31",
+        status: "planned",
+        sort_order: 2,
+      },
+      {
+        id: "closed",
+        academic_year_id: "y2",
+        starts_on: "2026-10-01",
+        ends_on: "2026-11-01",
+        status: "closed",
+        sort_order: 0,
+      },
+    ];
+    expect(pickDefaultTerm(terms, "2026-10-15", "y2")).toBe("now");
+    expect(pickDefaultTerm(terms, "2027-01-01", "y2")).toBe("next");
+    expect(pickDefaultTerm(terms, "2028-01-01", null)).toBe("next");
+    expect(pickDefaultTerm([], "2026-10-15", null)).toBe("");
+    const sections = [
+      { id: "a", academic_year_id: "y1" },
+      { id: "b", academic_year_id: "y2" },
+    ];
+    expect(sectionsForTerm(sections, terms[1]).map((row) => row.id)).toEqual(["b"]);
+    expect(sectionsForTerm(sections, undefined)).toEqual([]);
+    expect(
+      weekendCount([
+        entry({ day_of_week: 5 }),
+        entry({ id: "x", day_of_week: 6, status: "archived" }),
+        entry({ id: "y", day_of_week: 0 }),
+      ]),
+    ).toBe(1);
+  });
+
+  it("keeps a deactivated current reference selectable and counts room usage", () => {
+    const rows = [
+      { id: "a", status: "active" },
+      { id: "b", status: "inactive" },
+      { id: "c", status: "archived" },
+    ];
+    expect(withCurrent(rows, "b").map((row) => row.id)).toEqual(["a", "b"]);
+    expect(withCurrent(rows, "").map((row) => row.id)).toEqual(["a"]);
+    expect(roomUsage([{ room_id: "r1" }, { room_id: "r1" }, { room_id: null }]).get("r1")).toBe(2);
+    expect(isTruncated(5000, 5000)).toBe(true);
+    expect(isTruncated(4999, 5000)).toBe(false);
+  });
+
+  it("classifies drag targets as same, ok or conflict", () => {
+    const dragged = entry({});
+    const other = entry({
+      id: "e2",
+      class_section_id: "sec2",
+      teacher_staff_id: "t2",
+      room_id: "r2",
+      day_of_week: 1,
+      period: 1,
+    });
+    expect(dragTargetState([dragged, other], dragged, 0, 1)).toBe("same");
+    expect(dragTargetState([dragged, other], dragged, 2, 1)).toBe("ok");
+    const busyTeacher = entry({
+      id: "e3",
+      class_section_id: "sec3",
+      room_id: "r3",
+      day_of_week: 1,
+      period: 1,
+    });
+    expect(dragTargetState([dragged, busyTeacher], dragged, 1, 1)).toBe("conflict");
   });
 });

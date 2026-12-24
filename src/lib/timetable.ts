@@ -5,6 +5,9 @@ export const DAYS = [0, 1, 2, 3, 4, 5, 6] as const;
 export const SCHOOL_DAYS = [0, 1, 2, 3, 4] as const;
 export const MAX_PERIOD = 12;
 export const DEFAULT_PERIODS = 8;
+/** Fetch caps; hitting one means the grid may be truncated (warn, never hide). */
+export const ENTRIES_LIMIT = 5000;
+export const ROOMS_LIMIT = 1000;
 
 export type TimetableRoom = {
   id: string;
@@ -31,7 +34,8 @@ export type TimetableEntry = {
   period: number;
   starts_at: string | null;
   ends_at: string | null;
-  note: string | null;
+  /** Never in list reads; fetched via timetable_entry_note for managers only. */
+  note?: string | null;
   status: string;
   created_at: string;
 };
@@ -137,7 +141,9 @@ export function validateSlot(draft: SlotDraft): Record<string, string> {
   if (!Number.isInteger(draft.period) || draft.period < 1 || draft.period > MAX_PERIOD) {
     errors["period"] = "invalid";
   }
-  if (draft.startsAt && draft.endsAt && draft.endsAt <= draft.startsAt) {
+  if (Boolean(draft.startsAt) !== Boolean(draft.endsAt)) {
+    errors[draft.startsAt ? "endsAt" : "startsAt"] = "timePair";
+  } else if (draft.startsAt && draft.endsAt && draft.endsAt <= draft.startsAt) {
     errors["endsAt"] = "endsBeforeStarts";
   }
   if (draft.note.length > 300) errors["note"] = "noteTooLong";
@@ -200,4 +206,106 @@ export function isRoomDraftDirty(draft: RoomDraft, initial: RoomDraft): boolean 
     draft.code !== initial.code ||
     draft.capacity !== initial.capacity
   );
+}
+
+export type TermLike = {
+  id: string;
+  academic_year_id: string;
+  starts_on: string;
+  ends_on: string;
+  status: string;
+  sort_order: number;
+};
+
+/**
+ * Default term: the open term containing today, else the current year's
+ * nearest open term, else the nearest upcoming, else the latest open,
+ * else the first. Never silently the oldest year (QA3).
+ */
+export function pickDefaultTerm(
+  terms: readonly TermLike[],
+  today: string,
+  currentYearId: string | null,
+): string {
+  if (terms.length === 0) return "";
+  const open = terms.filter((term) => term.status !== "closed" && term.status !== "archived");
+  const pool = open.length ? open : [...terms];
+  const containing = pool.find((term) => term.starts_on <= today && today <= term.ends_on);
+  if (containing) return containing.id;
+  const byStart = [...pool].sort((a, b) => a.starts_on.localeCompare(b.starts_on));
+  const upcoming = byStart.find((term) => term.starts_on > today);
+  const currentYear = currentYearId
+    ? byStart.filter((term) => term.academic_year_id === currentYearId)
+    : [];
+  if (currentYear.length) {
+    return (
+      currentYear.find((term) => term.starts_on > today) ?? currentYear[currentYear.length - 1]!
+    ).id;
+  }
+  if (upcoming) return upcoming.id;
+  return byStart[byStart.length - 1]!.id;
+}
+
+/** Sections belonging to the selected term's academic year (QA3). */
+export function sectionsForTerm<T extends { academic_year_id: string }>(
+  sections: readonly T[],
+  term: { academic_year_id: string } | undefined,
+): T[] {
+  if (!term) return [];
+  return sections.filter((section) => section.academic_year_id === term.academic_year_id);
+}
+
+/** Active rows plus the currently-referenced row even if since deactivated (QA4). */
+export function withCurrent<T extends { id: string; status: string }>(
+  rows: readonly T[],
+  currentId: string,
+): T[] {
+  return rows.filter(
+    (row) => row.status === "active" || (currentId !== "" && row.id === currentId),
+  );
+}
+
+/** Active lessons on Friday/Saturday, which the default grid hides (QA3). */
+export function weekendCount(entries: readonly TimetableEntry[]): number {
+  return entries.filter((e) => e.status === "active" && e.day_of_week >= 5).length;
+}
+
+export type DragTarget = "same" | "ok" | "conflict";
+
+/** Whether dropping the dragged entry on a cell would conflict (QA1). */
+export function dragTargetState(
+  entries: readonly TimetableEntry[],
+  dragged: TimetableEntry,
+  day: number,
+  period: number,
+): DragTarget {
+  if (dragged.day_of_week === day && dragged.period === period) return "same";
+  const conflicts = slotConflicts(
+    entries,
+    {
+      sectionId: dragged.class_section_id,
+      teacherId: dragged.teacher_staff_id ?? "",
+      roomId: dragged.room_id ?? "",
+      day,
+      period,
+      startsAt: dragged.starts_at?.slice(0, 5) ?? "",
+      endsAt: dragged.ends_at?.slice(0, 5) ?? "",
+    },
+    dragged.id,
+  );
+  return conflicts.length ? "conflict" : "ok";
+}
+
+/** Active-lesson count per room, for the numeric deactivation warning (QA4). */
+export function roomUsage(rows: readonly { room_id: string | null }[]): Map<string, number> {
+  const usage = new Map<string, number>();
+  for (const row of rows) {
+    if (row.room_id) usage.set(row.room_id, (usage.get(row.room_id) ?? 0) + 1);
+  }
+  return usage;
+}
+
+/** A capped fetch came back full, so more rows may exist unseen. */
+export function isTruncated(count: number, limit: number): boolean {
+  return count >= limit;
 }

@@ -3,14 +3,20 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { supabase } from "@/integrations/supabase/client";
 import { unwrap } from "@/lib/session";
-import type { SlotDraft, TimetableEntry, TimetableRoom } from "@/lib/timetable";
+import {
+  ENTRIES_LIMIT,
+  ROOMS_LIMIT,
+  type SlotDraft,
+  type TimetableEntry,
+  type TimetableRoom,
+} from "@/lib/timetable";
 
 // Generated Database types predate phase 10; shapes live in
 // lib/timetable.ts and the database (RLS + RPC guards + unique slot
 // indexes) stays the authority.
 const db = supabase as unknown as SupabaseClient;
 
-/** Every active entry of the term, so teacher/room conflicts are visible instantly. */
+/** Every active entry of the term (note excluded: managers fetch it per entry). */
 export function entriesOptions(orgId: string, termId: string) {
   return queryOptions({
     queryKey: ["org", orgId, "timetable", "entries", termId],
@@ -19,14 +25,14 @@ export function entriesOptions(orgId: string, termId: string) {
         await db
           .from("timetable_entries")
           .select(
-            "id,organization_id,branch_id,class_section_id,subject_id,teacher_staff_id,room_id,academic_year_id,academic_term_id,day_of_week,period,starts_at,ends_at,note,status,created_at",
+            "id,organization_id,branch_id,class_section_id,subject_id,teacher_staff_id,room_id,academic_year_id,academic_term_id,day_of_week,period,starts_at,ends_at,status,created_at",
           )
           .eq("organization_id", orgId)
           .eq("academic_term_id", termId)
           .eq("status", "active")
           .order("day_of_week")
           .order("period")
-          .limit(5000),
+          .limit(ENTRIES_LIMIT),
       ) as TimetableEntry[],
     enabled: Boolean(termId),
     staleTime: 10_000,
@@ -43,7 +49,7 @@ export function roomsOptions(orgId: string) {
           .select("id,organization_id,branch_id,name,code,capacity,status,created_at")
           .eq("organization_id", orgId)
           .order("code")
-          .limit(1000),
+          .limit(ROOMS_LIMIT),
       ) as TimetableRoom[],
     staleTime: 30_000,
   });
@@ -100,4 +106,28 @@ export async function saveRoom(
 
 export async function setRoomStatus(id: string, status: string): Promise<void> {
   unwrap(await db.rpc("set_timetable_room_status", { _room: id, _status: status }));
+}
+
+/** Active-lesson room references across all terms, for deactivation warnings. */
+export function roomUsageOptions(orgId: string) {
+  return queryOptions({
+    queryKey: ["org", orgId, "timetable", "room-usage"],
+    queryFn: async () =>
+      unwrap(
+        await db
+          .from("timetable_entries")
+          .select("room_id")
+          .eq("organization_id", orgId)
+          .eq("status", "active")
+          .not("room_id", "is", null)
+          .limit(ENTRIES_LIMIT),
+      ) as { room_id: string | null }[],
+    staleTime: 10_000,
+  });
+}
+
+/** The entry note, readable only by its branch manager or its teacher. */
+export async function entryNote(entryId: string): Promise<string> {
+  const note = unwrap(await db.rpc("timetable_entry_note", { _entry: entryId })) as string | null;
+  return note ?? "";
 }

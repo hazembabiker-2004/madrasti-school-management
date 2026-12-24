@@ -18,6 +18,14 @@
 -- read-only grant, an explicit branch deny stops the teacher path,
 -- slot writes serialize on an advisory lock so conflict codes stay
 -- precise under races, and actor columns reference memberships.
+-- QA/T8-T10 closure: a deactivated subject/teacher/room/section that an
+-- entry already references stays savable unchanged (only new references
+-- must be active); the free-text note is not readable by plain
+-- timetable.view (column grant excludes it, timetable_entry_note serves
+-- branch managers and the entry's teacher); existence oracles are
+-- closed by answering FORBIDDEN for missing/foreign/archived rows on
+-- write RPCs; cross-table invariants are trigger-enforced for every
+-- writer, and clock times come as a pair or not at all.
 -- Day of week: 0 = Sunday .. 6 = Saturday (Sudan school week starts
 -- Sunday); period 1..12.
 -- =====================================================================
@@ -93,7 +101,7 @@ create table public.timetable_entries (
   created_by uuid,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  check (starts_at is null or ends_at is null or ends_at > starts_at),
+  check ((starts_at is null) = (ends_at is null) and (starts_at is null or ends_at > starts_at)),
   unique (organization_id, id),
   foreign key (organization_id) references public.organizations(id) on delete cascade,
   foreign key (organization_id, branch_id) references public.branches(organization_id, id),
@@ -195,10 +203,9 @@ begin
     -- manager of one branch cannot hijack another branch's room.
     select * into _existing from public.timetable_rooms
      where id = _id and organization_id = _org for update;
-    if _existing.id is null or _existing.status = 'archived' then
-      raise exception 'ROOM_NOT_FOUND';
-    end if;
-    if not public.has_permission(_org, 'timetable.manage', _existing.branch_id) then
+    -- Missing, archived and foreign-branch rooms answer identically.
+    if _existing.id is null or _existing.status = 'archived'
+       or not public.has_permission(_org, 'timetable.manage', _existing.branch_id) then
       raise exception 'FORBIDDEN' using errcode = '42501';
     end if;
     if _existing.branch_id <> _branch and exists (
@@ -227,11 +234,13 @@ begin
            capacity = _capacity
      where id = _id and organization_id = _org and status <> 'archived'
     returning id into _room;
-    if _room is null then raise exception 'ROOM_NOT_FOUND'; end if;
+    if _room is null then raise exception 'FORBIDDEN' using errcode = '42501'; end if;
   end if;
   return _room;
 exception when unique_violation then
   raise exception 'ROOM_CODE_TAKEN';
+when deadlock_detected then
+  raise exception 'TIMETABLE_CONFLICT';
 end $$;
 
 create or replace function public.set_timetable_room_status(_room uuid, _status text)
@@ -240,12 +249,12 @@ language plpgsql security definer set search_path = public as $$
 declare _r public.timetable_rooms%rowtype;
 begin
   select * into _r from public.timetable_rooms where id = _room for update;
-  if _r.id is null then raise exception 'ROOM_NOT_FOUND'; end if;
+  if _r.id is null
+     or not public.has_permission(_r.organization_id, 'timetable.manage', _r.branch_id) then
+    raise exception 'FORBIDDEN' using errcode = '42501';
+  end if;
   if not public.timetable_feature_enabled(_r.organization_id) then
     raise exception 'FEATURE_NOT_ENABLED';
-  end if;
-  if not public.has_permission(_r.organization_id, 'timetable.manage', _r.branch_id) then
-    raise exception 'FORBIDDEN' using errcode = '42501';
   end if;
   if _status is null or _status not in ('active','inactive','archived') then
     raise exception 'INVALID_STATUS';
@@ -283,22 +292,26 @@ begin
   end if;
   select * into _sec from public.class_sections
    where id = _section and organization_id = _org;
-  if _sec.id is null then raise exception 'SECTION_NOT_FOUND'; end if;
-  if not public.has_permission(_org, 'timetable.manage', _sec.branch_id) then
+  -- Missing and foreign-branch sections answer identically (no oracle).
+  if _sec.id is null
+     or not public.has_permission(_org, 'timetable.manage', _sec.branch_id) then
     raise exception 'FORBIDDEN' using errcode = '42501';
   end if;
   if _id is not null then
-    -- Lock the row and require manage on its current branch too.
+    -- Lock the row and require manage on its current branch too;
+    -- missing, archived and foreign-branch entries answer identically.
     select * into _existing from public.timetable_entries
      where id = _id and organization_id = _org for update;
-    if _existing.id is null or _existing.status <> 'active' then
-      raise exception 'ENTRY_NOT_FOUND';
-    end if;
-    if not public.has_permission(_org, 'timetable.manage', _existing.branch_id) then
+    if _existing.id is null or _existing.status <> 'active'
+       or not public.has_permission(_org, 'timetable.manage', _existing.branch_id) then
       raise exception 'FORBIDDEN' using errcode = '42501';
     end if;
   end if;
-  if _sec.status <> 'active' then raise exception 'SECTION_INACTIVE'; end if;
+  -- A section deactivated after assignment stays savable unchanged.
+  if _sec.status <> 'active'
+     and not (_existing.id is not null and _existing.class_section_id = _section) then
+    raise exception 'SECTION_INACTIVE';
+  end if;
   -- Lifecycle (phase-09 G8 pattern): no entries in an inactive branch,
   -- a non-active academic year, or a closed/archived term.
   if not exists (select 1 from public.branches b
@@ -312,6 +325,7 @@ begin
     raise exception 'ACADEMIC_YEAR_INACTIVE';
   end if;
   if _day is null or _day not between 0 and 6 or _period is null or _period not between 1 and 12
+     or ((_starts is null) <> (_ends is null))
      or (_starts is not null and _ends is not null and _ends <= _starts)
      or char_length(coalesce(_note, '')) > 300 then
     raise exception 'INVALID_SLOT';
@@ -331,21 +345,32 @@ begin
   perform pg_advisory_xact_lock(
     hashtext('timetable:' || _org::text || ':' || _term::text
              || ':' || _day::text || ':' || _period::text));
+  -- References deactivated after assignment stay savable while they are
+  -- unchanged; assigning a deactivated reference anew still fails.
   if not exists (select 1 from public.subjects
-                  where id = _subject and organization_id = _org and status = 'active'
-                    and (grade_level_id is null or grade_level_id = _sec.grade_level_id)) then
+                  where id = _subject and organization_id = _org
+                    and (status = 'active'
+                         or (_existing.id is not null and _existing.subject_id = _subject))
+                    and (grade_level_id is null or grade_level_id = _sec.grade_level_id
+                         or (_existing.id is not null and _existing.subject_id = _subject))) then
     raise exception 'SUBJECT_NOT_FOUND';
   end if;
   if _teacher is not null and not exists (
        select 1 from public.staff_members
-        where id = _teacher and organization_id = _org and status = 'active'
-          and (branch_id is null or branch_id = _sec.branch_id)) then
+        where id = _teacher and organization_id = _org
+          and (status = 'active'
+               or (_existing.id is not null and _existing.teacher_staff_id = _teacher))
+          and (branch_id is null or branch_id = _sec.branch_id
+               or (_existing.id is not null and _existing.teacher_staff_id = _teacher))) then
     raise exception 'TEACHER_NOT_FOUND';
   end if;
   if _room is not null and not exists (
        select 1 from public.timetable_rooms
-        where id = _room and organization_id = _org and status = 'active'
-          and branch_id = _sec.branch_id) then
+        where id = _room and organization_id = _org
+          and (status = 'active'
+               or (_existing.id is not null and _existing.room_id = _room))
+          and (branch_id = _sec.branch_id
+               or (_existing.id is not null and _existing.room_id = _room))) then
     raise exception 'ROOM_NOT_FOUND';
   end if;
   if exists (select 1 from public.timetable_entries
@@ -400,10 +425,12 @@ begin
            note = nullif(btrim(coalesce(_note, '')), ''), status = 'active'
      where id = _id and organization_id = _org
     returning id into _entry;
-    if _entry is null then raise exception 'ENTRY_NOT_FOUND'; end if;
+    if _entry is null then raise exception 'FORBIDDEN' using errcode = '42501'; end if;
   end if;
   return _entry;
 exception when unique_violation then
+  raise exception 'TIMETABLE_CONFLICT';
+when deadlock_detected then
   raise exception 'TIMETABLE_CONFLICT';
 end $$;
 
@@ -414,7 +441,10 @@ language plpgsql security definer set search_path = public as $$
 declare _e public.timetable_entries%rowtype;
 begin
   select * into _e from public.timetable_entries where id = _entry for update;
-  if _e.id is null or _e.status <> 'active' then raise exception 'ENTRY_NOT_FOUND'; end if;
+  if _e.id is null or _e.status <> 'active'
+     or not public.has_permission(_e.organization_id, 'timetable.manage', _e.branch_id) then
+    raise exception 'FORBIDDEN' using errcode = '42501';
+  end if;
   perform public.save_timetable_entry(
     _e.organization_id, _e.id, _e.class_section_id, _e.subject_id,
     _e.teacher_staff_id, _e.room_id, _e.academic_term_id, _day, _period,
@@ -426,16 +456,40 @@ language plpgsql security definer set search_path = public as $$
 declare _e public.timetable_entries%rowtype;
 begin
   select * into _e from public.timetable_entries where id = _entry for update;
-  if _e.id is null or _e.status <> 'active' then raise exception 'ENTRY_NOT_FOUND'; end if;
+  if _e.id is null or _e.status <> 'active'
+     or not public.has_permission(_e.organization_id, 'timetable.manage', _e.branch_id) then
+    raise exception 'FORBIDDEN' using errcode = '42501';
+  end if;
   if not public.timetable_feature_enabled(_e.organization_id) then
     raise exception 'FEATURE_NOT_ENABLED';
-  end if;
-  if not public.has_permission(_e.organization_id, 'timetable.manage', _e.branch_id) then
-    raise exception 'FORBIDDEN' using errcode = '42501';
   end if;
   update public.timetable_entries set status = 'archived' where id = _entry;
 end $$;
 
+-- The note may carry sensitive remarks: plain timetable.view never
+-- reads it (column grant below excludes it). Branch managers and the
+-- entry's own teacher fetch it here; everyone else, and missing or
+-- archived entries, answer FORBIDDEN identically.
+create or replace function public.timetable_entry_note(_entry uuid) returns text
+language plpgsql stable security definer set search_path = public as $$
+declare _e public.timetable_entries%rowtype;
+begin
+  select * into _e from public.timetable_entries where id = _entry;
+  if _e.id is null or _e.status <> 'active'
+     or not public.timetable_feature_enabled(_e.organization_id)
+     or not (public.has_permission(_e.organization_id, 'timetable.manage', _e.branch_id)
+             or (public.can_timetable(_e.organization_id, _e.branch_id, _e.id, 'timetable.view')
+                 and public.is_timetable_teacher(_e.organization_id, _e.id))
+             or public.has_support_access(_e.organization_id)) then
+    raise exception 'FORBIDDEN' using errcode = '42501';
+  end if;
+  return _e.note;
+end $$;
+
+revoke execute on function public.timetable_entry_note(uuid) from public, anon;
+grant execute on function public.timetable_entry_note(uuid) to authenticated, service_role;
+-- Helper execute grants stay: RLS policies evaluate them as the caller,
+-- and each answers only about the caller's own membership.
 revoke execute on function public.timetable_feature_enabled(uuid) from public, anon;
 grant execute on function public.timetable_feature_enabled(uuid) to authenticated, service_role;
 revoke execute on function public.is_timetable_teacher(uuid, uuid) from public, anon;
@@ -452,6 +506,66 @@ revoke execute on function public.move_timetable_entry(uuid, integer, integer) f
 grant execute on function public.move_timetable_entry(uuid, integer, integer) to authenticated, service_role;
 revoke execute on function public.remove_timetable_entry(uuid) from public, anon;
 grant execute on function public.remove_timetable_entry(uuid) to authenticated, service_role;
+
+-- Cross-table invariants for every writer (RPC, service_role, future
+-- migrations): branch/year/term/room/teacher/subject must agree with
+-- the section. Status is deliberately not checked here so historical
+-- rows referencing since-deactivated entities remain writable.
+create or replace function public.timetable_entry_invariants() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare _sec public.class_sections%rowtype;
+begin
+  select * into _sec from public.class_sections
+   where id = new.class_section_id and organization_id = new.organization_id;
+  if _sec.id is null or new.branch_id <> _sec.branch_id
+     or new.academic_year_id <> _sec.academic_year_id
+     or not exists (select 1 from public.academic_terms t
+                     where t.id = new.academic_term_id
+                       and t.organization_id = new.organization_id
+                       and t.academic_year_id = _sec.academic_year_id)
+     or not exists (select 1 from public.subjects s
+                     where s.id = new.subject_id
+                       and s.organization_id = new.organization_id
+                       and (s.grade_level_id is null
+                            or s.grade_level_id = _sec.grade_level_id
+                            or (tg_op = 'UPDATE' and old.subject_id = new.subject_id)))
+     or (new.teacher_staff_id is not null and not exists (
+           select 1 from public.staff_members sm
+            where sm.id = new.teacher_staff_id
+              and sm.organization_id = new.organization_id
+              and (sm.branch_id is null or sm.branch_id = _sec.branch_id
+                   or (tg_op = 'UPDATE' and old.teacher_staff_id = new.teacher_staff_id))))
+     or (new.room_id is not null and not exists (
+           select 1 from public.timetable_rooms r
+            where r.id = new.room_id
+              and r.organization_id = new.organization_id
+              and (r.branch_id = _sec.branch_id
+                   or (tg_op = 'UPDATE' and old.room_id = new.room_id)))) then
+    raise exception 'TIMETABLE_INVARIANT' using errcode = '23514';
+  end if;
+  return new;
+end $$;
+revoke execute on function public.timetable_entry_invariants() from public, anon, authenticated;
+create trigger timetable_entries_invariants
+  before insert or update on public.timetable_entries
+  for each row execute function public.timetable_entry_invariants();
+
+-- A room in use cannot change branch under its lessons, any writer.
+create or replace function public.timetable_room_invariants() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.branch_id <> old.branch_id and exists (
+      select 1 from public.timetable_entries e
+       where e.organization_id = old.organization_id and e.room_id = old.id
+         and e.status = 'active') then
+    raise exception 'ROOM_IN_USE' using errcode = '23514';
+  end if;
+  return new;
+end $$;
+revoke execute on function public.timetable_room_invariants() from public, anon, authenticated;
+create trigger timetable_rooms_invariants
+  before update of branch_id on public.timetable_rooms
+  for each row execute function public.timetable_room_invariants();
 
 -- ---------------------------------------------------------------- triggers + RLS
 do $$
@@ -470,7 +584,15 @@ end $$;
 -- beyond select (prelive grants pattern).
 revoke all on public.timetable_rooms, public.timetable_entries
   from public, anon, authenticated;
-grant select on public.timetable_rooms, public.timetable_entries to authenticated;
+-- Column grants: note and created_by are not readable by plain view.
+grant select (id, organization_id, branch_id, name, code, capacity, status,
+              created_at, updated_at)
+  on public.timetable_rooms to authenticated;
+grant select (id, organization_id, branch_id, class_section_id, subject_id,
+              teacher_staff_id, room_id, academic_year_id, academic_term_id,
+              day_of_week, period, starts_at, ends_at, status,
+              created_at, updated_at)
+  on public.timetable_entries to authenticated;
 
 create policy timetable_rooms_read on public.timetable_rooms for select to authenticated
   using ((organization_id in (select public.my_org_ids())

@@ -80,6 +80,9 @@ create table public.attendance_sessions (
   closed_at timestamptz,
   approved_by uuid,
   approved_at timestamptz,
+  reopened_by uuid,
+  reopened_at timestamptz,
+  reopen_reason text check (reopen_reason is null or char_length(btrim(reopen_reason)) between 3 and 500),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   check ((session_type = 'daily') = (period_number is null)),
@@ -92,7 +95,11 @@ create table public.attendance_sessions (
   foreign key (organization_id, academic_year_id) references public.academic_years(organization_id, id),
   foreign key (organization_id, academic_term_id) references public.academic_terms(organization_id, id),
   foreign key (organization_id, subject_id) references public.subjects(organization_id, id),
-  foreign key (organization_id, teacher_staff_id) references public.staff_members(organization_id, id)
+  foreign key (organization_id, teacher_staff_id) references public.staff_members(organization_id, id),
+  foreign key (organization_id, opened_by) references public.organization_memberships(organization_id, id),
+  foreign key (organization_id, closed_by) references public.organization_memberships(organization_id, id),
+  foreign key (organization_id, approved_by) references public.organization_memberships(organization_id, id),
+  foreign key (organization_id, reopened_by) references public.organization_memberships(organization_id, id)
 );
 -- One session per section/day/type/period.
 create unique index attendance_sessions_one_idx
@@ -123,7 +130,8 @@ create table public.attendance_records (
   foreign key (organization_id) references public.organizations(id) on delete cascade,
   foreign key (organization_id, session_id) references public.attendance_sessions(organization_id, id) on delete cascade,
   foreign key (organization_id, student_id) references public.students(organization_id, id),
-  foreign key (organization_id, enrollment_id) references public.enrollments(organization_id, id)
+  foreign key (organization_id, enrollment_id) references public.enrollments(organization_id, id),
+  foreign key (organization_id, marked_by) references public.organization_memberships(organization_id, id)
 );
 create index attendance_records_session_idx
   on public.attendance_records (organization_id, session_id, status);
@@ -149,7 +157,8 @@ create table public.attendance_corrections (
   foreign key (organization_id) references public.organizations(id) on delete cascade,
   foreign key (organization_id, session_id) references public.attendance_sessions(organization_id, id),
   foreign key (organization_id, record_id) references public.attendance_records(organization_id, id),
-  foreign key (organization_id, student_id) references public.students(organization_id, id)
+  foreign key (organization_id, student_id) references public.students(organization_id, id),
+  foreign key (organization_id, corrected_by) references public.organization_memberships(organization_id, id)
 );
 create index attendance_corrections_session_idx
   on public.attendance_corrections (organization_id, session_id, created_at desc);
@@ -175,13 +184,76 @@ language sql stable security definer set search_path = public as $$
        and m.id = public.current_membership(_org))
 $$;
 
+-- A6: the attendance module must be enabled for the tenant; disabling it
+-- in organization settings stops reads (RLS via can_attendance) and every
+-- RPC below. Expired-subscription handling stays the global F5 rule.
+create or replace function public.attendance_feature_enabled(_org uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.organization_features f
+                  where f.organization_id = _org
+                    and f.feature_key = 'attendance' and f.enabled)
+$$;
+
+-- Another active member could perform _perm in _branch (role scope or
+-- grant override, minus denies). Separation of duties (A5) applies only
+-- when such a holder exists, so a sole-manager school never deadlocks
+-- (same pattern as grades_other_holder in phase 09).
+create or replace function public.attendance_other_holder(
+  _org uuid, _branch uuid, _perm text, _exclude uuid
+) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from public.organization_memberships m
+     where m.organization_id = _org and m.status = 'active'
+       and m.id is distinct from _exclude
+       and not exists (select 1 from public.user_permission_overrides o
+                        where o.membership_id = m.id
+                          and o.permission_key = _perm and o.effect = 'deny'
+                          and (o.expires_at is null or o.expires_at > now())
+                          and (o.branch_id is null or o.branch_id = _branch))
+       and (exists (select 1 from public.user_permission_overrides o
+                     where o.membership_id = m.id
+                       and o.permission_key = _perm and o.effect = 'grant'
+                       and (o.expires_at is null or o.expires_at > now())
+                       and (o.branch_id is null or o.branch_id = _branch))
+         or exists (select 1 from public.user_roles ur
+                     join public.role_permissions rp on rp.role_id = ur.role_id
+                    where ur.membership_id = m.id
+                      and rp.permission_key = _perm
+                      and (ur.scope_type = 'organization'
+                        or (ur.scope_type = 'branch' and ur.branch_id = _branch)
+                        or (ur.scope_type = 'department' and exists (
+                              select 1 from public.departments d
+                               where d.id = ur.department_id
+                                 and d.branch_id = _branch))))))
+$$;
+
+-- Add newly enrolled students to an open session roster (A4: late
+-- enrolments join the sheet instead of being silently skipped).
+-- Internal only: no execute grant; called by the definer RPCs below.
+create or replace function public.refresh_attendance_roster(_session uuid) returns void
+language sql security definer set search_path = public as $$
+  insert into public.attendance_records (organization_id, session_id, student_id, enrollment_id)
+  select s.organization_id, s.id, e.student_id, e.id
+    from public.attendance_sessions s
+    join public.enrollments e
+      on e.organization_id = s.organization_id
+     and e.class_section_id = s.class_section_id
+     and e.academic_year_id = s.academic_year_id and e.status = 'enrolled'
+   where s.id = _session and s.status = 'open'
+  on conflict (organization_id, session_id, student_id) do nothing
+$$;
+revoke execute on function public.refresh_attendance_roster(uuid) from public, anon, authenticated;
+
 -- Branch-scoped RBAC permission, or (view/record only) the homeroom
--- teacher of the section holding the permission at any scope.
+-- teacher of the section holding the permission at any scope. The
+-- feature gate (A6) applies to both paths, so reads stop too.
 create or replace function public.can_attendance(
   _org uuid, _branch uuid, _section uuid, _perm text
 ) returns boolean
 language sql stable security definer set search_path = public as $$
-  select public.has_permission(_org, _perm, _branch)
+  select public.attendance_feature_enabled(_org)
+     and (public.has_permission(_org, _perm, _branch)
       or (_perm in ('attendance.view', 'attendance.record')
           and public.has_permission_any(_org, _perm)
           -- A3: has_permission_any ignores branch-scoped denies; an
@@ -193,7 +265,7 @@ language sql stable security definer set search_path = public as $$
                and o.permission_key = _perm and o.effect = 'deny'
                and (o.expires_at is null or o.expires_at > now())
                and (o.branch_id is null or o.branch_id = _branch))
-          and public.is_homeroom_teacher(_org, _section))
+          and public.is_homeroom_teacher(_org, _section)))
 $$;
 
 -- ---------------------------------------------------------------- RPCs
@@ -222,12 +294,24 @@ begin
   if _sec.status <> 'active' then raise exception 'SECTION_INACTIVE'; end if;
   if _type not in ('daily','period')
      or (_type = 'daily') <> (_period is null)
-     or (_period is not null and (_period < 1 or _period > 12)) then
+     or (_period is not null and (_period < 1 or _period > 12))
+     or (_type = 'period' and (_subject is null or _teacher is null)) then
     raise exception 'INVALID_SESSION';
   end if;
   if _date is null or _date > current_date + 1 then raise exception 'INVALID_SESSION_DATE'; end if;
+  -- A8: backfill beyond 31 days needs the approve permission.
+  if _date < current_date - 31
+     and not public.has_permission(_org, 'attendance.approve', _sec.branch_id) then
+    raise exception 'INVALID_SESSION_DATE';
+  end if;
+  if not exists (select 1 from public.branches b
+                  where b.id = _sec.branch_id and b.organization_id = _org
+                    and b.status = 'active') then
+    raise exception 'BRANCH_NOT_FOUND';
+  end if;
   select * into _year from public.academic_years
    where id = _sec.academic_year_id and organization_id = _org;
+  if _year.status <> 'active' then raise exception 'ACADEMIC_YEAR_INACTIVE'; end if;
   if _date < _year.starts_on or _date > _year.ends_on then
     raise exception 'SESSION_OUTSIDE_YEAR';
   end if;
@@ -256,17 +340,14 @@ begin
      and coalesce(period_number, 0) = coalesce(_period, 0)
    for update;
   if _session is not null then
-    -- A4: fetching/reopening an open session refreshes the roster
-    -- snapshot with students enrolled since it was opened.
-    if exists (select 1 from public.attendance_sessions
-                where id = _session and status = 'open') then
-      insert into public.attendance_records (organization_id, session_id, student_id, enrollment_id)
-      select _org, _session, e.student_id, e.id
-        from public.enrollments e
-       where e.organization_id = _org and e.class_section_id = _section
-         and e.academic_year_id = _year.id and e.status = 'enrolled'
-      on conflict (organization_id, session_id, student_id) do nothing;
-    end if;
+    -- A9: refreshing an open sheet updates subject/teacher when provided.
+    update public.attendance_sessions
+       set subject_id = coalesce(_subject, subject_id),
+           teacher_staff_id = coalesce(_teacher, teacher_staff_id)
+     where id = _session and status = 'open';
+    -- A4: fetching an open session refreshes the roster snapshot with
+    -- students enrolled since it was opened.
+    perform public.refresh_attendance_roster(_session);
     return _session;
   end if;
 
@@ -286,15 +367,9 @@ begin
        and session_date = _date and session_type = _type
        and coalesce(period_number, 0) = coalesce(_period, 0)
      for update;
-    return _session;
   end if;
 
-  insert into public.attendance_records (organization_id, session_id, student_id, enrollment_id)
-  select _org, _session, e.student_id, e.id
-    from public.enrollments e
-   where e.organization_id = _org and e.class_section_id = _section
-     and e.academic_year_id = _year.id and e.status = 'enrolled'
-  on conflict (organization_id, session_id, student_id) do nothing;
+  perform public.refresh_attendance_roster(_session);
   return _session;
 end $$;
 
@@ -354,12 +429,13 @@ begin
        and e.class_section_id = _s.class_section_id
        and e.academic_year_id = _s.academic_year_id and e.status = 'enrolled';
     -- A4: a student on the session's roster snapshot stays markable even
-    -- if they withdrew/transferred after opening, so the sheet can
-    -- always be completed and closed; strangers are still rejected.
-    if _enrollment is null and not exists (
-      select 1 from public.attendance_records r
-       where r.session_id = _session and r.student_id = _student) then
-      raise exception 'STUDENT_NOT_IN_SECTION';
+    -- if they withdrew/transferred after opening (keeping the original
+    -- enrollment_id), so the sheet can always be completed and closed;
+    -- strangers are still rejected.
+    if _enrollment is null then
+      select r.enrollment_id into _enrollment from public.attendance_records r
+       where r.session_id = _session and r.student_id = _student;
+      if not found then raise exception 'STUDENT_NOT_IN_SECTION'; end if;
     end if;
 
     insert into public.attendance_records
@@ -370,8 +446,7 @@ begin
             case when _status is null then null else now() end)
     on conflict (organization_id, session_id, student_id) do update
       set status = excluded.status, minutes_late = excluded.minutes_late,
-          note = excluded.note,
-          enrollment_id = coalesce(excluded.enrollment_id, attendance_records.enrollment_id),
+          note = excluded.note, enrollment_id = excluded.enrollment_id,
           marked_by = excluded.marked_by, marked_at = excluded.marked_at;
     _count := _count + 1;
   end loop;
@@ -391,6 +466,9 @@ begin
     raise exception 'FORBIDDEN' using errcode = '42501';
   end if;
   if _s.status <> 'open' then raise exception 'SESSION_NOT_OPEN'; end if;
+  -- A4: a student enrolled after opening joins before the completeness
+  -- count, so the sheet cannot close over an unmarked late enrollee.
+  perform public.refresh_attendance_roster(_session);
   select count(*), count(*) filter (where status is null) into _total, _unmarked
     from public.attendance_records where session_id = _session;
   if _total = 0 then raise exception 'ATTENDANCE_EMPTY'; end if;
@@ -410,11 +488,18 @@ begin
   select * into _s from public.attendance_sessions where id = _session for update;
   if not found then raise exception 'SESSION_NOT_FOUND'; end if;
   _membership := public.current_membership(_s.organization_id);
-  if _membership is null
+  if _membership is null or not public.attendance_feature_enabled(_s.organization_id)
      or not public.has_permission(_s.organization_id, 'attendance.approve', _s.branch_id) then
     raise exception 'FORBIDDEN' using errcode = '42501';
   end if;
   if _s.status <> 'closed' then raise exception 'SESSION_NOT_CLOSED'; end if;
+  -- A5 separation of duties: approver differs from who closed, unless
+  -- no other active member could approve (sole-manager exception).
+  if _s.closed_by = _membership
+     and public.attendance_other_holder(_s.organization_id, _s.branch_id,
+                                        'attendance.approve', _membership) then
+    raise exception 'APPROVER_MUST_DIFFER';
+  end if;
   update public.attendance_sessions
      set status = 'approved', approved_by = _membership, approved_at = now()
    where id = _session and status = 'closed';
@@ -422,21 +507,27 @@ begin
 end $$;
 
 -- Reopen a closed (not yet approved) session for fixing marks.
-create or replace function public.reopen_attendance_session(_session uuid) returns void
+create or replace function public.reopen_attendance_session(_session uuid, _reason text) returns void
 language plpgsql security definer set search_path = public as $$
-declare _s public.attendance_sessions;
+declare _s public.attendance_sessions; _membership uuid;
 begin
   select * into _s from public.attendance_sessions where id = _session for update;
   if not found then raise exception 'SESSION_NOT_FOUND'; end if;
-  if public.current_membership(_s.organization_id) is null
+  _membership := public.current_membership(_s.organization_id);
+  if _membership is null or not public.attendance_feature_enabled(_s.organization_id)
      or not (public.has_permission(_s.organization_id, 'attendance.approve', _s.branch_id)
              or public.has_permission(_s.organization_id, 'attendance.correct', _s.branch_id)) then
     raise exception 'FORBIDDEN' using errcode = '42501';
   end if;
   if _s.status = 'approved' then raise exception 'SESSION_APPROVED'; end if;
   if _s.status <> 'closed' then raise exception 'SESSION_NOT_CLOSED'; end if;
+  if char_length(btrim(coalesce(_reason, ''))) < 3
+     or char_length(btrim(_reason)) > 500 then
+    raise exception 'REOPEN_REASON_REQUIRED';
+  end if;
   update public.attendance_sessions
-     set status = 'open', closed_by = null, closed_at = null
+     set status = 'open', closed_by = null, closed_at = null,
+         reopened_by = _membership, reopened_at = now(), reopen_reason = btrim(_reason)
    where id = _session and status = 'closed';
   if not found then raise exception 'SESSION_NOT_CLOSED'; end if;
 end $$;
@@ -462,13 +553,24 @@ begin
   select * into _s from public.attendance_sessions where id = _session_id for update;
   select * into _r from public.attendance_records where id = _record for update;
   _membership := public.current_membership(_s.organization_id);
-  if _membership is null
+  if _membership is null or not public.attendance_feature_enabled(_s.organization_id)
      or not public.has_permission(_s.organization_id, 'attendance.correct', _s.branch_id) then
     raise exception 'FORBIDDEN' using errcode = '42501';
   end if;
   if _s.status = 'open' then raise exception 'SESSION_STILL_OPEN'; end if;
   if _status not in ('present','absent','late','excused') then raise exception 'INVALID_MARKS'; end if;
-  if char_length(btrim(coalesce(_reason, ''))) < 3 then raise exception 'CORRECTION_REASON_REQUIRED'; end if;
+  if char_length(btrim(coalesce(_reason, ''))) < 3
+     or char_length(btrim(_reason)) > 500 then
+    raise exception 'CORRECTION_REASON_REQUIRED';
+  end if;
+  if char_length(coalesce(_note, '')) > 500 then raise exception 'INVALID_MARKS'; end if;
+  -- A5 separation of duties: corrector differs from who approved,
+  -- unless no other active member could correct (sole-manager exception).
+  if _s.approved_by is not null and _s.approved_by = _membership
+     and public.attendance_other_holder(_s.organization_id, _s.branch_id,
+                                        'attendance.correct', _membership) then
+    raise exception 'CORRECTOR_MUST_DIFFER';
+  end if;
   if _status = 'late' and (_minutes is null or _minutes < 1 or _minutes > 600) then
     raise exception 'MINUTES_LATE_REQUIRED';
   end if;
@@ -483,10 +585,28 @@ begin
 
   update public.attendance_records
      set status = _status, minutes_late = _minutes,
-         note = coalesce(nullif(btrim(coalesce(_note, '')), ''), note),
+         note = case when _note is null then note else nullif(btrim(_note), '') end,
          marked_by = _membership, marked_at = now()
    where id = _record;
   return _correction;
+end $$;
+
+-- Delete an open session whose roster is empty, freeing the slot (A9).
+create or replace function public.delete_attendance_session(_session uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare _s public.attendance_sessions;
+begin
+  select * into _s from public.attendance_sessions where id = _session for update;
+  if not found then raise exception 'SESSION_NOT_FOUND'; end if;
+  if public.current_membership(_s.organization_id) is null
+     or not public.can_attendance(_s.organization_id, _s.branch_id, _s.class_section_id, 'attendance.record') then
+    raise exception 'FORBIDDEN' using errcode = '42501';
+  end if;
+  if _s.status <> 'open' then raise exception 'SESSION_NOT_OPEN'; end if;
+  if exists (select 1 from public.attendance_records where session_id = _session) then
+    raise exception 'ATTENDANCE_NOT_EMPTY';
+  end if;
+  delete from public.attendance_sessions where id = _session and status = 'open';
 end $$;
 
 -- Per-student summary over a date range. Only sessions the caller may view
@@ -502,6 +622,7 @@ create or replace function public.attendance_summary(
 language plpgsql stable security definer set search_path = public as $$
 begin
   if public.current_membership(_org) is null
+     or not public.attendance_feature_enabled(_org)
      or not public.has_permission_any(_org, 'attendance.view') then
     raise exception 'FORBIDDEN' using errcode = '42501';
   end if;
@@ -524,6 +645,7 @@ begin
        and s.session_date between _from and _to
        and (_branch is null or s.branch_id = _branch)
        and (_section is null or s.class_section_id = _section)
+       and s.status in ('closed', 'approved')
        and public.can_attendance(_org, s.branch_id, s.class_section_id, 'attendance.view')
      group by r.student_id;
 end $$;
@@ -532,6 +654,9 @@ revoke execute on function public.is_homeroom_teacher(uuid, uuid) from public, a
 grant execute on function public.is_homeroom_teacher(uuid, uuid) to authenticated, service_role;
 revoke execute on function public.can_attendance(uuid, uuid, uuid, text) from public, anon;
 grant execute on function public.can_attendance(uuid, uuid, uuid, text) to authenticated, service_role;
+revoke execute on function public.attendance_feature_enabled(uuid) from public, anon;
+grant execute on function public.attendance_feature_enabled(uuid) to authenticated, service_role;
+revoke execute on function public.attendance_other_holder(uuid, uuid, text, uuid) from public, anon, authenticated;
 revoke execute on function public.open_attendance_session(uuid, uuid, date, text, integer, uuid, uuid) from public, anon;
 grant execute on function public.open_attendance_session(uuid, uuid, date, text, integer, uuid, uuid) to authenticated, service_role;
 revoke execute on function public.save_attendance(uuid, jsonb) from public, anon;
@@ -540,8 +665,10 @@ revoke execute on function public.close_attendance_session(uuid) from public, an
 grant execute on function public.close_attendance_session(uuid) to authenticated, service_role;
 revoke execute on function public.approve_attendance_session(uuid) from public, anon;
 grant execute on function public.approve_attendance_session(uuid) to authenticated, service_role;
-revoke execute on function public.reopen_attendance_session(uuid) from public, anon;
-grant execute on function public.reopen_attendance_session(uuid) to authenticated, service_role;
+revoke execute on function public.reopen_attendance_session(uuid, text) from public, anon;
+grant execute on function public.reopen_attendance_session(uuid, text) to authenticated, service_role;
+revoke execute on function public.delete_attendance_session(uuid) from public, anon;
+grant execute on function public.delete_attendance_session(uuid) to authenticated, service_role;
 revoke execute on function public.correct_attendance_record(uuid, text, text, integer, text) from public, anon;
 grant execute on function public.correct_attendance_record(uuid, text, text, integer, text) to authenticated, service_role;
 revoke execute on function public.attendance_summary(uuid, date, date, uuid, uuid) from public, anon;
@@ -580,12 +707,15 @@ create policy attendance_records_read on public.attendance_records for select to
                          and public.can_attendance(organization_id, s.branch_id,
                                                    s.class_section_id, 'attendance.view')))
       or public.has_support_access(organization_id));
+-- A7: correction reasons may carry medical/family detail: approve/correct
+-- holders only, not every attendance.view holder; feature gate applies.
 create policy attendance_corrections_read on public.attendance_corrections for select to authenticated
   using ((organization_id in (select public.my_org_ids())
+          and public.attendance_feature_enabled(organization_id)
           and exists (select 1 from public.attendance_sessions s
                        where s.id = session_id and s.organization_id = organization_id
-                         and public.can_attendance(organization_id, s.branch_id,
-                                                   s.class_section_id, 'attendance.view')))
+                         and (public.has_permission(organization_id, 'attendance.approve', s.branch_id)
+                              or public.has_permission(organization_id, 'attendance.correct', s.branch_id))))
       or public.has_support_access(organization_id));
 
 -- ---------------------------------------------------------------- starter roles

@@ -132,26 +132,64 @@ export function statusForKey(key: string): AttendanceStatus | null {
   }
 }
 
+/** Local calendar date as ISO (not UTC: Sudan is UTC+2, so toISOString
+ * would name yesterday between midnight and 02:00 local). */
+export function localTodayIso(now: Date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+/** True for a real calendar date in YYYY-MM-DD form (2026-02-31 is not). */
+export function isRealIsoDate(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return false;
+  const [, y, m, d] = match.map(Number) as unknown as [string, number, number, number];
+  const date = new Date(Date.UTC(y, m - 1, d));
+  return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
+}
+
+/** Correction dialog validation mirroring the RPC bounds. */
+export function validateCorrection(input: {
+  status: AttendanceStatus;
+  reason: string;
+  minutesLate: string;
+  note: string;
+}): { reason: boolean; minutes: boolean; note: boolean } {
+  const minutes = Number(input.minutesLate);
+  return {
+    reason: input.reason.trim().length < 3 || input.reason.trim().length > 500,
+    minutes:
+      input.status === "late" &&
+      (!input.minutesLate.trim() || !Number.isInteger(minutes) || minutes < 1 || minutes > 600),
+    note: input.note.length > 500,
+  };
+}
+
 export function validateSessionInput(input: {
   sectionId: string;
   date: string;
   type: SessionType;
   period: string;
   today: string;
+  subjectId?: string;
+  teacherId?: string;
 }): Record<string, string> {
   const errors: Record<string, string> = {};
   if (!input.sectionId) errors["sectionId"] = "required";
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) errors["date"] = "required";
+  if (!isRealIsoDate(input.date)) errors["date"] = "required";
   else if (input.date > input.today) errors["date"] = "futureDate";
   if (input.type === "period") {
     const period = Number(input.period);
     if (!Number.isInteger(period) || period < 1 || period > 12) errors["period"] = "periodRange";
+    // A8: a period session names its subject and teacher (DB enforces too).
+    if (!input.subjectId) errors["subjectId"] = "required";
+    if (!input.teacherId) errors["teacherId"] = "required";
   }
   return errors;
 }
 
 export function validateReportRange(from: string, to: string): string | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return "required";
+  if (!isRealIsoDate(from) || !isRealIsoDate(to)) return "required";
   if (to < from) return "dateOrder";
   const days = (Date.parse(to) - Date.parse(from)) / 86_400_000;
   if (days > 366) return "rangeTooLong";
