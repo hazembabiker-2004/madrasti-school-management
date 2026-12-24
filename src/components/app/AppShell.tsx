@@ -99,36 +99,36 @@ export function AppShell({
     : [];
 
   return (
-    <div className="min-h-dvh bg-background text-foreground lg:grid lg:grid-cols-[17rem_1fr]">
+    <div className="min-h-dvh bg-background text-foreground lg:grid lg:grid-cols-[17rem_1fr] print:block">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:absolute focus:start-4 focus:top-4 focus:z-50 focus:rounded-xl focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-foreground"
+        className="sr-only focus:not-sr-only focus:absolute focus:start-4 focus:top-4 focus:z-50 focus:inline-flex focus:min-h-11 focus:items-center focus:rounded-xl focus:bg-primary focus:px-4 focus:py-2 focus:font-medium focus:text-primary-foreground focus:shadow-lg"
       >
         {t("common.skipToContent")}
       </a>
-      <aside className="bg-sidebar text-sidebar-foreground lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col">
+      <aside className="bg-sidebar text-sidebar-foreground lg:sticky lg:top-0 lg:flex lg:h-dvh lg:flex-col">
         <div className="flex items-center justify-between gap-3 px-5 py-5">
           <Brand />
         </div>
         <OrgSwitcher />
         <nav
           aria-label={t("nav.overview")}
-          className="overflow-x-auto no-scrollbar px-3 pb-5 lg:flex-1 lg:overflow-visible"
+          className="no-scrollbar overflow-x-auto px-3 pb-4 pt-1 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pb-5"
         >
-          <p className="px-2 pb-2 text-xs font-semibold uppercase tracking-wide opacity-60">
+          <p className="hidden px-2 pb-2 text-xs font-semibold uppercase tracking-wide opacity-60 lg:block">
             {t("nav.overview")}
           </p>
-          <ul className="flex flex-nowrap gap-1 lg:flex-col">
+          <ul className="flex flex-nowrap gap-1 py-1 lg:flex-col lg:py-0">
             {overviewNav.map((item) => (
               <NavLink key={item.to} item={item} pathname={pathname} label={t(item.key)} />
             ))}
           </ul>
           {isPlatformUser(perms) ? (
             <>
-              <p className="px-2 pb-2 pt-6 text-xs font-semibold uppercase tracking-wide opacity-60">
+              <p className="hidden px-2 pb-2 pt-6 text-xs font-semibold uppercase tracking-wide opacity-60 lg:block">
                 {t("nav.platform")}
               </p>
-              <ul className="flex flex-nowrap gap-1 lg:flex-col">
+              <ul className="flex flex-nowrap gap-1 py-1 lg:flex-col lg:py-0">
                 {platformNav.map((item) => (
                   <NavLink key={item.to} item={item} pathname={pathname} label={t(item.key)} />
                 ))}
@@ -137,10 +137,10 @@ export function AppShell({
           ) : null}
           {hasMembership ? (
             <>
-              <p className="px-2 pb-2 pt-6 text-xs font-semibold uppercase tracking-wide opacity-60">
+              <p className="hidden px-2 pb-2 pt-6 text-xs font-semibold uppercase tracking-wide opacity-60 lg:block">
                 {t("nav.organization")}
               </p>
-              <ul className="flex flex-nowrap gap-1 lg:flex-col">
+              <ul className="flex flex-nowrap gap-1 py-1 lg:flex-col lg:py-0">
                 {orgNav.map((item) => (
                   <NavLink key={item.to} item={item} pathname={pathname} label={t(item.key)} />
                 ))}
@@ -152,7 +152,7 @@ export function AppShell({
       </aside>
 
       <div className="min-w-0">
-        <header className="sticky top-0 z-20 flex items-center gap-2 border-b bg-background/85 px-4 py-3 pt-safe backdrop-blur sm:px-6">
+        <header className="pt-safe sticky top-0 z-20 flex items-center gap-2 border-b bg-background/85 px-4 pb-3 backdrop-blur sm:px-6">
           <button
             type="button"
             disabled
@@ -169,10 +169,22 @@ export function AppShell({
             </kbd>
           </button>
           <div className="ms-auto flex items-center gap-1">
-            <Button variant="ghost" size="icon" disabled aria-label={t("common.notifications")}>
+            <Button
+              variant="ghost"
+              size="icon"
+              disabled
+              aria-label={t("common.notifications")}
+              className="hidden sm:inline-flex"
+            >
               <Bell className="size-5" aria-hidden />
             </Button>
-            <Button variant="ghost" size="icon" disabled aria-label={t("common.help")}>
+            <Button
+              variant="ghost"
+              size="icon"
+              disabled
+              aria-label={t("common.help")}
+              className="hidden sm:inline-flex"
+            >
               <CircleHelp className="size-5" aria-hidden />
             </Button>
             <Button
@@ -206,7 +218,7 @@ export function AppShell({
         <main
           id="main-content"
           tabIndex={-1}
-          className="mx-auto w-full max-w-6xl px-4 py-6 pb-safe outline-none sm:px-6 sm:py-8"
+          className="pb-safe mx-auto w-full max-w-6xl scroll-mt-24 px-4 pt-6 outline-none sm:px-6 sm:pt-8 print:max-w-none print:px-0"
         >
           <div className="mb-6">
             <h1 className="text-2xl font-bold leading-tight sm:text-3xl">{title}</h1>
@@ -236,7 +248,7 @@ function NavLink({ item, pathname, label }: { item: NavItem; pathname: string; l
         to={item.to}
         aria-current={active ? "page" : undefined}
         className={cn(
-          "flex min-h-11 items-center gap-3 whitespace-nowrap rounded-xl px-3 py-2.5 text-sm font-medium transition-colors motion-safe:hover:translate-x-0.5 rtl:motion-safe:hover:-translate-x-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
+          "flex min-h-11 items-center gap-3 whitespace-nowrap rounded-xl px-3 py-2.5 text-sm font-medium transition-[background-color,color,opacity,transform] motion-safe:hover:translate-x-0.5 rtl:motion-safe:hover:-translate-x-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
           active
             ? "bg-sidebar-accent text-sidebar-accent-foreground"
             : "opacity-80 hover:bg-sidebar-accent/60 hover:opacity-100",

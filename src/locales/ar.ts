@@ -10,6 +10,7 @@ export const ar = {
     language: "اللغة",
     theme: "المظهر",
     skipToContent: "تخطَّ إلى المحتوى",
+    scrollableTable: "جدول قابل للتمرير",
     search: "بحث سريع",
     notifications: "الإشعارات",
     help: "المساعدة",
@@ -708,7 +709,8 @@ export const ar = {
     price: "{{price}} {{currency}} / {{interval}}",
     interval: { monthly: "شهرياً", yearly: "سنوياً" },
     limits: "الحدود والاستخدام",
-    limitsHint: "تُحسب كما تفرضها قاعدة البيانات: الفروع النشطة فقط، والعضويات المدعوة والنشطة فقط.",
+    limitsHint:
+      "تُحسب كما تفرضها قاعدة البيانات: الفروع النشطة فقط، والعضويات المدعوة والنشطة فقط.",
     branchesLimit: "الفروع النشطة",
     usersLimit: "الأعضاء والدعوات",
     studentsLimit: "الطلاب (حد الباقة)",
@@ -958,7 +960,8 @@ export const ar = {
     archiveTitle: "أرشفة «{{name}}»؟",
     archiveBody: "سيختفي العنصر من القوائم النشطة مع بقاء سجلاته التاريخية.",
     transitionTitle: "تغيير حالة الطلب إلى «{{status}}»؟",
-    transitionBody: "سيُسجَّل القرار في سجل التدقيق، وتتحدث حالة الطالب تلقائياً عند التسجيل الفعلي.",
+    transitionBody:
+      "سيُسجَّل القرار في سجل التدقيق، وتتحدث حالة الطالب تلقائياً عند التسجيل الفعلي.",
     needBranchFirst: "أنشئ فرعاً نشطاً أولاً من صفحة الفروع.",
     needYearFirst: "أنشئ سنة دراسية أولاً من الهيكل الأكاديمي.",
     needStudentFirst: "أضف طالباً أولاً من صفحة الطلاب.",
