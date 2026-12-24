@@ -1,11 +1,16 @@
 import { Link } from "@tanstack/react-router";
-import { Building2, ShieldAlert } from "lucide-react";
+import { Building2 } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { AppShell } from "@/components/app/AppShell";
 import { RequireAuth } from "@/components/app/RequireAuth";
-import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  PermissionDeniedState,
+} from "@/components/app/states";
 import { Button } from "@/components/ui/button";
 import { useCurrentOrg } from "@/lib/current-org";
 import { hasPerm, type OrgPerm } from "@/lib/org";
@@ -120,18 +125,17 @@ function PermGate({
 function Denied({ title, hint }: { title: string; hint: string }) {
   const { t } = useTranslation();
   return (
-    <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed bg-card px-6 py-12 text-center">
-      <span className="stamp-outline grid size-11 place-items-center text-destructive">
-        <ShieldAlert className="size-5" aria-hidden />
-      </span>
-      <p className="font-semibold">{title}</p>
-      <p className="max-w-md text-sm leading-6 text-muted-foreground">{hint}</p>
-      <Button asChild variant="outline">
-        <Link to="/dashboard">
-          <Building2 className="size-4" aria-hidden />
-          {t("nav.dashboard")}
-        </Link>
-      </Button>
-    </div>
+    <PermissionDeniedState
+      title={title}
+      hint={hint}
+      action={
+        <Button asChild variant="outline">
+          <Link to="/dashboard">
+            <Building2 className="size-4" aria-hidden />
+            {t("nav.dashboard")}
+          </Link>
+        </Button>
+      }
+    />
   );
 }

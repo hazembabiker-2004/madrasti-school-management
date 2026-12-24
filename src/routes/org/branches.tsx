@@ -199,12 +199,12 @@ function Branches({ orgId }: { orgId: string }) {
       </div>
 
       {branches.isLoading || perms.loading ? (
-        <LoadingState />
+        <LoadingState variant="table" />
       ) : branches.isError ? (
         <ErrorState title={t("org.listError")} onRetry={() => void branches.refetch()} />
       ) : filtered.length === 0 ? (
         query || status !== "all" ? (
-          <EmptyState title={t("org.emptySearch")} hint={t("org.emptySearchHint")} />
+          <EmptyState kind="search" title={t("org.emptySearch")} hint={t("org.emptySearchHint")} />
         ) : (
           <EmptyState
             title={t("org.emptyBranches")}

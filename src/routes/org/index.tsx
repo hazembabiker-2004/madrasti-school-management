@@ -1,9 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Building2, GitBranch, Network, Settings2, TriangleAlert, Zap } from "lucide-react";
+import { Building2, GitBranch, Network, Settings2, Zap } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { ErrorState, LoadingState } from "@/components/app/states";
+import {
+  ErrorState,
+  FirstRunGuide,
+  LoadingState,
+  type FirstRunStep,
+} from "@/components/app/states";
 import { RequireOrg } from "@/components/org/RequireOrg";
 import { OrgStatusBadge, StatCard } from "@/components/platform/shared";
 import { Button } from "@/components/ui/button";
@@ -36,7 +41,7 @@ function OrgHome({ orgId }: { orgId: string }) {
   const branches = useQuery({ ...branchesOptions(orgId), enabled: canBranches });
   const departments = useQuery({ ...departmentsOptions(orgId), enabled: canDepartments });
 
-  if (perms.loading || profile.isLoading) return <LoadingState />;
+  if (perms.loading || profile.isLoading) return <LoadingState variant="page" />;
   if (profile.isError)
     return <ErrorState title={t("org.profileError")} onRetry={() => void profile.refetch()} />;
   const organization = profile.data?.organization;
@@ -44,18 +49,46 @@ function OrgHome({ orgId }: { orgId: string }) {
 
   const branchRows = branches.data ?? [];
   const departmentRows = departments.data ?? [];
-  const attention: { text: string; to: string; action: string }[] = [];
-  if (canBranches && !branches.isLoading && branchRows.length === 0)
-    attention.push({
-      text: t("org.noBranchesYet"),
-      to: "/org/branches",
-      action: t("org.newBranch"),
+  // First-run guide: only steps this member may actually act on, so the
+  // guide never links into a page their role cannot open.
+  const branchesReady = canBranches && !branches.isLoading;
+  const departmentsReady = canDepartments && !departments.isLoading;
+  const firstRun =
+    (branchesReady && branchRows.length === 0) || (departmentsReady && departmentRows.length === 0);
+  const firstRunSteps: FirstRunStep[] = [
+    { title: t("states.stepProfileTitle"), hint: t("states.stepProfileHint"), done: true },
+  ];
+  if (canBranches)
+    firstRunSteps.push({
+      title: t("states.stepBranchTitle"),
+      hint: t("states.stepBranchHint"),
+      done: branchesReady && branchRows.length > 0,
+      action: (
+        <Button asChild size="sm">
+          <Link to="/org/branches">{t("org.newBranch")}</Link>
+        </Button>
+      ),
     });
-  if (canDepartments && !departments.isLoading && departmentRows.length === 0)
-    attention.push({
-      text: t("org.noDepartmentsYet"),
-      to: "/org/departments",
-      action: t("org.newDepartment"),
+  if (canDepartments)
+    firstRunSteps.push({
+      title: t("states.stepDepartmentTitle"),
+      hint: t("states.stepDepartmentHint"),
+      done: departmentsReady && departmentRows.length > 0,
+      action: (
+        <Button asChild size="sm" variant="outline">
+          <Link to="/org/departments">{t("org.newDepartment")}</Link>
+        </Button>
+      ),
+    });
+  if (hasPerm(perms.rows, ORG_PERMS.usersCreate))
+    firstRunSteps.push({
+      title: t("states.stepUsersTitle"),
+      hint: t("states.stepUsersHint"),
+      action: (
+        <Button asChild size="sm" variant="outline">
+          <Link to="/org/users">{t("users.invite")}</Link>
+        </Button>
+      ),
     });
 
   return (
@@ -77,24 +110,7 @@ function OrgHome({ orgId }: { orgId: string }) {
         </div>
       </section>
 
-      {attention.length > 0 ? (
-        <section className="notebook-surface ledger-margin p-6">
-          <h2 className="flex items-center gap-2 font-bold">
-            <TriangleAlert className="size-5 text-brass" aria-hidden />
-            {t("org.needsAttention")}
-          </h2>
-          <ul className="mt-3 space-y-3">
-            {attention.map((item) => (
-              <li key={item.to} className="flex flex-wrap items-center gap-3">
-                <p className="text-sm leading-6 text-muted-foreground">{item.text}</p>
-                <Button asChild size="sm" className="ms-auto">
-                  <Link to={item.to}>{item.action}</Link>
-                </Button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
+      {firstRun ? <FirstRunGuide steps={firstRunSteps} /> : null}
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {canBranches ? (

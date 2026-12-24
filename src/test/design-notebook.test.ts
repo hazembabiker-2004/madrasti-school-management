@@ -249,11 +249,15 @@ describe("wave-agents design audit: chips, warning ink, logical auto margins", (
   });
 
   it("inks warning icons in brass, never the pale warning ground", () => {
-    for (const path of ["src/routes/dashboard.tsx", "src/routes/org/index.tsx"]) {
-      const source = read(path);
-      expect(source).toContain('className="size-5 text-brass"');
-      expect(source).not.toContain("text-warning");
-    }
+    const dashboard = read("src/routes/dashboard.tsx");
+    expect(dashboard).toContain('className="size-5 text-brass"');
+    expect(dashboard).not.toContain("text-warning");
+    // Org home's old attention block is now the first-run guide; its brass
+    // warning ink lives in the shared states (permission-denied stamp).
+    const orgHome = read("src/routes/org/index.tsx");
+    expect(orgHome).toContain("FirstRunGuide");
+    expect(orgHome).not.toContain("text-warning");
+    expect(read("src/components/app/states.tsx")).toContain('brass: "text-brass"');
   });
 
   it("pushes menu shortcuts and chevrons with logical margins", () => {

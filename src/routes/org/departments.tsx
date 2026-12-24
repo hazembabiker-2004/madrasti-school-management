@@ -207,12 +207,12 @@ function Departments({ orgId }: { orgId: string }) {
       </div>
 
       {departments.isLoading || perms.loading ? (
-        <LoadingState />
+        <LoadingState variant="table" />
       ) : departments.isError ? (
         <ErrorState title={t("org.listError")} onRetry={() => void departments.refetch()} />
       ) : filtered.length === 0 ? (
         searching ? (
-          <EmptyState title={t("org.emptySearch")} hint={t("org.emptySearchHint")} />
+          <EmptyState kind="search" title={t("org.emptySearch")} hint={t("org.emptySearchHint")} />
         ) : (
           <EmptyState
             title={t("org.emptyDepartments")}

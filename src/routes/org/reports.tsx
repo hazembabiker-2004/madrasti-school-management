@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { BarChart3, Download, Printer } from "lucide-react";
+import { BarChart3, Download } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { PrintButton, PrintFooter, PrintHeader } from "@/components/app/print";
 import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
 import { RequireOrg } from "@/components/org/RequireOrg";
 import { FilterSelect, TableCard, TextField } from "@/components/school/shared";
@@ -160,10 +161,7 @@ function Reports({ orgId }: { orgId: string }) {
               <Download className="size-4" aria-hidden />
               {t("reports.exportCsv")}
             </Button>
-            <Button type="button" variant="outline" onClick={() => window.print()}>
-              <Printer className="size-4" aria-hidden />
-              {t("reports.print")}
-            </Button>
+            <PrintButton label={t("reports.print")} />
           </div>
         </div>
       </div>
@@ -174,13 +172,14 @@ function Reports({ orgId }: { orgId: string }) {
           <AlertDescription>{t("reports.kindForbidden")}</AlertDescription>
         </Alert>
       ) : report.isLoading ? (
-        <LoadingState />
+        <LoadingState variant="table" />
       ) : report.isError ? (
         <ErrorState title={t(errorKey(report.error))} onRetry={() => void report.refetch()} />
       ) : rows.length === 0 ? (
         <EmptyState title={t("reports.empty")} hint={t("reports.emptyHint")} />
       ) : (
         <>
+          <PrintHeader title={t(`reports.kinds.${kind}`)} subtitle={t("reports.title")} />
           <div className="notebook-surface ledger-margin grid sm:grid-cols-2 lg:grid-cols-4 lg:[&>*]:border-s lg:[&>*:first-child]:border-s-0">
             {NUMERIC_TOTALS[kind].map((column) => (
               <div key={column} className="space-y-1 border-border p-5">
@@ -245,6 +244,7 @@ function Reports({ orgId }: { orgId: string }) {
             </Table>
           </TableCard>
           <p className="text-xs text-muted-foreground print:hidden">{t("reports.scopeNote")}</p>
+          <PrintFooter />
         </>
       )}
     </div>
