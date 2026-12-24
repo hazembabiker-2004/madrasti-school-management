@@ -3,14 +3,22 @@ import { cva, type VariantProps } from "class-variance-authority";
 
 import { cn } from "@/lib/utils";
 
+/**
+ * Inline notice. Layout is a logical grid, so the icon sits at the reading
+ * start in both RTL (right) and LTR (left) with no physical left/right
+ * offsets. Works with or without an icon, and with a title, a description,
+ * or both. Tones match the state system in components/app/states.tsx.
+ */
 const alertVariants = cva(
-  "relative w-full rounded-lg border px-4 py-3 text-sm [&>svg+div]:translate-y-[-3px] [&>svg]:absolute [&>svg]:left-4 [&>svg]:top-4 [&>svg]:text-foreground [&>svg~*]:pl-7",
+  "relative grid w-full grid-cols-[0_1fr] items-start gap-x-3 rounded-2xl border px-4 py-3.5 text-sm leading-6 has-[>svg]:grid-cols-[1.25rem_1fr] [&>svg]:size-5 [&>svg]:translate-y-0.5",
   {
     variants: {
       variant: {
-        default: "bg-background text-foreground",
+        default: "border-primary/25 bg-primary/5 text-foreground [&>svg]:text-primary",
         destructive:
-          "border-destructive/50 text-destructive dark:border-destructive [&>svg]:text-destructive",
+          "border-destructive/30 bg-destructive/5 text-foreground [&>svg]:text-destructive",
+        warning: "border-warning/40 bg-warning/10 text-foreground [&>svg]:text-warning",
+        success: "border-success/30 bg-success/10 text-foreground [&>svg]:text-success",
       },
     },
     defaultVariants: {
@@ -23,7 +31,13 @@ const Alert = React.forwardRef<
   HTMLDivElement,
   React.HTMLAttributes<HTMLDivElement> & VariantProps<typeof alertVariants>
 >(({ className, variant, ...props }, ref) => (
-  <div ref={ref} role="alert" className={cn(alertVariants({ variant }), className)} {...props} />
+  <div
+    ref={ref}
+    data-slot="alert"
+    role={variant === "destructive" ? "alert" : "status"}
+    className={cn(alertVariants({ variant }), className)}
+    {...props}
+  />
 ));
 Alert.displayName = "Alert";
 
@@ -31,7 +45,8 @@ const AlertTitle = React.forwardRef<HTMLParagraphElement, React.HTMLAttributes<H
   ({ className, ...props }, ref) => (
     <h5
       ref={ref}
-      className={cn("mb-1 font-medium leading-none tracking-tight", className)}
+      data-slot="alert-title"
+      className={cn("col-start-2 font-semibold leading-6 tracking-tight", className)}
       {...props}
     />
   ),
@@ -42,7 +57,15 @@ const AlertDescription = React.forwardRef<
   HTMLParagraphElement,
   React.HTMLAttributes<HTMLParagraphElement>
 >(({ className, ...props }, ref) => (
-  <div ref={ref} className={cn("text-sm [&_p]:leading-relaxed", className)} {...props} />
+  <div
+    ref={ref}
+    data-slot="alert-description"
+    className={cn(
+      "col-start-2 text-sm leading-6 text-muted-foreground [&_p]:leading-relaxed",
+      className,
+    )}
+    {...props}
+  />
 ));
 AlertDescription.displayName = "AlertDescription";
 

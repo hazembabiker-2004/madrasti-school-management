@@ -15,6 +15,32 @@ export const en = {
     account: "Account",
     soon: "Soon",
   },
+  states: {
+    errorHint: "Nothing was lost. Check your connection, then try again.",
+    retrying: "Retrying…",
+    deniedTitle: "You don't have access to this page",
+    deniedHint:
+      "Your account doesn't include this permission yet. If you need it for your work, ask your organization admin to add it to your role.",
+    firstRunTitle: "Let's set up your school in a few short steps",
+    firstRunHint:
+      "Finish these steps in order and your organization will be ready for students and staff.",
+    firstRunProgress: "{{done}} of {{total}}",
+    firstRunDone: "Done",
+    firstRunNext: "Next step",
+    firstRunAllDone:
+      "Great — your basic setup is complete. You can now get on with the school day.",
+    dismiss: "Hide guide",
+    stepProfileTitle: "Review your organization profile",
+    stepProfileHint: "Check the school name and core details before inviting your team.",
+    stepBranchTitle: "Create your first branch",
+    stepBranchHint: "Branches organize students, staff and fees by school location.",
+    stepDepartmentTitle: "Add your first department",
+    stepDepartmentHint: "Departments group teachers and subjects, such as mathematics or Arabic.",
+    stepUsersTitle: "Invite your team",
+    stepUsersHint: "Add administrators and teachers, each with the role that fits their work.",
+    print: "Print",
+    printedOn: "Printed on {{date}}",
+  },
   nav: {
     overview: "Overview",
     dashboard: "Dashboard",
