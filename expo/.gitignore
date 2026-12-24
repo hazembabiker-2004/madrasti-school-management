@@ -1,9 +1,30 @@
 node_modules/
 .expo/
+.expo-shared/
+.eas/
 dist/
 web-build/
 /ios/
 /android/
 *.log
 .DS_Store
+
+# Environment secrets — never commit real values
+.env
+.env.*
+!.env.example
 .env*.local
+
+# Credentials and signing material — never commit
+*.pem
+*.key
+*.p12
+*.pfx
+*.keystore
+*.jks
+credentials.json
+google-services.json
+GoogleService-Info.plist
+
+coverage/
+*.tsbuildinfo
