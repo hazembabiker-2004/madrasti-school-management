@@ -27,7 +27,7 @@ const TabsTrigger = React.forwardRef<
   <TabsPrimitive.Trigger
     ref={ref}
     className={cn(
-      "inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-t-lg border border-b-0 border-transparent px-4 py-2 text-sm font-medium cursor-pointer transition-[background-color,color,border-color] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 disabled:cursor-not-allowed data-[state=active]:border-border data-[state=active]:bg-card data-[state=active]:font-semibold data-[state=active]:text-foreground",
+      "inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-t-lg border border-b-0 border-transparent px-4 py-2 text-sm font-medium cursor-pointer transition-[background-color,color,border-color,scale] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:text-foreground active:scale-[0.98] focus-visible:outline-hidden motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 disabled:cursor-not-allowed data-[state=active]:border-border data-[state=active]:bg-card data-[state=active]:font-semibold data-[state=active]:text-foreground",
       className,
     )}
     {...props}
@@ -42,7 +42,7 @@ const TabsContent = React.forwardRef<
   <TabsPrimitive.Content
     ref={ref}
     className={cn(
-      "mt-2 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
+      "mt-2 animate-in fade-in-0 slide-in-from-bottom-1 animation-duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring motion-reduce:animate-none",
       className,
     )}
     {...props}
