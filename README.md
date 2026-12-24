@@ -222,7 +222,7 @@ bun run dev
 ## الجودة والاختبارات — صفر تحذيرات وصفر أخطاء
 
 ```bash
-bun run quality        # lint + تنسيق + أنواع + SQL + توثيق + اختبارات بوابات
+bun run quality        # lint + تنسيق + أنواع + SQL + توثيق + عقد API + اختبارات بوابات
                        # + اختبارات وحدة وتغطية + بناء + Expo كاملاً
 bun run quality:db     # Postgres مؤقت: كل الترحيلات + أربع حزم بعدد مثبت + تزامن
 bun run quality:rollback # بروفة التراجع الكاملة على Postgres المؤقت نفسه
