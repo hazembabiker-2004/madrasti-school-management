@@ -116,10 +116,12 @@ begin
   returning id into _id;
   return _id;
 end $$;
-revoke execute on function public.notification_visible(public.notifications)
-  from public, anon;
-grant execute on function public.notification_visible(public.notifications)
-  to authenticated, service_role;
+revoke execute on function public.emit_notification(
+  uuid, uuid, text, uuid, uuid, text, text, text, text, text, text, text,
+  text, uuid, text, text) from public, anon, authenticated;
+grant execute on function public.emit_notification(
+  uuid, uuid, text, uuid, uuid, text, text, text, text, text, text, text,
+  text, uuid, text, text) to service_role;
 
 create or replace function public.send_notification(
   _org uuid, _audience text, _branch uuid, _membership uuid, _role uuid,

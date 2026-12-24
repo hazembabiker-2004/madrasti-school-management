@@ -29,7 +29,9 @@ set -u
 # destination this gate accepts:
 #   - ?host= / ?hostaddr= / ?service= in a URI query (percent-decoded
 #     before matching, so ?%68ost= cannot slip past),
-#   - hostaddr= / service= in a keyword connection string,
+#   - hostaddr= / service= in a keyword connection string (libpq
+#     keyword names are case-insensitive and allow whitespace around
+#     '=', so HOSTADDR = ... is refused too),
 #   - PGSERVICE in the environment (a service file can point anywhere),
 #   - a non-local PGHOST / PGHOSTADDR in the environment (they take
 #     effect whenever the connection string omits a host).
@@ -49,9 +51,15 @@ if [ -n "$db_query" ]; then
 fi
 case "$DATABASE_URL" in
 *://*) ;;
-*"hostaddr="* | *"service="*)
-  echo "ci-db: refusing hostaddr=/service= in DATABASE_URL: the checked host must be the only destination" >&2
-  exit 1
+*)
+  # Keyword form: match hostaddr/service the way libpq parses them —
+  # any letter case, whitespace around '=' — or HOSTADDR = <addr>
+  # would slip a second destination past this guard.
+  if printf '%s' "$DATABASE_URL" |
+    grep -qiE '(^|[[:space:]])(hostaddr|service)[[:space:]]*='; then
+    echo "ci-db: refusing hostaddr=/service= in DATABASE_URL: the checked host must be the only destination" >&2
+    exit 1
+  fi
   ;;
 esac
 if [ -n "${PGSERVICE:-}" ]; then
@@ -87,8 +95,13 @@ case "$DATABASE_URL" in
   *) db_host="${db_authority%%:*}" ;;
   esac
   ;;
-*host=*)
-  db_host="$(printf '%s' "$DATABASE_URL" | sed -n 's/.*host=\([^ ]*\).*/\1/p')"
+*)
+  # Keyword form: extract host= with the same normalization libpq
+  # applies (any letter case, whitespace around '=', optional quoted
+  # value), taking the last occurrence as libpq does, so HOST = <host>
+  # is checked instead of reading as "no host".
+  db_host="$(printf '%s' "$DATABASE_URL" | tr '[:upper:]' '[:lower:]' |
+    sed -nE "s/.*(^|[[:space:]])host[[:space:]]*=[[:space:]]*'?([^[:space:]']*).*/\2/p")"
   ;;
 esac
 db_host="$(printf '%s' "$db_host" | tr '[:upper:]' '[:lower:]')"
