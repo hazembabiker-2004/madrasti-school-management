@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   dragTargetState,
+  duplicateSlots,
+  entriesAt,
   entryAt,
   gridPeriods,
   isRoomDraftDirty,
@@ -9,9 +11,13 @@ import {
   roomUsage,
   sectionsForTerm,
   isSlotDraftDirty,
+  nextLesson,
   slotConflicts,
-  subjectHue,
+  SUBJECT_INK_COUNT,
+  subjectInkIndex,
   subjectLoads,
+  teacherLoad,
+  teacherPickerRows,
   validateRoom,
   validateSlot,
   weekendCount,
@@ -193,10 +199,15 @@ describe("phase 10 timetable logic", () => {
     expect(isRoomDraftDirty({ ...room, capacity: "41" }, room)).toBe(true);
   });
 
-  it("assigns stable subject hues", () => {
-    expect(subjectHue("math")).toBe(subjectHue("math"));
-    expect(subjectHue("math")).toBeGreaterThanOrEqual(0);
-    expect(subjectHue("math")).toBeLessThan(360);
+  it("assigns subjects one of the five notebook inks, never a hue", () => {
+    expect(SUBJECT_INK_COUNT).toBe(5);
+    expect(subjectInkIndex("math")).toBe(subjectInkIndex("math"));
+    const used = new Set(Array.from({ length: 200 }, (_, i) => subjectInkIndex(`subject-${i}`)));
+    for (const index of used) {
+      expect(index).toBeGreaterThanOrEqual(0);
+      expect(index).toBeLessThan(SUBJECT_INK_COUNT);
+    }
+    expect(used.size).toBe(SUBJECT_INK_COUNT);
   });
 
   it("picks the current term, filters sections by its year, counts weekend lessons", () => {
@@ -284,5 +295,63 @@ describe("phase 10 timetable logic", () => {
       period: 1,
     });
     expect(dragTargetState([dragged, busyTeacher], dragged, 1, 1)).toBe("conflict");
+  });
+});
+
+describe("teacher load, duplicates and picker (FE-G4-10)", () => {
+  const mine = [
+    entry({ id: "a", day_of_week: 0, period: 1, starts_at: "08:00:00" }),
+    entry({ id: "b", day_of_week: 0, period: 3, starts_at: "10:00:00" }),
+    entry({ id: "c", day_of_week: 0, period: 3, subject_id: "arabic" }),
+    entry({ id: "d", day_of_week: 2, period: 2, starts_at: "09:00:00" }),
+    entry({ id: "e", day_of_week: 2, period: 4, status: "archived" }),
+  ];
+
+  it("keeps duplicate slot entries visible instead of first-match only", () => {
+    expect(entriesAt(mine, 0, 3).map((row) => row.id)).toEqual(["b", "c"]);
+    expect(duplicateSlots(mine)).toEqual([{ day: 0, period: 3, entries: [mine[1], mine[2]] }]);
+  });
+
+  it("computes weekly load, free periods and internal gaps", () => {
+    const load = teacherLoad(mine);
+    expect(load.total).toBe(4);
+    expect(load.perDay).toEqual([3, 0, 1, 0, 0, 0, 0]);
+    expect(load.teachingDays).toBe(2);
+    // Sun-Thu x 8 displayed periods, 3 distinct occupied school slots.
+    expect(load.freePeriods).toBe(37);
+    expect(load.gaps).toEqual([{ day: 0, periods: [2] }]);
+    expect(load.duplicates).toHaveLength(1);
+  });
+
+  it("finds today's next timed lesson, then the next teaching day", () => {
+    expect(nextLesson(mine, 0, 9 * 60)?.entry.id).toBe("b");
+    expect(nextLesson(mine, 0, 9 * 60)?.dayOffset).toBe(0);
+    expect(nextLesson(mine, 0, 11 * 60)?.entry.id).toBe("d");
+    expect(nextLesson(mine, 0, 11 * 60)?.dayOffset).toBe(2);
+    expect(nextLesson([], 0, 0)).toBeNull();
+  });
+
+  it("filters the picker by type and branch but always keeps the selection", () => {
+    const staff = [
+      { id: "t1", branch_id: "br1", staff_type: "teacher", status: "active" },
+      { id: "t2", branch_id: "br2", staff_type: "teacher", status: "active" },
+      { id: "e1", branch_id: "br1", staff_type: "employee", status: "active" },
+      { id: "o1", branch_id: null, staff_type: "teacher", status: "active" },
+      { id: "x1", branch_id: "br1", staff_type: "teacher", status: "inactive" },
+    ];
+    const rows = teacherPickerRows(staff, mine, {
+      type: "teacher",
+      branchId: "br1",
+      selectedId: "t2",
+    });
+    // t2 kept as the selection despite the branch filter; o1 is org-wide;
+    // e1 filtered by type; inactive x1 has no lessons and is dropped.
+    expect(rows.map((row) => row.id)).toEqual(["t1", "t2", "o1"]);
+    const withInactiveTeacher = teacherPickerRows(staff, [entry({ teacher_staff_id: "x1" })], {
+      type: "teacher",
+      branchId: "br1",
+      selectedId: "",
+    });
+    expect(withInactiveTeacher.map((row) => row.id)).toContain("x1");
   });
 });

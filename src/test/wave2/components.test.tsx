@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Brand, BrandMark } from "@/components/app/Brand";
 import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
 import { ConfirmAction, UnitStatusBadge } from "@/components/org/shared";
+import { contrastRatio, readableTextOn } from "@/components/platform/contrast";
 import {
   FieldError,
   MemberStatusBadge,
@@ -19,6 +20,7 @@ import {
   Pagination,
   SchoolStatusBadge,
   SearchBox,
+  SelectField,
   TableCard,
   TextField,
 } from "@/components/school/shared";
@@ -238,6 +240,9 @@ describe("school shared widgets", () => {
     );
     const input = screen.getByLabelText("اسم الطالب");
     expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(input).toHaveAttribute("aria-describedby", "student-name-hint student-name-error");
+    expect(document.getElementById("student-name-hint")).toHaveTextContent("كما في الشهادة");
+    expect(document.getElementById("student-name-error")).toHaveTextContent("الاسم مطلوب");
     expect(screen.getByText("كما في الشهادة")).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("الاسم مطلوب");
     fireEvent.change(input, { target: { value: "سارة" } });
@@ -374,5 +379,48 @@ describe("ui primitives", () => {
     const bar = screen.getByRole("progressbar", { name: "اكتمال التسجيل" });
     expect(bar).toHaveAttribute("aria-valuenow", "40");
     expect(bar).toHaveAttribute("aria-valuemax", "100");
+  });
+});
+
+describe("field description wiring and branding contrast (FE-G1-01/05)", () => {
+  it("SelectField links hint and error through aria-describedby", () => {
+    render(
+      <SelectField
+        id="section"
+        label="الشعبة"
+        value=""
+        onChange={vi.fn()}
+        options={[{ value: "a", label: "أ" }]}
+        hint="اختر شعبة"
+        error="الشعبة مطلوبة"
+      />,
+    );
+    const trigger = screen.getByLabelText("الشعبة");
+    expect(trigger).toHaveAttribute("aria-invalid", "true");
+    expect(trigger).toHaveAttribute("aria-describedby", "section-hint section-error");
+    expect(document.getElementById("section-error")).toHaveTextContent("الشعبة مطلوبة");
+  });
+
+  it("FieldError carries the id its field points at", () => {
+    render(<FieldError id="name-error" message="مطلوب" />);
+    expect(screen.getByRole("alert")).toHaveAttribute("id", "name-error");
+  });
+
+  it("derived text on any branding colour stays AA (>= 4.5:1)", () => {
+    // Includes the near-white paper colour that made white preview text ~1.1:1.
+    for (const background of ["#f6f1e7", "#ffffff", "#175c3a", "#8a6414", "#808080", "#000000"]) {
+      expect(contrastRatio(readableTextOn(background), background)).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(readableTextOn("#f6f1e7")).toBe("#000000");
+    expect(readableTextOn("#175c3a")).toBe("#ffffff");
+    // Sweep the RGB cube coarsely: black or white always clears AA.
+    for (let r = 0; r <= 255; r += 51) {
+      for (let g = 0; g <= 255; g += 51) {
+        for (let b = 0; b <= 255; b += 51) {
+          const hex = `#${[r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+          expect(contrastRatio(readableTextOn(hex), hex)).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    }
   });
 });

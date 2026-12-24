@@ -11,6 +11,9 @@
 #      baseline lives in migrations/.
 #   3. every remaining supabase/migrations/*.sql in filename order
 #   4. every supabase/tests/*.sql suite except ci_bootstrap.sql
+#   5. scripts/concurrency-harness.sh: two real psql sessions racing
+#      the announcement cap, attendance double-open and payment
+#      idempotency paths with forced overlap (SUPA-G5-03)
 #
 # Each suite rolls back by raising `TESTS_PASSED <n>`, so success is
 # exactly one such marker carrying the exact count pinned in
@@ -37,7 +40,19 @@ cd "$(dirname "$0")/.." || exit 1
 
 apply() {
   echo "applying $1"
-  psql -X --dbname="$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f "$1" || exit 1
+  local out
+  out="$(psql --dbname="$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f "$1" 2>&1)" || {
+    echo "$out" >&2
+    echo "ci-db: FAIL applying $1" >&2
+    exit 1
+  }
+  echo "$out"
+  case "$out" in
+  *"WARNING:"* | *"NOTICE:"*)
+    echo "ci-db: FAIL applying $1 emitted a WARNING/NOTICE" >&2
+    exit 1
+    ;;
+  esac
 }
 
 apply supabase/tests/ci_bootstrap.sql
@@ -63,10 +78,16 @@ for suite in supabase/tests/*.sql; do
     continue
   fi
   echo "running suite $suite (pinned TESTS_PASSED $expected)"
-  output="$(psql -X --dbname="$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f "$suite" 2>&1)"
+  output="$(psql --dbname="$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f "$suite" 2>&1)"
   echo "$output"
   markers="$(echo "$output" | grep -oE 'TESTS_PASSED [0-9]+' | wc -l | tr -d ' ')"
   count="$(echo "$output" | grep -oE 'TESTS_PASSED [0-9]+' | tail -n 1 | awk '{ print $2 }')"
+  case "$output" in
+  *"WARNING:"*)
+    echo "ci-db: suite '$name' emitted a WARNING" >&2
+    fail=1
+    ;;
+  esac
   if [ "$markers" != "1" ]; then
     echo "ci-db: suite '$name' reported $markers TESTS_PASSED markers, exactly one required" >&2
     fail=1
@@ -77,3 +98,7 @@ for suite in supabase/tests/*.sql; do
 done
 [ "$fail" -eq 0 ] || exit 1
 echo "ci-db: all suites passed with pinned counts"
+bash scripts/concurrency-harness.sh || {
+  echo "ci-db: concurrency harness failed" >&2
+  exit 1
+}

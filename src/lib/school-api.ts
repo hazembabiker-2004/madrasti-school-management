@@ -10,6 +10,7 @@ import type {
   EnrollmentInput,
   GradeLevel,
   Guardian,
+  GuardianLinkInput,
   SchoolPerson,
   SectionInput,
   StaffInput,
@@ -23,6 +24,7 @@ import type {
   YearInput,
 } from "@/lib/school";
 import { fetchAllRows } from "@/lib/pagination";
+import { primaryLinksToClear } from "@/lib/school";
 import { unwrap } from "@/lib/session";
 
 // Explicit column lists instead of a star select, so a sensitive column
@@ -151,12 +153,29 @@ export function personIdentifiersOptions(orgId: string) {
 
 const orNull = (value: string) => value.trim() || null;
 
-async function insertRow<T>(table: PhaseTable, values: Record<string, unknown>): Promise<T> {
+/**
+ * Direct-write exception tables (see direct-write-exceptions.ts,
+ * SUPA-G2-10): the generic writer accepts only these unions, never an
+ * arbitrary PhaseTable, so a new direct-write table is a type error
+ * until the exception list and its grant/policy/guard basis are updated.
+ */
+export type DirectInsertTable =
+  | "academic_years"
+  | "academic_terms"
+  | "education_stages"
+  | "grade_levels"
+  | "subjects"
+  | "class_sections"
+  | "enrollments"
+  | "student_guardians";
+export type DirectUpdateTable = DirectInsertTable | "students" | "persons" | "staff_members";
+
+async function insertRow<T>(table: DirectInsertTable, values: Record<string, unknown>): Promise<T> {
   return unwrap(await db.from(table).insert(values).select(columnsFor(table)).single()) as T;
 }
 
 async function updateRow<T>(
-  table: PhaseTable,
+  table: DirectUpdateTable,
   id: string,
   values: Record<string, unknown>,
 ): Promise<T> {
@@ -249,7 +268,7 @@ export function saveSection(orgId: string, userId: string, id: string | null, in
       });
 }
 
-export async function setStructureStatus(table: PhaseTable, id: string, status: string) {
+export async function setStructureStatus(table: DirectInsertTable, id: string, status: string) {
   return updateRow(table, id, { status });
 }
 
@@ -352,6 +371,64 @@ export async function issueIdentifier(schemeId: string, branchId: string | null,
       _person: personId,
     }),
   ) as string;
+}
+
+// Guardian links after creation, within the current grants/RLS only:
+// student_guardians insert/update/delete are granted to authenticated and
+// policied by students.manage on the student's branch. Creating a brand-new
+// guardian person has no grant and no RPC, so only existing guardians link.
+async function clearOtherPrimaries(
+  links: readonly StudentGuardian[],
+  studentId: string,
+  exceptLinkId: string | null,
+) {
+  for (const link of primaryLinksToClear(links, studentId, exceptLinkId))
+    await updateRow<StudentGuardian>("student_guardians", link.id, { is_primary: false });
+}
+
+export async function linkGuardian(
+  orgId: string,
+  userId: string,
+  studentId: string,
+  input: GuardianLinkInput,
+  links: readonly StudentGuardian[],
+) {
+  if (input.isPrimary) await clearOtherPrimaries(links, studentId, null);
+  return insertRow<StudentGuardian>("student_guardians", {
+    organization_id: orgId,
+    created_by: userId,
+    student_id: studentId,
+    guardian_id: input.guardianId,
+    relationship: input.relationship,
+    is_primary: input.isPrimary,
+    can_pickup: input.canPickup,
+    lives_with: input.livesWith,
+  });
+}
+
+export async function updateGuardianLink(
+  link: StudentGuardian,
+  input: GuardianLinkInput,
+  links: readonly StudentGuardian[],
+) {
+  if (input.isPrimary) await clearOtherPrimaries(links, link.student_id, link.id);
+  return updateRow<StudentGuardian>("student_guardians", link.id, {
+    relationship: input.relationship,
+    is_primary: input.isPrimary,
+    can_pickup: input.canPickup,
+    lives_with: input.livesWith,
+  });
+}
+
+export async function unlinkGuardian(linkId: string) {
+  const rows = unwrap(
+    await db
+      .from("student_guardians")
+      .delete()
+      .eq("id", linkId)
+      .select(columnsFor("student_guardians")),
+  ) as StudentGuardian[];
+  return expectRow(rows);
 }
 
 export function createEnrollment(

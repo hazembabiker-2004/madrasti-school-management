@@ -114,16 +114,22 @@ export function reportRecordsOptions(orgId: string, sessionIds: string[]) {
 export function summaryOptions(orgId: string, filters: ReportFilters) {
   return queryOptions({
     queryKey: ["org", orgId, "attendance", "summary", filters],
+    // Set-returning RPC: page past the PostgREST 1000-row cap over the
+    // group-by key (student_id is unique per row), or a large school's
+    // summary silently truncates (SUPA-G4-06).
     queryFn: async () =>
-      unwrap(
-        await db.rpc("attendance_summary", {
-          _org: orgId,
-          _from: filters.from,
-          _to: filters.to,
-          _branch: filters.branchId === "all" ? null : filters.branchId,
-          _section: filters.sectionId === "all" ? null : filters.sectionId,
-        }),
-      ) as AttendanceSummaryRow[],
+      fetchAllRows<AttendanceSummaryRow>((from, to) =>
+        db
+          .rpc("attendance_summary", {
+            _org: orgId,
+            _from: filters.from,
+            _to: filters.to,
+            _branch: filters.branchId === "all" ? null : filters.branchId,
+            _section: filters.sectionId === "all" ? null : filters.sectionId,
+          })
+          .order("student_id", { ascending: true })
+          .range(from, to),
+      ),
     staleTime: 30_000,
   });
 }

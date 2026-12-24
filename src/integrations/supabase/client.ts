@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { assertSupabaseProject } from './project-guard';
+import { assertSupabaseProject, resolveServerSupabaseUrl } from './project-guard';
 import type { Database } from './types';
 import { brokeredPreviewStorage } from './previewAuthStorage';
 
@@ -8,11 +8,19 @@ function isNewSupabaseApiKey(value: string): boolean {
 }
 
 // The public URL can be reachable only from the browser, so server requests go to the runtime URL of the same backend.
+// The override is project-guarded (resolveServerSupabaseUrl): a wrong-project
+// SUPABASE_URL on the server fails fast instead of receiving rewritten fetches.
 function serverSupabaseUrl(publicUrl: string, supabaseKey: string): string | undefined {
-  if (typeof window !== 'undefined' || typeof process === 'undefined') return undefined;
-  const serverUrl = process.env['SUPABASE_URL']?.replace(/\/+$/, '');
-  if (!serverUrl || serverUrl === publicUrl || process.env['SUPABASE_PUBLISHABLE_KEY'] !== supabaseKey) return undefined;
-  return serverUrl;
+  if (typeof process === 'undefined') return undefined;
+  return resolveServerSupabaseUrl(
+    publicUrl,
+    supabaseKey,
+    {
+      SUPABASE_URL: process.env['SUPABASE_URL'],
+      SUPABASE_PUBLISHABLE_KEY: process.env['SUPABASE_PUBLISHABLE_KEY'],
+    },
+    typeof window === 'undefined',
+  );
 }
 
 function createSupabaseFetch(supabaseUrl: string, supabaseKey: string): typeof fetch {
@@ -74,6 +82,16 @@ function createSupabaseClient() {
       storage: brokeredPreviewStorage(),
       persistSession: true,
       autoRefreshToken: true,
+      // V-01: PKCE for client-requested recovery links, and never
+      // auto-consume a session from the URL on any route. The one
+      // credential landing page (/set-password) parses the link
+      // strictly (parseSetPasswordLink), confirms an identity change
+      // before replacing an active session, and only then calls
+      // setSession / exchangeCodeForSession / verifyOtp itself.
+      // Admin-generated invitations still arrive as fragment tokens
+      // with type=invite and are handled by that same path.
+      flowType: 'pkce',
+      detectSessionInUrl: false,
     },
   });
   return client;

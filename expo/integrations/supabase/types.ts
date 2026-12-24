@@ -1,7 +1,7 @@
 // Database types generated locally from this tree's DDL on 2026-12-24:
 // docs/sql/phase01_core.sql + supabase/migrations/20261223*..20261224*
-// (phases 01 and 06-12 plus the 070000 RLS/RBAC closure RPCs:
-// 60 tables, 115 non-trigger functions).
+// (all 16 migrations through 20261224100000_f345_corrective:
+// 60 tables, 133 non-trigger functions).
 // No live project was contacted. The previous frozen file's 30 tables and
 // 24 functions match this output exactly, which validated the generator.
 // Regenerate from a local Postgres applying the same chain (supabase gen
@@ -1816,9 +1816,15 @@ export type Database = {
           body_ar: string | null
           body_en: string | null
           branch_id: string | null
-          entity_type: string
+          created_at: string
+          created_by: string | null
+          dedupe_key: string | null
+          entity_id: string | null
+          entity_type: string | null
+          expires_at: string | null
           id: string
           kind: string
+          link_path: string | null
           organization_id: string
           recipient_membership_id: string | null
           recipient_role_id: string | null
@@ -1826,6 +1832,7 @@ export type Database = {
           severity: string
           title_ar: string
           title_en: string
+          updated_at: string
         }
         ComputedFields: never
         Insert: {
@@ -1833,9 +1840,15 @@ export type Database = {
           body_ar?: string | null
           body_en?: string | null
           branch_id?: string | null
-          entity_type?: string
+          created_at?: string
+          created_by?: string | null
+          dedupe_key?: string | null
+          entity_id?: string | null
+          entity_type?: string | null
+          expires_at?: string | null
           id?: string
           kind: string
+          link_path?: string | null
           organization_id: string
           recipient_membership_id?: string | null
           recipient_role_id?: string | null
@@ -1843,15 +1856,22 @@ export type Database = {
           severity?: string
           title_ar: string
           title_en: string
+          updated_at?: string
         }
         Update: {
           audience?: string
           body_ar?: string | null
           body_en?: string | null
           branch_id?: string | null
-          entity_type?: string
+          created_at?: string
+          created_by?: string | null
+          dedupe_key?: string | null
+          entity_id?: string | null
+          entity_type?: string | null
+          expires_at?: string | null
           id?: string
           kind?: string
+          link_path?: string | null
           organization_id?: string
           recipient_membership_id?: string | null
           recipient_role_id?: string | null
@@ -1859,6 +1879,7 @@ export type Database = {
           severity?: string
           title_ar?: string
           title_en?: string
+          updated_at?: string
         }
         Relationships: [
           {
@@ -1879,6 +1900,7 @@ export type Database = {
       }
       organization_features: {
         Row: {
+          disabled_by_plan: boolean
           enabled: boolean
           feature_key: string
           organization_id: string
@@ -1887,6 +1909,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          disabled_by_plan?: boolean
           enabled?: boolean
           feature_key: string
           organization_id: string
@@ -1894,6 +1917,7 @@ export type Database = {
           updated_by?: string | null
         }
         Update: {
+          disabled_by_plan?: boolean
           enabled?: boolean
           feature_key?: string
           organization_id?: string
@@ -2732,6 +2756,7 @@ export type Database = {
           discount_total: number
           due_date: string | null
           id: string
+          idempotency_fingerprint: string | null
           idempotency_key: string | null
           invoice_number: string
           issued_on: string | null
@@ -2757,6 +2782,7 @@ export type Database = {
           discount_total?: number
           due_date?: string | null
           id?: string
+          idempotency_fingerprint?: string | null
           idempotency_key?: string | null
           invoice_number: string
           issued_on?: string | null
@@ -2781,6 +2807,7 @@ export type Database = {
           discount_total?: number
           due_date?: string | null
           id?: string
+          idempotency_fingerprint?: string | null
           idempotency_key?: string | null
           invoice_number?: string
           issued_on?: string | null
@@ -2844,6 +2871,7 @@ export type Database = {
           branch_id: string
           created_at: string
           id: string
+          idempotency_fingerprint: string | null
           idempotency_key: string | null
           invoice_id: string
           method: string
@@ -2863,6 +2891,7 @@ export type Database = {
           branch_id: string
           created_at?: string
           id?: string
+          idempotency_fingerprint?: string | null
           idempotency_key?: string | null
           invoice_id: string
           method?: string
@@ -2881,6 +2910,7 @@ export type Database = {
           branch_id?: string
           created_at?: string
           id?: string
+          idempotency_fingerprint?: string | null
           idempotency_key?: string | null
           invoice_id?: string
           method?: string
@@ -3917,6 +3947,12 @@ export type Database = {
         }
         Returns: boolean
       }
+      can_manage_guardian: {
+        Args: {
+          _guardian: string
+        }
+        Returns: boolean
+      }
       can_manage_school_person: {
         Args: {
           _person: string
@@ -3945,6 +3981,12 @@ export type Database = {
           _entry: string
           _org: string
           _perm: string
+        }
+        Returns: boolean
+      }
+      can_view_guardian: {
+        Args: {
+          _guardian: string
         }
         Returns: boolean
       }
@@ -4131,9 +4173,47 @@ export type Database = {
         }
         Returns: string
       }
+      emit_notification_upsert: {
+        Args: {
+          _audience: string
+          _body_ar: string
+          _body_en: string
+          _branch: string
+          _dedupe_key: string
+          _entity_id: string
+          _entity_type: string
+          _kind: string
+          _link_path: string
+          _membership: string
+          _org: string
+          _required_permission: string
+          _role: string
+          _severity: string
+          _title_ar: string
+          _title_en: string
+        }
+        Returns: {
+          id: string
+          inserted: boolean
+        }[]
+      }
+      expire_notifications: {
+        Args: {
+          _dedupe_keys: string[]
+          _org: string
+        }
+        Returns: undefined
+      }
       feature_enabled_for_caller: {
         Args: {
           _feature: string
+          _org: string
+        }
+        Returns: boolean
+      }
+      feature_in_current_plan: {
+        Args: {
+          _feature_key: string
           _org: string
         }
         Returns: boolean
@@ -4262,9 +4342,24 @@ export type Database = {
         }
         Returns: boolean
       }
+      has_permission_any_raw: {
+        Args: {
+          _org: string
+          _perm: string
+        }
+        Returns: boolean
+      }
       has_permission_any_not_denied: {
         Args: {
           _branch: string
+          _org: string
+          _perm: string
+        }
+        Returns: boolean
+      }
+      has_permission_raw: {
+        Args: {
+          _branch?: string
           _org: string
           _perm: string
         }
@@ -4327,6 +4422,14 @@ export type Database = {
           _invoice: string
         }
         Returns: undefined
+      }
+      log_activity: {
+        Args: {
+          _activity: string
+          _metadata?: Json
+          _org: string
+        }
+        Returns: string
       }
       mark_all_notifications_read: {
         Args: {
@@ -4397,6 +4500,7 @@ export type Database = {
         }
         Returns: {
           branch_ids: string[]
+          denied_branch_ids: string[]
           org_wide: boolean
           permission_key: string
         }[]
@@ -4420,6 +4524,12 @@ export type Database = {
         }
         Returns: string
       }
+      notification_ttl: {
+        Args: {
+          _kind: string
+        }
+        Returns: string
+      }
       notification_visible: {
         Args: {
           _n: {
@@ -4427,9 +4537,15 @@ export type Database = {
             body_ar: string | null
             body_en: string | null
             branch_id: string | null
-            entity_type: string
+            created_at: string
+            created_by: string | null
+            dedupe_key: string | null
+            entity_id: string | null
+            entity_type: string | null
+            expires_at: string | null
             id: string
             kind: string
+            link_path: string | null
             organization_id: string
             recipient_membership_id: string | null
             recipient_role_id: string | null
@@ -4437,6 +4553,7 @@ export type Database = {
             severity: string
             title_ar: string
             title_en: string
+            updated_at: string
           }
         }
         Returns: boolean
@@ -4459,6 +4576,19 @@ export type Database = {
         }
         Returns: string
       }
+      org_assets_object_count: {
+        Args: {
+          _org: string
+        }
+        Returns: number
+      }
+      org_feature_enabled: {
+        Args: {
+          _feature: string
+          _org: string
+        }
+        Returns: boolean
+      }
       permission_denied_for_caller: {
         Args: {
           _branch?: string
@@ -4466,6 +4596,12 @@ export type Database = {
           _perm: string
         }
         Returns: boolean
+      }
+      permission_feature: {
+        Args: {
+          _perm: string
+        }
+        Returns: string
       }
       person_in_caller_scope: {
         Args: {
@@ -4500,6 +4636,13 @@ export type Database = {
         }
         Returns: NonNullable<Json>
       }
+      plan_entitles_feature: {
+        Args: {
+          _feature: string
+          _org: string
+        }
+        Returns: boolean
+      }
       platform_set_organization_status: {
         Args: {
           _org: string
@@ -4524,9 +4667,31 @@ export type Database = {
         }
         Returns: string
       }
+      redeem_registration_code: {
+        Args: {
+          _code: string
+          _org: string
+        }
+        Returns: {
+          person_id: string
+          purpose: string
+        }[]
+      }
+      refresh_attendance_notification: {
+        Args: {
+          _session: string
+        }
+        Returns: undefined
+      }
       refresh_attendance_roster: {
         Args: {
           _session: string
+        }
+        Returns: undefined
+      }
+      refresh_invoice_notification: {
+        Args: {
+          _invoice: string
         }
         Returns: undefined
       }
@@ -4574,6 +4739,10 @@ export type Database = {
           _reason: string
         }
         Returns: undefined
+      }
+      repair_starter_role_widening: {
+        Args: Record<PropertyKey, never>
+        Returns: number
       }
       reports_feature_enabled: {
         Args: {
@@ -4635,6 +4804,13 @@ export type Database = {
           _v: Json
         }
         Returns: NonNullable<Json>
+      }
+      sanitize_metadata_at: {
+        Args: {
+          _key: string
+          _v: Json
+        }
+        Returns: Json
       }
       save_attendance: {
         Args: {
@@ -4734,6 +4910,14 @@ export type Database = {
         }
         Returns: undefined
       }
+      set_organization_feature: {
+        Args: {
+          _enabled: boolean
+          _feature: string
+          _org: string
+        }
+        Returns: undefined
+      }
       set_membership_status: {
         Args: {
           _membership: string
@@ -4768,6 +4952,20 @@ export type Database = {
         }
         Returns: undefined
       }
+      sync_organization_features:
+        | {
+            Args: {
+              _org: string
+              _plan_id: string
+            }
+            Returns: undefined
+          }
+        | {
+            Args: {
+              _org: string
+            }
+            Returns: undefined
+          }
       timetable_entry_note: {
         Args: {
           _entry: string
@@ -4794,6 +4992,13 @@ export type Database = {
           _role: string
         }
         Returns: undefined
+      }
+      valid_contact: {
+        Args: {
+          _email: string
+          _phone: string
+        }
+        Returns: boolean
       }
       void_student_payment: {
         Args: {

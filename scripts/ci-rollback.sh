@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Automated rollback rehearsal (بقايا #26/#39, adapted to the unified
-# stack through 20261224100000): applies ci_bootstrap + every migration
+# stack through 20261224120000): applies ci_bootstrap + every migration
 # to a throwaway local Postgres, runs every pinned SQL suite, exercises
 # the rollback guards (missing confirm flag, out-of-order, missing
 # security-regression flag), rolls back in strict reverse order
-# (16 -> 15 -> 14 -> 13 -> 12 -> 11 -> 10c -> 10b -> 10 -> 09 -> 08 ->
-# 07 -> 06) to the phase-01 baseline, re-applies 06..100000, and runs the
+# (18 -> 17 -> 16 -> 15 -> 14 -> 13 -> 12 -> 11 -> 10c -> 10b -> 10 -> 09 ->
+# 08 -> 07 -> 06) to the phase-01 baseline, re-applies 06..120000, and runs the
 # suites again. The public-schema fingerprint after re-apply must equal
 # the fingerprint before rollback, so a rollback that silently leaves
 # (or a re-apply that silently loses) a table/function/policy/trigger
@@ -43,7 +43,7 @@ run_step() {
   local label="$1"
   shift
   local out rc
-  out="$(psql -X --dbname="$DATABASE_URL" -v ON_ERROR_STOP=1 -q "$@" 2>&1)"
+  out="$(psql --dbname="$DATABASE_URL" -v ON_ERROR_STOP=1 -q "$@" 2>&1)"
   rc=$?
   echo "$out"
   last_out="$out"
@@ -64,7 +64,7 @@ expect_refusal() {
   local label="$1" marker="$2"
   shift 2
   local out rc
-  out="$(psql -X --dbname="$DATABASE_URL" -v ON_ERROR_STOP=1 -q "$@" 2>&1)"
+  out="$(psql --dbname="$DATABASE_URL" -v ON_ERROR_STOP=1 -q "$@" 2>&1)"
   rc=$?
   echo "$out"
   if [ "$rc" -eq 0 ]; then
@@ -82,7 +82,7 @@ expect_refusal() {
 }
 
 scalar() {
-  psql -X --dbname="$DATABASE_URL" -v ON_ERROR_STOP=1 -q -t -A -c "$1" 2>/dev/null | tr -d '[:space:]'
+  psql --dbname="$DATABASE_URL" -v ON_ERROR_STOP=1 -q -t -A -c "$1" 2>/dev/null | tr -d '[:space:]'
 }
 
 assert_eq() { # assert_eq <label> <actual> <expected>
@@ -132,9 +132,15 @@ run_suites() { # run_suites <label>
       continue
     fi
     echo "running suite $suite ($label, pinned TESTS_PASSED $expected)"
-    out="$(psql -X --dbname="$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f "$suite" 2>&1)"
+    out="$(psql --dbname="$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f "$suite" 2>&1)"
     rc=$?
     echo "$out"
+    case "$out" in
+    *"WARNING:"*)
+      echo "ci-rollback: FAIL suite '$name' ($label) emitted a WARNING" >&2
+      failures=$((failures + 1))
+      ;;
+    esac
     markers="$(echo "$out" | grep -oE 'TESTS_PASSED [0-9]+' | wc -l | tr -d ' ')"
     count="$(echo "$out" | grep -oE 'TESTS_PASSED [0-9]+' | tail -n 1 | awk '{ print $2 }')"
     if [ "$rc" -ne 0 ] && [ "$markers" != "1" ]; then
@@ -180,7 +186,7 @@ run_step "migration history table" -c \
   "create schema if not exists supabase_migrations;
    create table if not exists supabase_migrations.schema_migrations (version text primary key)"
 
-echo "== apply baseline -> 100000"
+echo "== apply baseline -> 120000"
 for migration in supabase/migrations/*.sql; do
   apply_migration "$migration"
 done
@@ -191,16 +197,33 @@ assert_eq "anon table grants after apply" \
 run_suites "after apply"
 
 echo "== rollback guards refuse"
-expect_refusal "16 without confirm flag" "ROLLBACK_NOT_CONFIRMED" \
-  -f supabase/rollback/16_f345_rollback.sql
-expect_refusal "16 without security-regression flag" "ROLLBACK_REFUSED_SECURITY_REGRESSION" \
+expect_refusal "18 without confirm flag" "ROLLBACK_NOT_CONFIRMED" \
+  -f supabase/rollback/18_be_sql_b120000_rollback.sql
+expect_refusal "18 without security-regression flag" "ROLLBACK_REFUSED_SECURITY_REGRESSION" \
+  -c "set madrasti.rollback_confirm = 'be120000'" \
+  -f supabase/rollback/18_be_sql_b120000_rollback.sql
+expect_refusal "17 without confirm flag" "ROLLBACK_NOT_CONFIRMED" \
+  -f supabase/rollback/17_team150_sql_a_rollback.sql
+expect_refusal "17 without security-regression flag" "ROLLBACK_REFUSED_SECURITY_REGRESSION" \
+  -c "set madrasti.rollback_confirm = 'team150sqla110000'" \
+  -f supabase/rollback/17_team150_sql_a_rollback.sql
+expect_refusal "17 out of order" "ROLLBACK_OUT_OF_ORDER" \
+  -c "set madrasti.rollback_confirm = 'team150sqla110000'" \
+  -c "set madrasti.rollback_allow_security_regression = 'I_UNDERSTAND_THIS_REOPENS_TEAM150_SQL_A_FINDINGS'" \
+  -f supabase/rollback/17_team150_sql_a_rollback.sql
+expect_refusal "16 out of order" "ROLLBACK_OUT_OF_ORDER" \
   -c "set madrasti.rollback_confirm = 'f345100000'" \
+  -c "set madrasti.rollback_allow_security_regression = 'I_UNDERSTAND_THIS_REOPENS_F345_FINDINGS'" \
   -f supabase/rollback/16_f345_rollback.sql
 expect_refusal "12 out of order" "ROLLBACK_OUT_OF_ORDER" \
   -c "set madrasti.rollback_confirm = 'phase12'" \
   -f supabase/rollback/12_phase12_rollback.sql
 
-echo "== reverse rollback 16 -> 06"
+echo "== reverse rollback 18 -> 06"
+rollback_step 18_be_sql_b120000_rollback.sql 20261224120000 be120000 \
+  I_UNDERSTAND_THIS_REOPENS_TEAM150_BE_SQL_B_FINDINGS ROLLBACK_BE120000_OK
+rollback_step 17_team150_sql_a_rollback.sql 20261224110000 team150sqla110000 \
+  I_UNDERSTAND_THIS_REOPENS_TEAM150_SQL_A_FINDINGS ROLLBACK_TEAM150SQLA110000_OK
 rollback_step 16_f345_rollback.sql 20261224100000 f345100000 \
   I_UNDERSTAND_THIS_REOPENS_F345_FINDINGS ROLLBACK_F345100000_OK
 rollback_step 15_p0p1_rollback.sql 20261224090000 p0p1090000 \
@@ -238,7 +261,7 @@ assert_eq "org-assets bucket absent at baseline" \
 assert_eq "migration ledger back to baseline trio" \
   "$(scalar "select count(*) from supabase_migrations.schema_migrations")" "3"
 
-echo "== re-apply 06 -> 100000"
+echo "== re-apply 06 -> 120000"
 for migration in supabase/migrations/*.sql; do
   case "$migration" in
   *_phase01_*)

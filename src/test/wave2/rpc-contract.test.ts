@@ -75,6 +75,22 @@ function parseTables(text: string): Map<string, Set<string>> {
 const functions = parseFunctions(typesText);
 const tables = parseTables(typesText);
 
+/** Set-returning RPC result columns, for .order/.eq after .rpc(…). */
+function parseFunctionReturns(text: string): Map<string, Set<string>> {
+  const section = text.split("    Functions: {")[1]?.split("\n    Enums:")[0] ?? "";
+  const returns = new Map<string, Set<string>>();
+  const pattern = /\n {6}([a-z_0-9]+): \{[\s\S]*?\n {8}Returns: \{([\s\S]*?)\n {8}\}\[\]/g;
+  for (const match of section.matchAll(pattern)) {
+    const columns = new Set<string>();
+    for (const col of (match[2] as string).matchAll(/\n {10}([a-z_0-9]+):/g)) {
+      columns.add(col[1] as string);
+    }
+    if (columns.size > 0) returns.set(match[1] as string, columns);
+  }
+  return returns;
+}
+const functionReturns = parseFunctionReturns(typesText);
+
 // ---- SQL (migrations are canonical; phase01 core lives in docs/sql) -------
 
 const migrationFiles = readdirSync(join(root, "supabase/migrations"))
@@ -218,7 +234,9 @@ const calledNames = [...new Set(calls.map((c) => c.name))].sort();
 
 describe("FE <-> RPC contract", () => {
   it("finds a substantial call surface in web + Expo (parser sanity)", () => {
-    expect(functions.size).toBe(118);
+    // 138 parseable Args blocks; check:sql counts 139 non-trigger
+    // functions (one overload-union Args shape this parser skips).
+    expect(functions.size).toBe(138);
     expect(tables.size).toBe(60);
     expect(calls.length).toBeGreaterThanOrEqual(80);
     expect(calledNames.length).toBeGreaterThanOrEqual(69);
@@ -351,7 +369,25 @@ describe("FE <-> table contract", () => {
       for (const match of text.matchAll(pattern)) {
         const before = text.slice(Math.max(0, (match.index ?? 0) - 1500), match.index);
         const froms = [...before.matchAll(/\.from\(\s*"([a-z_0-9]+)"\s*\)/g)];
-        const table = froms.at(-1)?.[1];
+        const rpcs = [...before.matchAll(/\.rpc\(\s*"([a-z_0-9]+)"/g)];
+        const lastFrom = froms.at(-1);
+        const lastRpc = rpcs.at(-1);
+        // .order/.eq chained on a set-returning RPC (paged grade_results,
+        // attendance_summary) names a result column, not a column of the
+        // nearest preceding .from table.
+        if (lastRpc && (lastRpc.index ?? 0) > (lastFrom?.index ?? -1)) {
+          const knownReturns = functionReturns.get(lastRpc[1] as string);
+          if (!knownReturns) continue;
+          checked += 1;
+          if (!knownReturns.has(match[1] as string)) {
+            const line = text.slice(0, match.index).split("\n").length;
+            problems.push(
+              `${relative(root, file)}:${line} rpc ${lastRpc[1]}.${match[1]} not in Returns type`,
+            );
+          }
+          continue;
+        }
+        const table = lastFrom?.[1];
         if (!table) continue;
         const known = tables.get(table);
         if (!known) continue;

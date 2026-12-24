@@ -10,8 +10,10 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as CaptchaRouteImport } from './routes/captcha'
 import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as SetPasswordRouteImport } from './routes/set-password'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as OrgIndexRouteImport } from './routes/org/index'
 import { Route as OrgAcademicsRouteImport } from './routes/org/academics'
@@ -44,6 +46,11 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CaptchaRoute = CaptchaRouteImport.update({
+  id: '/captcha',
+  path: '/captcha',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const DashboardRoute = DashboardRouteImport.update({
   id: '/dashboard',
   path: '/dashboard',
@@ -52,6 +59,11 @@ const DashboardRoute = DashboardRouteImport.update({
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SetPasswordRoute = SetPasswordRouteImport.update({
+  id: '/set-password',
+  path: '/set-password',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SetupRoute = SetupRouteImport.update({
@@ -190,8 +202,10 @@ const PlatformOrganizationsNewRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/captcha': typeof CaptchaRoute
   '/dashboard': typeof DashboardRoute
   '/login': typeof LoginRoute
+  '/set-password': typeof SetPasswordRoute
   '/setup': typeof SetupRoute
   '/org/academics': typeof OrgAcademicsRoute
   '/org/attendance': typeof OrgAttendanceRoute
@@ -221,8 +235,10 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/captcha': typeof CaptchaRoute
   '/dashboard': typeof DashboardRoute
   '/login': typeof LoginRoute
+  '/set-password': typeof SetPasswordRoute
   '/setup': typeof SetupRoute
   '/org/academics': typeof OrgAcademicsRoute
   '/org/attendance': typeof OrgAttendanceRoute
@@ -253,8 +269,10 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/captcha': typeof CaptchaRoute
   '/dashboard': typeof DashboardRoute
   '/login': typeof LoginRoute
+  '/set-password': typeof SetPasswordRoute
   '/setup': typeof SetupRoute
   '/org/academics': typeof OrgAcademicsRoute
   '/org/attendance': typeof OrgAttendanceRoute
@@ -286,8 +304,10 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/captcha'
     | '/dashboard'
     | '/login'
+    | '/set-password'
     | '/setup'
     | '/org/academics'
     | '/org/attendance'
@@ -317,8 +337,10 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/captcha'
     | '/dashboard'
     | '/login'
+    | '/set-password'
     | '/setup'
     | '/org/academics'
     | '/org/attendance'
@@ -348,8 +370,10 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/captcha'
     | '/dashboard'
     | '/login'
+    | '/set-password'
     | '/setup'
     | '/org/academics'
     | '/org/attendance'
@@ -380,8 +404,10 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  CaptchaRoute: typeof CaptchaRoute
   DashboardRoute: typeof DashboardRoute
   LoginRoute: typeof LoginRoute
+  SetPasswordRoute: typeof SetPasswordRoute
   SetupRoute: typeof SetupRoute
   OrgAcademicsRoute: typeof OrgAcademicsRoute
   OrgAttendanceRoute: typeof OrgAttendanceRoute
@@ -419,6 +445,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/captcha': {
+      id: '/captcha'
+      path: '/captcha'
+      fullPath: '/captcha'
+      preLoaderRoute: typeof CaptchaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/dashboard': {
       id: '/dashboard'
       path: '/dashboard'
@@ -431,6 +464,13 @@ declare module '@tanstack/react-router' {
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/set-password': {
+      id: '/set-password'
+      path: '/set-password'
+      fullPath: '/set-password'
+      preLoaderRoute: typeof SetPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/setup': {
@@ -620,8 +660,10 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  CaptchaRoute: CaptchaRoute,
   DashboardRoute: DashboardRoute,
   LoginRoute: LoginRoute,
+  SetPasswordRoute: SetPasswordRoute,
   SetupRoute: SetupRoute,
   OrgAcademicsRoute: OrgAcademicsRoute,
   OrgAttendanceRoute: OrgAttendanceRoute,

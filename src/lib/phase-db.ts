@@ -5,8 +5,8 @@ import { supabase } from "@/integrations/supabase/client";
 /**
  * Single bridge over the frozen generated types.
  *
- * The generated `types.ts` now covers the full schema (60 tables / 115
- * functions), but the phase API modules declare their own row shapes in
+ * The generated `types.ts` now covers the full schema (60 tables / 133
+ * non-trigger functions), but the phase API modules declare their own row shapes in
  * `lib/school.ts`, `lib/attendance.ts`, … and select explicit column lists,
  * so they keep this bridge instead of the fully typed client. Each module
  * used to cast the whole client to an untyped `SupabaseClient`, which also

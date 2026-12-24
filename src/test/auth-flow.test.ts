@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  authLinkNeedsConfirmation,
   createGenerationGuard,
+  decodeAuthTokenIdentity,
+  looksLikeSetPasswordCredential,
+  parseSetPasswordLink,
   createSessionIdentityTracker,
   destinationFor,
   isAlreadyClaimed,
@@ -10,6 +14,7 @@ import {
   sessionIdentityChanged,
   shouldClearCache,
   validateLogin,
+  validateNewPassword,
 } from "@/lib/auth-flow";
 
 describe("destinationFor", () => {
@@ -150,5 +155,108 @@ describe("tracker pending clear", () => {
     expect(tracker.observe("user-b", true)).toBe(true);
     tracker.record("user-b");
     expect(tracker.observe("user-b", true)).toBe(false);
+  });
+});
+
+describe("validateNewPassword", () => {
+  it("accepts a matching password at the policy length", () => {
+    expect(validateNewPassword("0123456789", "0123456789")).toEqual({});
+  });
+
+  it("rejects short and mismatched passwords independently", () => {
+    expect(validateNewPassword("short", "short")).toEqual({ password: "passwordTooShort" });
+    expect(validateNewPassword("0123456789", "012345678x")).toEqual({
+      confirm: "passwordMismatch",
+    });
+    expect(validateNewPassword("short", "other")).toEqual({
+      password: "passwordTooShort",
+      confirm: "passwordMismatch",
+    });
+  });
+});
+
+describe("set-password links (V-01 strict parsing)", () => {
+  const origin = "https://school.example";
+  it("accepts invite/recovery fragment tokens, PKCE code and token hash", () => {
+    expect(
+      parseSetPasswordLink(`${origin}/set-password#access_token=a&refresh_token=r&type=invite`),
+    ).toEqual({ kind: "tokens", accessToken: "a", refreshToken: "r", type: "invite" });
+    expect(
+      parseSetPasswordLink(`${origin}/set-password#access_token=a&refresh_token=r&type=recovery`),
+    ).toEqual({ kind: "tokens", accessToken: "a", refreshToken: "r", type: "recovery" });
+    expect(parseSetPasswordLink(`${origin}/set-password?code=pkce-1`)).toEqual({
+      kind: "code",
+      code: "pkce-1",
+      type: null,
+    });
+    expect(parseSetPasswordLink(`${origin}/set-password?token_hash=h&type=invite`)).toEqual({
+      kind: "tokenHash",
+      tokenHash: "h",
+      type: "invite",
+    });
+    expect(parseSetPasswordLink("http://localhost:3000/set-password?code=dev")).toEqual({
+      kind: "code",
+      code: "dev",
+      type: null,
+    });
+  });
+
+  it("rejects wrong scheme/host shape, path and type", () => {
+    expect(parseSetPasswordLink("http://school.example/set-password?code=x")).toBeNull();
+    expect(parseSetPasswordLink(`${origin}/login?code=x`)).toBeNull();
+    expect(parseSetPasswordLink(`${origin}/set-password/?code=x`)).toBeNull();
+    expect(
+      parseSetPasswordLink(`${origin}/set-password#access_token=a&refresh_token=r&type=magiclink`),
+    ).toBeNull();
+    expect(
+      parseSetPasswordLink(`${origin}/set-password#access_token=a&refresh_token=r`),
+    ).toBeNull();
+    expect(parseSetPasswordLink("https://user@school.example/set-password?code=x")).toBeNull();
+    expect(parseSetPasswordLink("not a url")).toBeNull();
+    expect(parseSetPasswordLink(null)).toBeNull();
+  });
+
+  it("rejects credentials in the wrong component, mixed or duplicated", () => {
+    expect(
+      parseSetPasswordLink(`${origin}/set-password?access_token=a&refresh_token=r&type=invite`),
+    ).toBeNull();
+    expect(parseSetPasswordLink(`${origin}/set-password#code=x`)).toBeNull();
+    expect(
+      parseSetPasswordLink(
+        `${origin}/set-password?code=x#access_token=a&refresh_token=r&type=invite`,
+      ),
+    ).toBeNull();
+    expect(parseSetPasswordLink(`${origin}/set-password?code=x&code=y`)).toBeNull();
+    expect(parseSetPasswordLink(`${origin}/set-password?token_hash=h`)).toBeNull();
+    expect(parseSetPasswordLink(`${origin}/set-password?code=x&error=access_denied`)).toBeNull();
+    expect(parseSetPasswordLink(`${origin}/set-password#access_token=only&type=invite`)).toBeNull();
+    expect(parseSetPasswordLink(`${origin}/set-password`)).toBeNull();
+  });
+
+  it("flags credential-shaped URLs for scrubbing, valid or not", () => {
+    expect(looksLikeSetPasswordCredential(`${origin}/set-password?code=x`)).toBe(true);
+    expect(looksLikeSetPasswordCredential(`${origin}/set-password#access_token=a`)).toBe(true);
+    expect(looksLikeSetPasswordCredential(`${origin}/set-password`)).toBe(false);
+    expect(looksLikeSetPasswordCredential(`${origin}/login?code=x`)).toBe(false);
+  });
+
+  it("decodes token identity and requires confirmation only on identity change", () => {
+    const payload = Buffer.from(
+      JSON.stringify({ sub: "user-b", email: "b@school.example" }),
+    ).toString("base64url");
+    const token = `header.${payload}.signature`;
+    expect(decodeAuthTokenIdentity(token)).toEqual({
+      userId: "user-b",
+      email: "b@school.example",
+    });
+    expect(decodeAuthTokenIdentity("not-a-jwt")).toBeNull();
+    expect(decodeAuthTokenIdentity(null)).toBeNull();
+    const incoming = decodeAuthTokenIdentity(token);
+    expect(authLinkNeedsConfirmation(null, incoming)).toBe(true);
+    expect(authLinkNeedsConfirmation("user-b", incoming)).toBe(false);
+    expect(authLinkNeedsConfirmation("user-a", incoming)).toBe(true);
+    // PKCE code / token hash: identity unknown before exchange.
+    expect(authLinkNeedsConfirmation("user-a", null)).toBe(true);
+    expect(authLinkNeedsConfirmation(null, null)).toBe(true);
   });
 });

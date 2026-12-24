@@ -1,4 +1,9 @@
+import { readdirSync, readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
+
+import { ar } from "@/locales/ar";
+import { en } from "@/locales/en";
 
 import type { PermRow } from "@/lib/org";
 import {
@@ -330,5 +335,49 @@ describe("member filtering and permission grouping", () => {
     ]);
     expect(groups.map((g) => g.module)).toEqual(["users", "roles"]);
     expect(groups[0]?.permissions.map((p) => p.key)).toEqual(["users.view", "users.create"]);
+  });
+});
+
+describe("permission module labels (FE-G2-10)", () => {
+  it("covers every seeded catalogue module in Arabic and English", () => {
+    const modules = new Set<string>();
+    for (const file of readdirSync("supabase/migrations")) {
+      const sql = readFileSync(`supabase/migrations/${file}`, "utf8");
+      for (const block of sql.split("insert into public.permissions").slice(1)) {
+        const rows = block.split("on conflict")[0] ?? "";
+        for (const match of rows.matchAll(/\('[a-z_.]+','([a-z_]+)',/g)) {
+          modules.add(match[1] as string);
+        }
+      }
+    }
+    expect(modules.size).toBe(20);
+    expect(Object.keys(ar.users.module).sort()).toEqual([...modules].sort());
+    expect(Object.keys(en.users.module).sort()).toEqual([...modules].sort());
+    for (const label of Object.values(ar.users.module)) expect(label).not.toMatch(/^[a-z_]+$/);
+  });
+
+  it("users retry refetches branches and departments too (FE-G2-08)", () => {
+    const page = readFileSync("src/routes/org/users.tsx", "utf8");
+    const retry = page.split("onRetry={() => {")[1]?.split("}}")[0] ?? "";
+    expect(retry).toContain("members.refetch()");
+    expect(retry).toContain("rolesData.refetch()");
+    expect(retry).toContain("branches.refetch()");
+    expect(retry).toContain("departments.refetch()");
+  });
+
+  it("invite/role/branding forms clear a field error when it changes (FE-G1-05)", () => {
+    for (const file of ["src/routes/org/users.tsx", "src/routes/org/roles.tsx"]) {
+      expect(readFileSync(file, "utf8")).toContain("delete next[key]");
+    }
+    const branding = readFileSync("src/routes/org/branding.tsx", "utf8");
+    expect(branding).toContain("delete next.primaryColor");
+    expect(branding).toContain("delete next.accentColor");
+    expect(branding).not.toContain("text-white");
+  });
+
+  it("subscription shows past_due once, not a duplicated badge (FE-G2-04)", () => {
+    const page = readFileSync("src/routes/org/subscription.tsx", "utf8");
+    expect(page).not.toContain('t("subscription.status.past_due")');
+    expect(page.match(/<SubscriptionBadge status=\{current\.status\} \/>/g)).toHaveLength(1);
   });
 });

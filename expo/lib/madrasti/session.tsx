@@ -12,7 +12,9 @@ import {
 } from "react";
 import { Platform } from "react-native";
 
-import { fetchContext, fetchPermissions, type Ctx, type Membership } from "./api";
+import { claimInvitations, fetchContext, fetchPermissions, type Ctx, type Membership } from "./api";
+import { applyDocumentLocale } from "./document-locale";
+import { DirectionProvider } from "./direction";
 import { can as canPerm, type Locale, type PermRow } from "./logic";
 import { isConfigured, supabase } from "./supabase";
 
@@ -95,16 +97,26 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    applyDocumentLocale(locale);
+  }, [locale]);
+
+  useEffect(() => {
     void (async () => {
       const savedLocale = await readPref(LOCALE_KEY);
       if (savedLocale === "en" || savedLocale === "ar") setLocale(savedLocale);
       const { data } = await supabase.auth.getSession();
       sessionUserId.current = data.session?.user.id ?? null;
       setSession(data.session);
-      if (data.session && isConfigured) await loadContext();
+      if (data.session && isConfigured) {
+        // A restored session (e.g. after setting a password from an invite
+        // link) claims pending invitations before context loads, so the
+        // first frame already shows the claimed memberships.
+        await claimInvitations(data.session.user);
+        await loadContext();
+      }
       setReady(true);
     })();
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, next) => {
+    const { data: listener } = supabase.auth.onAuthStateChange((event, next) => {
       // A different user (or sign-out) invalidates the previous context in
       // the same commit as the session change; a token refresh for the
       // same user keeps it, so the UI does not flicker every hour.
@@ -116,7 +128,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         setPerms([]);
       }
       setSession(next);
-      if (next && isConfigured) void loadContext();
+      if (next && isConfigured) {
+        // Fresh sign-ins claim invitations first (confirmed email only);
+        // token refreshes for the same user skip straight to context.
+        if (event === "SIGNED_IN") {
+          void claimInvitations(next.user).then(loadContext);
+        } else {
+          void loadContext();
+        }
+      }
     });
     return () => listener.subscription.unsubscribe();
   }, [loadContext]);
@@ -160,7 +180,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     [ready, session, ctx, org, perms, locale, error, loadContext],
   );
 
-  return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
+  return (
+    <SessionContext.Provider value={value}>
+      <DirectionProvider locale={locale}>{children}</DirectionProvider>
+    </SessionContext.Provider>
+  );
 }
 
 export function useSession(): SessionState {

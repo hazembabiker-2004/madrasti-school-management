@@ -79,3 +79,35 @@ export function assertSupabaseProject({
     );
   }
 }
+
+export interface ServerSupabaseEnv {
+  SUPABASE_URL?: string | undefined;
+  SUPABASE_PUBLISHABLE_KEY?: string | undefined;
+}
+
+/**
+ * Resolve the server-side rewrite target for SSR fetches (SUPA-G4-02).
+ *
+ * The public URL may be reachable only from the browser, so server
+ * requests can be rewritten to a runtime SUPABASE_URL of the SAME
+ * backend. That override must pass the same project guard as the
+ * public URL (localhost allowed for a local stack): a wrong-project
+ * server URL previously bypassed assertSupabaseProject entirely and
+ * silently received the publishable key and session traffic. Returns
+ * undefined when no rewrite applies (browser, unset, identical to the
+ * public URL, or the server key does not match the client key, which
+ * means the override belongs to a different configuration).
+ */
+export function resolveServerSupabaseUrl(
+  publicUrl: string,
+  supabaseKey: string,
+  env: ServerSupabaseEnv | undefined,
+  isServer: boolean,
+): string | undefined {
+  if (!isServer || !env) return undefined;
+  const serverUrl = env.SUPABASE_URL?.replace(/\/+$/, "");
+  if (!serverUrl || serverUrl === publicUrl) return undefined;
+  if (env.SUPABASE_PUBLISHABLE_KEY !== supabaseKey) return undefined;
+  assertSupabaseProject({ url: serverUrl, key: supabaseKey });
+  return serverUrl;
+}

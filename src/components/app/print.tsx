@@ -8,63 +8,120 @@ import { cn } from "@/lib/utils";
 
 /**
  * Paper components for reports, timetables, receipts and lists, in the
- * «دفتر المدرسة» identity. The print stylesheet itself (A4 page, light
- * notebook tokens forced from dark mode, repeated table heads, unbroken
- * rows) already lives in src/styles.css — there is deliberately no
- * PrintStyles component injecting a second, competing palette. Compose
- * with <PrintHeader /> (letterhead), <PrintFooter /> (closing line),
- * <PrintButton />, <NoPrint> and <PrintOnly>; mark anything else that
- * must not reach paper with print:hidden. Direction is inherited, so
- * Arabic pages print RTL with the margin line at the reading start.
+ * «دفتر المدرسة» identity. The print stylesheet itself (A4 portrait by
+ * default, a named A4 landscape page for wall timetables and wide
+ * ledgers, light notebook tokens forced from dark mode, repeated table
+ * heads, unbroken rows) lives in src/styles.css — there is deliberately
+ * no PrintStyles component injecting a second, competing palette.
+ *
+ * Every official document carries the same letterhead anatomy: the
+ * document title, then the organization, branch and scope it belongs
+ * to, and the issue date-time (and issuer, when known) at the closing
+ * edge. A sheet that cannot say whose it is, which branch it covers
+ * and what period/scope it spans is not an official document.
+ *
+ * AppShell renders a shell letterhead/footer on every page so Ctrl+P
+ * from any of the organization/platform surfaces is attributed; a page
+ * that renders its own PrintHeader/PrintFooter (receipt, statement,
+ * timetable, report…) suppresses the shell copy via the `:has()` rules
+ * in styles.css, so paper never carries two letterheads. Wide
+ * documents wrap header + body + footer together in `.print-landscape`
+ * so the whole document — letterhead included — lands on the named
+ * landscape page instead of stranding the header on a portrait sheet.
  */
 
-/** Letterhead shown only on paper: brand, document title, print date. */
+function usePrintedAt(): string {
+  const { i18n } = useTranslation();
+  return new Intl.DateTimeFormat(i18n.language === "ar" ? "ar-SD-u-nu-latn" : "en-GB", {
+    dateStyle: "long",
+    timeStyle: "short",
+  }).format(new Date());
+}
+
+/** Letterhead shown only on paper: brand, document, organization/branch/scope, issue time. */
 export function PrintHeader({
   title,
   subtitle,
+  organization,
+  branch,
+  scope,
+  issuedBy,
+  shell = false,
   className,
 }: {
   title: string;
   subtitle?: string | undefined;
+  organization?: string | undefined;
+  branch?: string | undefined;
+  scope?: string | undefined;
+  issuedBy?: string | undefined;
+  /** The AppShell fallback letterhead; suppressed when the page has its own. */
+  shell?: boolean | undefined;
   className?: string | undefined;
 }) {
-  const { t, i18n } = useTranslation();
-  const printedOn = new Intl.DateTimeFormat(i18n.language === "ar" ? "ar-SD-u-nu-latn" : "en-GB", {
-    dateStyle: "long",
-  }).format(new Date());
+  const { t } = useTranslation();
+  const printedAt = usePrintedAt();
+  const meta = [
+    organization ? `${t("states.organization")}: ${organization}` : null,
+    branch ? `${t("states.branch")}: ${branch}` : null,
+    scope ? `${t("states.scope")}: ${scope}` : null,
+  ].filter((part): part is string => Boolean(part));
   return (
-    <div className={cn("double-rule mb-6 hidden items-center gap-3 pb-4 print:flex", className)}>
-      <BrandMark className="size-11" />
+    <div
+      className={cn(
+        "print-letterhead double-rule mb-6 hidden items-start gap-3 pb-4 print:flex",
+        shell && "shell-print-letterhead",
+        className,
+      )}
+    >
+      <BrandMark className="size-11 shrink-0" />
       <div className="min-w-0">
         <p className="text-lg font-bold leading-7">{title}</p>
         {subtitle ? <p className="text-sm text-muted-foreground">{subtitle}</p> : null}
+        {meta.length > 0 ? (
+          <p className="mt-1 text-sm font-medium leading-6">{meta.join(" · ")}</p>
+        ) : null}
       </div>
       <p className="ms-auto shrink-0 text-end text-xs leading-5 text-muted-foreground">
         <span className="block font-semibold text-foreground">{t("common.appName")}</span>
-        {t("states.printedOn", { date: printedOn })}
+        <span className="block">{t("states.printedOn", { date: printedAt })}</span>
+        {issuedBy ? (
+          <span className="block">{t("states.issuedBy", { name: issuedBy })}</span>
+        ) : null}
       </p>
     </div>
   );
 }
 
-/** Closing line shown only on paper, after the document body. */
+/** Closing line shown only on paper: tagline, issuer and issue time. */
 export function PrintFooter({
   text,
+  issuedBy,
+  shell = false,
   className,
 }: {
   text?: string | undefined;
+  issuedBy?: string | undefined;
+  /** The AppShell fallback footer; suppressed when the page has its own. */
+  shell?: boolean | undefined;
   className?: string | undefined;
 }) {
   const { t } = useTranslation();
+  const printedAt = usePrintedAt();
   return (
-    <p
+    <div
       className={cn(
-        "mt-8 hidden border-t pt-3 text-center text-xs text-muted-foreground print:block",
+        "print-footer mt-8 hidden border-t pt-3 text-center text-xs text-muted-foreground print:block",
+        shell && "shell-print-footer",
         className,
       )}
     >
-      {text ?? t("common.tagline")}
-    </p>
+      <p className="print:block">{text ?? t("common.tagline")}</p>
+      <p>
+        {issuedBy ? `${t("states.issuedBy", { name: issuedBy })} · ` : ""}
+        {t("states.printedOn", { date: printedAt })}
+      </p>
+    </div>
   );
 }
 

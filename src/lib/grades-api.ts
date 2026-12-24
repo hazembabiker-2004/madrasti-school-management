@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 
+import { supabase } from "@/integrations/supabase/client";
 import { db } from "@/lib/phase-db";
 import type {
   AssessmentKind,
@@ -70,9 +71,16 @@ export function resultsOptions(orgId: string, sectionId: string, termId: string)
   return queryOptions({
     queryKey: ["org", orgId, "grades", "results", sectionId, termId],
     queryFn: async () => {
-      const rows = unwrap(
-        await db.rpc("grade_results", { _org: orgId, _section: sectionId, _term: termId }),
-      ) as GradeResultRow[];
+      // Set-returning RPC: page past the PostgREST 1000-row cap over the
+      // group-by key (student_id, subject_id), or results silently
+      // truncate in a large section (SUPA-G4-06).
+      const rows = await fetchAllRows<GradeResultRow>((from, to) =>
+        db
+          .rpc("grade_results", { _org: orgId, _section: sectionId, _term: termId })
+          .order("student_id", { ascending: true })
+          .order("subject_id", { ascending: true })
+          .range(from, to),
+      );
       return rows.map((row) => ({
         ...row,
         percent: row.percent === null ? null : Number(row.percent),
@@ -175,4 +183,60 @@ export async function correctScore(input: {
       _note: input.note.trim() || null,
     }),
   ) as string;
+}
+
+/** Server truth for the assessment-teacher path of can_grades. */
+export function assessmentTeacherOptions(orgId: string, assessmentId: string | null) {
+  return queryOptions({
+    queryKey: ["org", orgId, "grades", "assessment-teacher", assessmentId],
+    queryFn: async () =>
+      Boolean(
+        unwrap(
+          await supabase.rpc("is_assessment_teacher", {
+            _org: orgId,
+            _assessment: assessmentId ?? "",
+          }),
+        ),
+      ),
+    enabled: Boolean(assessmentId),
+    staleTime: 30_000,
+  });
+}
+
+/** grades.record held somewhere and not denied in this branch. */
+export function recordNotDeniedOptions(orgId: string, branchId: string) {
+  return queryOptions({
+    queryKey: ["org", orgId, "grades", "record-not-denied", branchId],
+    queryFn: async () =>
+      Boolean(
+        unwrap(
+          await supabase.rpc("has_permission_any_not_denied", {
+            _org: orgId,
+            _perm: "grades.record",
+            _branch: branchId,
+          }),
+        ),
+      ),
+    enabled: Boolean(branchId),
+    staleTime: 30_000,
+  });
+}
+
+/** The caller's own person id in this organization (own row is readable). */
+export function ownPersonOptions(orgId: string, membershipId: string) {
+  return queryOptions({
+    queryKey: ["org", orgId, "grades", "own-person", membershipId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("organization_memberships")
+        .select("person_id")
+        .eq("organization_id", orgId)
+        .eq("id", membershipId)
+        .maybeSingle();
+      if (error) throw error;
+      return data?.person_id ?? null;
+    },
+    enabled: Boolean(membershipId),
+    staleTime: 60_000,
+  });
 }

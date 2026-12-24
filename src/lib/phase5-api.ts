@@ -5,7 +5,7 @@ import type { Tables } from "@/integrations/supabase/types";
 import {
   isLogoPath,
   logoPath,
-  selectOrphanLogoPaths,
+  planLogoOrphanSweep,
   sniffLogoType,
   validateLogoFile,
   type Branding,
@@ -14,7 +14,9 @@ import {
 import { fetchAllRows } from "@/lib/pagination";
 import { likeTerm, PAGE_SIZE, unwrap } from "@/lib/session";
 
-export type IdentifierScheme = Tables<"identifier_schemes">;
+// SCHEME_COLUMNS deliberately omits created_by (actor id the interface
+// never shows), so the row type omits it too instead of claiming it.
+export type IdentifierScheme = Omit<Tables<"identifier_schemes">, "created_by">;
 export type IdentifierSequence = Tables<"identifier_sequences">;
 export type IssuedIdentifier = Tables<"issued_identifiers">;
 export type RegistrationCode = Tables<"registration_codes">;
@@ -24,7 +26,8 @@ export type Subscription = Tables<"subscriptions">;
 export type SubscriptionPlan = Tables<"subscription_plans">;
 export type SubscriptionInvoice = Tables<"subscription_invoices">;
 export type PlatformFeature = Tables<"platform_features">;
-export type OrganizationFeature = Tables<"organization_features">;
+// ORGANIZATION_FEATURE_COLUMNS omits updated_by for the same reason.
+export type OrganizationFeature = Omit<Tables<"organization_features">, "updated_by">;
 export type UsageMetric = Tables<"usage_metrics">;
 
 // Explicit column lists instead of select("*"), so a sensitive column
@@ -47,7 +50,8 @@ const PLAN_COLUMNS =
 const INVOICE_COLUMNS =
   "id, organization_id, subscription_id, amount, currency_code, status, period_start, period_end, due_date, created_at";
 const PLATFORM_FEATURE_COLUMNS = "key, name_ar, name_en, is_core, is_available, sort_order";
-const ORGANIZATION_FEATURE_COLUMNS = "organization_id, feature_key, enabled, updated_at";
+const ORGANIZATION_FEATURE_COLUMNS =
+  "organization_id, feature_key, enabled, disabled_by_plan, updated_at";
 const USAGE_COLUMNS = "id, organization_id, metric, value, measured_on";
 
 // RLS can turn a forbidden update into a silent zero-row write. Ask for the
@@ -57,19 +61,27 @@ function expectRow<T>(rows: T[] | null): T {
   return rows[0] as T;
 }
 
+/** Head-count query result: rethrow its error instead of reading count as 0. */
+export function countOrThrow(result: { count: number | null; error: unknown }): number {
+  if (result.error) throw result.error;
+  return result.count ?? 0;
+}
+
 // ------------------------------------------------------------- registration
 
 export function schemesOptions(orgId: string) {
   return queryOptions({
     queryKey: ["org", orgId, "schemes"],
     queryFn: async () =>
-      unwrap(
-        await supabase
+      fetchAllRows<IdentifierScheme>((from, to) =>
+        supabase
           .from("identifier_schemes")
           .select(SCHEME_COLUMNS)
           .eq("organization_id", orgId)
-          .order("created_at", { ascending: true }),
-      ) as IdentifierScheme[],
+          .order("created_at", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, to),
+      ),
     staleTime: 30_000,
   });
 }
@@ -78,13 +90,16 @@ export function sequencesOptions(orgId: string) {
   return queryOptions({
     queryKey: ["org", orgId, "sequences"],
     queryFn: async () =>
-      unwrap(
-        await supabase
+      fetchAllRows<IdentifierSequence>((from, to) =>
+        supabase
           .from("identifier_sequences")
           .select(SEQUENCE_COLUMNS)
           .eq("organization_id", orgId)
-          .order("scope_key", { ascending: true }),
-      ) as IdentifierSequence[],
+          .order("scope_key", { ascending: true })
+          .order("scheme_id", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, to),
+      ),
     staleTime: 30_000,
   });
 }
@@ -369,45 +384,33 @@ export function subscriptionOptions(orgId: string) {
         usage,
         platformFeatures: unwrap(platformFeatures) as PlatformFeature[],
         organizationFeatures: unwrap(orgFeatures) as OrganizationFeature[],
-        activeBranches: branches.count ?? 0,
-        countedMembers: members.count ?? 0,
+        // A failed count must surface as an error, never as a false "0 used".
+        activeBranches: countOrThrow(branches),
+        countedMembers: countOrThrow(members),
       };
     },
     staleTime: 30_000,
   });
 }
 
-/** organization_features insert/update policies require organizations.manage. */
+/**
+ * Feature toggles go through the set_organization_feature RPC: direct
+ * insert/update on organization_features is revoked (070000), and the
+ * RPC enforces organizations.manage, core-feature and plan-entitlement
+ * rules plus disabled_by_plan bookkeeping server-side.
+ */
 export async function setOrganizationFeature(
   orgId: string,
-  userId: string,
   featureKey: string,
   enabled: boolean,
-  exists: boolean,
-) {
-  if (exists) {
-    const rows = unwrap(
-      await supabase
-        .from("organization_features")
-        .update({ enabled, updated_by: userId, updated_at: new Date().toISOString() })
-        .eq("organization_id", orgId)
-        .eq("feature_key", featureKey)
-        .select(ORGANIZATION_FEATURE_COLUMNS),
-    ) as OrganizationFeature[];
-    return expectRow(rows);
-  }
-  return unwrap(
-    await supabase
-      .from("organization_features")
-      .insert({
-        organization_id: orgId,
-        feature_key: featureKey,
-        enabled,
-        updated_by: userId,
-      })
-      .select(ORGANIZATION_FEATURE_COLUMNS)
-      .single(),
-  ) as OrganizationFeature;
+): Promise<void> {
+  unwrap(
+    await supabase.rpc("set_organization_feature", {
+      _org: orgId,
+      _feature: featureKey,
+      _enabled: enabled,
+    }),
+  );
 }
 
 // ----------------------------------------------------------------- branding
@@ -434,32 +437,58 @@ export async function signedLogoUrl(orgId: string, path: string): Promise<string
 
 /**
  * Outcome of an orphan sweep. `pending` is true when cleanup could not be
- * proven complete — the folder listing failed, or some removals failed —
- * and `failed` names the exact paths whose removal failed (each once).
- * A listing failure reports `{ pending: true, failed: [] }`: no marker
- * path is ever placed in a list of deletion targets.
+ * proven complete — the referenced path could not be re-read, the folder
+ * listing failed, or some removals failed — and `failed` names the exact
+ * paths whose removal failed (each once). `skipped` names objects kept
+ * only because their created_at is unprovable (see planLogoOrphanSweep);
+ * they are reported, never silently left forever. `candidates` is the
+ * planned deletion set, which a dry run reports without deleting.
  */
-export type LogoCleanupResult = { pending: boolean; failed: string[] };
+export type LogoCleanupResult = {
+  pending: boolean;
+  failed: string[];
+  skipped: string[];
+  candidates: string[];
+};
 
 /**
  * Removes logo objects in the organization's folder that are no longer
- * referenced and older than the grace window (see selectOrphanLogoPaths).
- * Deletion goes through the Storage API, never a direct storage.objects
- * row delete, which would orphan the underlying object bytes. The list
- * limit of 100 is ample: SQL caps an organization at 10 logo objects.
+ * referenced and older than the grace window (see planLogoOrphanSweep).
+ * The referenced logo_path is re-read from the database at sweep time and
+ * kept alongside `keepPath`, so a logo another admin just uploaded is
+ * never swept on a stale caller's word; if that re-read fails, nothing is
+ * deleted. Deletion goes through the Storage API, never a direct
+ * storage.objects row delete, which would orphan the underlying object
+ * bytes. The list limit of 100 is ample: SQL caps an organization at 10
+ * logo objects.
  */
 export async function cleanupOrphanLogos(
   orgId: string,
   keepPath: string | null,
+  options: { dryRun?: boolean } = {},
 ): Promise<LogoCleanupResult> {
+  const current = await supabase
+    .from("organizations")
+    .select("logo_path")
+    .eq("id", orgId)
+    .maybeSingle();
+  if (current.error) return { pending: true, failed: [], skipped: [], candidates: [] };
   const listed = await supabase.storage
     .from(LOGO_BUCKET)
     .list(orgId, { limit: 100, sortBy: { column: "created_at", order: "asc" } });
-  if (listed.error) return { pending: true, failed: [] };
-  const orphans = selectOrphanLogoPaths(orgId, listed.data ?? [], keepPath);
-  if (orphans.length === 0) return { pending: false, failed: [] };
-  const removed = await supabase.storage.from(LOGO_BUCKET).remove(orphans);
-  return removed.error ? { pending: true, failed: orphans } : { pending: false, failed: [] };
+  if (listed.error) return { pending: true, failed: [], skipped: [], candidates: [] };
+  const plan = planLogoOrphanSweep(orgId, listed.data ?? [], [
+    keepPath,
+    current.data?.logo_path ?? null,
+  ]);
+  const base = { skipped: plan.skippedInvalidCreatedAt, candidates: plan.orphans };
+  if (plan.orphans.length === 0 || options.dryRun) {
+    return { pending: false, failed: [], ...base };
+  }
+  const removed = await supabase.storage.from(LOGO_BUCKET).remove(plan.orphans);
+  return removed.error
+    ? { pending: true, failed: plan.orphans, ...base }
+    : { pending: false, failed: [], ...base };
 }
 
 export type LogoWriteResult = {

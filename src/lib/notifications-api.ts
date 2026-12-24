@@ -11,9 +11,9 @@ import type {
 import { db } from "@/lib/phase-db";
 import { unwrap } from "@/lib/session";
 
-// Generated Database types predate phase 12, so RPC names go through the
-// phase-db bridge; shapes live in lib/notifications.ts and the database
-// (RLS + RPC guards) stays the authority for visibility and branch scope.
+// RPC names go through the phase-db bridge (see phase-db.ts); shapes live
+// in lib/notifications.ts and the database (RLS + RPC guards) stays the
+// authority for visibility and branch scope.
 
 export function notificationsOptions(orgId: string, filter: NotificationFilter, limit = 100) {
   return queryOptions({

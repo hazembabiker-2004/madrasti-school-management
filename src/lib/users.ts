@@ -43,7 +43,12 @@ export function holdsIn(
 ): boolean {
   if (branchId === null) return holdsAll(rows, key);
   return Boolean(
-    rows?.some((r) => r.permission_key === key && (r.org_wide || r.branch_ids.includes(branchId))),
+    rows?.some(
+      (r) =>
+        r.permission_key === key &&
+        !r.denied_branch_ids?.includes(branchId) &&
+        (r.org_wide || r.branch_ids.includes(branchId)),
+    ),
   );
 }
 

@@ -4,6 +4,7 @@ import { CheckCheck, ClipboardCheck, Lock, RotateCcw, Save, ShieldCheck } from "
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { PrintButton, PrintFooter, PrintHeader } from "@/components/app/print";
 import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
 import { RequireOrg } from "@/components/org/RequireOrg";
 import { ConfirmAction } from "@/components/org/shared";
@@ -72,7 +73,7 @@ import {
   summaryOptions,
 } from "@/lib/attendance-api";
 import { errorKey } from "@/lib/errors";
-import { fmtPercent, usePrefs } from "@/lib/prefs";
+import { fmtDate, fmtPercent, orgName as localizedOrgName, usePrefs } from "@/lib/prefs";
 import { hasPerm, hasPermIn, ORG_PERMS } from "@/lib/org";
 import { branchesOptions } from "@/lib/org-api";
 import { paginate } from "@/lib/school";
@@ -86,7 +87,7 @@ import {
   studentsOptions,
   subjectsOptions,
 } from "@/lib/school-api";
-import { PAGE_SIZE, useOrgPerms } from "@/lib/session";
+import { PAGE_SIZE, useCtx, useOrgPerms } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/org/attendance")({
@@ -98,18 +99,21 @@ const todayIso = () => localTodayIso();
 
 function AttendancePage() {
   const { t } = useTranslation();
+  const { lang } = usePrefs();
   return (
     <RequireOrg
       title={t("attendance.title")}
       subtitle={t("attendance.subtitle")}
       perm={ORG_PERMS.attendanceView}
     >
-      {(orgId) => <Attendance orgId={orgId} />}
+      {(orgId, membership) => (
+        <Attendance orgId={orgId} orgName={localizedOrgName(membership, lang)} />
+      )}
     </RequireOrg>
   );
 }
 
-function Attendance({ orgId }: { orgId: string }) {
+function Attendance({ orgId, orgName }: { orgId: string; orgName: string }) {
   const { t } = useTranslation();
   const [tab, setTab] = useState("sheet");
   const [sheetDirty, setSheetDirty] = useState(false);
@@ -125,15 +129,15 @@ function Attendance({ orgId }: { orgId: string }) {
         }}
         className="space-y-5"
       >
-        <TabsList>
+        <TabsList className="print:hidden">
           <TabsTrigger value="sheet">{t("attendance.tabs.sheet")}</TabsTrigger>
           <TabsTrigger value="reports">{t("attendance.tabs.reports")}</TabsTrigger>
         </TabsList>
         <TabsContent value="sheet">
-          <Sheet orgId={orgId} onDirtyChange={setSheetDirty} />
+          <Sheet orgId={orgId} orgName={orgName} onDirtyChange={setSheetDirty} />
         </TabsContent>
         <TabsContent value="reports">
-          <Reports orgId={orgId} />
+          <Reports orgId={orgId} orgName={orgName} />
         </TabsContent>
       </Tabs>
       <ConfirmAction
@@ -226,14 +230,18 @@ function useSchoolNames(orgId: string) {
 
 function Sheet({
   orgId,
+  orgName,
   onDirtyChange,
 }: {
   orgId: string;
+  orgName: string;
   onDirtyChange: (dirty: boolean) => void;
 }) {
   const { t } = useTranslation();
   const { lang } = usePrefs();
   const perms = useOrgPerms(orgId);
+  const account = useCtx();
+  const issuedBy = account.data?.account?.display_name ?? account.data?.account?.email ?? undefined;
   const queryClient = useQueryClient();
   const names = useSchoolNames(orgId);
   const { studentName, studentNumber } = names;
@@ -293,7 +301,9 @@ function Sheet({
   const dirtyIds = dirtyStudentIds(marks, roster);
   const isDirty = dirtyIds.size > 0;
   const dirtyRef = useRef<ReadonlySet<string>>(dirtyIds);
-  dirtyRef.current = dirtyIds;
+  useEffect(() => {
+    dirtyRef.current = dirtyIds;
+  }, [dirtyIds]);
 
   // Refetches merge around unsaved edits instead of stomping them.
   useEffect(() => {
@@ -454,7 +464,7 @@ function Sheet({
         </Alert>
       ) : null}
 
-      <div className="grid gap-3 notebook-surface p-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3 notebook-surface p-4 sm:grid-cols-2 lg:grid-cols-4 print:hidden">
         <SelectField
           id="att-section"
           label={t("attendance.section")}
@@ -604,7 +614,27 @@ function Sheet({
         </div>
       ) : (
         <>
-          <div className="flex flex-wrap items-center gap-2">
+          <PrintHeader
+            title={t("attendance.tabs.sheet")}
+            organization={orgName}
+            branch={names.branchById.get(session.data.branch_id)?.name ?? ""}
+            scope={[
+              names.sectionLabel(session.data.class_section_id),
+              fmtDate(session.data.session_date, lang),
+              session.data.session_type === "period"
+                ? `${t("attendance.period")} ${session.data.period_number}`
+                : t("attendance.sessionType.daily"),
+              session.data.subject_id
+                ? ((subjects.data ?? []).find((x) => x.id === session.data?.subject_id)?.name ?? "")
+                : "",
+              session.data.teacher_staff_id ? names.staffName(session.data.teacher_staff_id) : "",
+              t(`attendance.sessionStatus.${session.data.status}`),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+            issuedBy={issuedBy}
+          />
+          <div className="flex flex-wrap items-center gap-2 print:hidden">
             <Badge variant={attendanceStatusVariant(session.data.status)}>
               {t(`attendance.sessionStatus.${session.data.status}`)}
             </Badge>
@@ -625,6 +655,7 @@ function Sheet({
                 : ""}
             </span>
             <div className="ms-auto flex flex-wrap gap-2">
+              <PrintButton label={t("states.print")} />
               {editable ? (
                 <>
                   <Button variant="outline" size="sm" onClick={markAllPresent}>
@@ -687,7 +718,7 @@ function Sheet({
             <span className="font-semibold tabular-nums">
               {totals.rate === null ? "—" : fmtPercent(totals.rate, lang, 1)}
             </span>{" "}
-            · {t("attendance.keyboardHint")}
+            <span className="print:hidden"> · {t("attendance.keyboardHint")}</span>
           </p>
 
           <TableCard>
@@ -700,7 +731,7 @@ function Sheet({
                   <TableHead className="w-32">{t("attendance.minutesLate")}</TableHead>
                   <TableHead>{t("attendance.note")}</TableHead>
                   {actions?.canCorrect && canCorrect ? (
-                    <TableHead className="w-28">{t("attendance.correct")}</TableHead>
+                    <TableHead className="w-28 print:hidden">{t("attendance.correct")}</TableHead>
                   ) : null}
                 </TableRow>
               </TableHeader>
@@ -738,8 +769,11 @@ function Sheet({
                         </p>
                       </TableCell>
                       <TableCell>
+                        <span className="hidden font-semibold print:block">
+                          {mark.status ? t(`attendance.status.${mark.status}`) : "—"}
+                        </span>
                         <div
-                          className="flex flex-wrap gap-1"
+                          className="flex flex-wrap gap-1 print:hidden"
                           role="group"
                           aria-label={t("attendance.mark")}
                         >
@@ -776,30 +810,40 @@ function Sheet({
                         ) : null}
                       </TableCell>
                       <TableCell>
-                        <Input
-                          type="number"
-                          min={1}
-                          max={600}
-                          value={mark.minutesLate}
-                          disabled={!editable || mark.status !== "late"}
-                          aria-label={t("attendance.minutesLate")}
-                          aria-invalid={rowError === "minutesLate"}
-                          aria-describedby={
-                            rowError === "minutesLate" ? `att-err-${mark.studentId}` : undefined
-                          }
-                          className="h-11 w-24 tabular-nums"
-                          onChange={(e) => setMark(mark.studentId, { minutesLate: e.target.value })}
-                        />
+                        <span className="hidden tabular-nums print:block">
+                          {mark.status === "late" && mark.minutesLate ? mark.minutesLate : "—"}
+                        </span>
+                        <span className="print:hidden">
+                          <Input
+                            type="number"
+                            min={1}
+                            max={600}
+                            value={mark.minutesLate}
+                            disabled={!editable || mark.status !== "late"}
+                            aria-label={t("attendance.minutesLate")}
+                            aria-invalid={rowError === "minutesLate"}
+                            aria-describedby={
+                              rowError === "minutesLate" ? `att-err-${mark.studentId}` : undefined
+                            }
+                            className="h-11 w-24 tabular-nums"
+                            onChange={(e) =>
+                              setMark(mark.studentId, { minutesLate: e.target.value })
+                            }
+                          />
+                        </span>
                       </TableCell>
                       <TableCell>
-                        <Input
-                          value={mark.note}
-                          disabled={!editable}
-                          aria-label={t("attendance.note")}
-                          aria-invalid={rowError === "noteTooLong"}
-                          className="h-11 min-w-36"
-                          onChange={(e) => setMark(mark.studentId, { note: e.target.value })}
-                        />
+                        <span className="hidden print:block">{mark.note || "—"}</span>
+                        <span className="print:hidden">
+                          <Input
+                            value={mark.note}
+                            disabled={!editable}
+                            aria-label={t("attendance.note")}
+                            aria-invalid={rowError === "noteTooLong"}
+                            className="h-11 min-w-36"
+                            onChange={(e) => setMark(mark.studentId, { note: e.target.value })}
+                          />
+                        </span>
                         {rowError === "noteTooLong" ? (
                           <p className="mt-1 text-xs text-destructive">
                             {t("attendance.validation.noteTooLong")}
@@ -807,7 +851,7 @@ function Sheet({
                         ) : null}
                       </TableCell>
                       {actions?.canCorrect && canCorrect ? (
-                        <TableCell>
+                        <TableCell className="print:hidden">
                           <Button
                             variant="outline"
                             size="sm"
@@ -824,6 +868,7 @@ function Sheet({
               </TableBody>
             </Table>
           </TableCard>
+          <PrintFooter issuedBy={issuedBy} />
         </>
       )}
 
@@ -1044,10 +1089,12 @@ function CorrectionDialog({
   );
 }
 
-function Reports({ orgId }: { orgId: string }) {
+function Reports({ orgId, orgName }: { orgId: string; orgName: string }) {
   const { t } = useTranslation();
   const { lang } = usePrefs();
   const names = useSchoolNames(orgId);
+  const account = useCtx();
+  const issuedBy = account.data?.account?.display_name ?? account.data?.account?.email ?? undefined;
   const { studentName, studentNumber } = names;
   const [from, setFrom] = useState(() => {
     const d = new Date();
@@ -1097,7 +1144,7 @@ function Reports({ orgId }: { orgId: string }) {
 
   return (
     <div className="space-y-5">
-      <div className="grid gap-3 notebook-surface p-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3 notebook-surface p-4 sm:grid-cols-2 lg:grid-cols-4 print:hidden">
         <TextField
           id="rep-from"
           label={t("attendance.from")}
@@ -1141,7 +1188,23 @@ function Reports({ orgId }: { orgId: string }) {
         />
       </div>
 
-      <p className="text-sm text-muted-foreground">{t("attendance.draftsExcluded")}</p>
+      <div className="flex flex-wrap items-center gap-3">
+        <p className="text-sm text-muted-foreground">{t("attendance.draftsExcluded")}</p>
+        <span className="ms-auto">
+          <PrintButton
+            label={t("states.print")}
+            disabled={
+              Boolean(rangeError) ||
+              summary.isLoading ||
+              sessions.isLoading ||
+              summary.isError ||
+              sessions.isError ||
+              records.isError ||
+              (summaryRows.length === 0 && absenceRows.length === 0)
+            }
+          />
+        </span>
+      </div>
       {rangeError ? null : summary.isLoading || sessions.isLoading ? (
         <LoadingState />
       ) : summary.isError || sessions.isError || records.isError ? (
@@ -1157,6 +1220,21 @@ function Reports({ orgId }: { orgId: string }) {
         <EmptyState title={t("attendance.emptyReport")} hint={t("attendance.emptyReportHint")} />
       ) : (
         <>
+          <PrintHeader
+            title={t("attendance.tabs.reports")}
+            organization={orgName}
+            branch={
+              branchId === "all"
+                ? t("attendance.allBranches")
+                : (names.branchById.get(branchId)?.name ?? "")
+            }
+            scope={[
+              sectionId === "all" ? t("attendance.allSections") : names.sectionLabel(sectionId),
+              `${fmtDate(from, lang)} – ${fmtDate(to, lang)}`,
+              status === "all" ? t("attendance.allStatuses") : t(`attendance.status.${status}`),
+            ].join(" · ")}
+            issuedBy={issuedBy}
+          />
           <h2 className="text-lg font-semibold">{t("attendance.summaryTitle")}</h2>
           <TableCard>
             <Table>
@@ -1190,7 +1268,7 @@ function Reports({ orgId }: { orgId: string }) {
           </TableCard>
 
           <h2 className="text-lg font-semibold">{t("attendance.absenceTitle")}</h2>
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3 print:hidden">
             <SearchBox
               value={query}
               label={t("attendance.searchStudent")}
@@ -1224,52 +1302,98 @@ function Reports({ orgId }: { orgId: string }) {
             />
           ) : (
             <>
-              <TableCard>
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>{t("attendance.date")}</TableHead>
-                      <TableHead>{t("attendance.student")}</TableHead>
-                      <TableHead>{t("attendance.section")}</TableHead>
-                      <TableHead>{t("attendance.mark")}</TableHead>
-                      <TableHead>{t("attendance.note")}</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {pageRows.map((record) => {
-                      const session = sessionById.get(record.session_id);
-                      return (
-                        <TableRow key={record.id}>
-                          <TableCell className="tabular-nums">
-                            {session?.session_date ?? "—"}
-                            {session?.session_type === "period"
-                              ? ` · ${t("attendance.period")} ${session.period_number}`
-                              : ""}
-                          </TableCell>
-                          <TableCell className="font-medium">
-                            {studentName(record.student_id)}
-                          </TableCell>
-                          <TableCell>
-                            {session ? names.sectionLabel(session.class_section_id) : "—"}
-                          </TableCell>
-                          <TableCell>
-                            <Badge variant={attendanceStatusVariant(record.status)}>
+              <div className="print:hidden">
+                <TableCard>
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>{t("attendance.date")}</TableHead>
+                        <TableHead>{t("attendance.student")}</TableHead>
+                        <TableHead>{t("attendance.section")}</TableHead>
+                        <TableHead>{t("attendance.mark")}</TableHead>
+                        <TableHead>{t("attendance.note")}</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {pageRows.map((record) => {
+                        const session = sessionById.get(record.session_id);
+                        return (
+                          <TableRow key={record.id}>
+                            <TableCell className="tabular-nums">
+                              {session?.session_date ?? "—"}
+                              {session?.session_type === "period"
+                                ? ` · ${t("attendance.period")} ${session.period_number}`
+                                : ""}
+                            </TableCell>
+                            <TableCell className="font-medium">
+                              {studentName(record.student_id)}
+                            </TableCell>
+                            <TableCell>
+                              {session ? names.sectionLabel(session.class_section_id) : "—"}
+                            </TableCell>
+                            <TableCell>
+                              <Badge variant={attendanceStatusVariant(record.status)}>
+                                {record.status ? t(`attendance.status.${record.status}`) : "—"}
+                                {record.status === "late" && record.minutes_late
+                                  ? ` · ${record.minutes_late}`
+                                  : ""}
+                              </Badge>
+                            </TableCell>
+                            <TableCell>{record.note ?? "—"}</TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </TableCard>
+                <Pagination page={safePage} pages={pages} onPage={setPage} />
+              </div>
+              <div className="hidden print:block">
+                <TableCard>
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>{t("attendance.date")}</TableHead>
+                        <TableHead>{t("attendance.student")}</TableHead>
+                        <TableHead>{t("attendance.section")}</TableHead>
+                        <TableHead>{t("attendance.mark")}</TableHead>
+                        <TableHead>{t("attendance.note")}</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {absenceRows.map((record) => {
+                        const session = sessionById.get(record.session_id);
+                        return (
+                          <TableRow key={record.id}>
+                            <TableCell className="tabular-nums">
+                              {session?.session_date ?? "—"}
+                              {session?.session_type === "period"
+                                ? ` · ${t("attendance.period")} ${session.period_number}`
+                                : ""}
+                            </TableCell>
+                            <TableCell className="font-medium">
+                              {studentName(record.student_id)}
+                            </TableCell>
+                            <TableCell>
+                              {session ? names.sectionLabel(session.class_section_id) : "—"}
+                            </TableCell>
+                            <TableCell>
                               {record.status ? t(`attendance.status.${record.status}`) : "—"}
                               {record.status === "late" && record.minutes_late
                                 ? ` · ${record.minutes_late}`
                                 : ""}
-                            </Badge>
-                          </TableCell>
-                          <TableCell>{record.note ?? "—"}</TableCell>
-                        </TableRow>
-                      );
-                    })}
-                  </TableBody>
-                </Table>
-              </TableCard>
-              <Pagination page={safePage} pages={pages} onPage={setPage} />
+                            </TableCell>
+                            <TableCell>{record.note ?? "—"}</TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </TableCard>
+              </div>
             </>
           )}
+          <PrintFooter issuedBy={issuedBy} />
         </>
       )}
     </div>

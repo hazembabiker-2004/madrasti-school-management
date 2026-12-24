@@ -92,6 +92,7 @@ describe("layering", () => {
     const allowed = new Set([
       "src/routes/index.tsx",
       "src/routes/login.tsx",
+      "src/routes/set-password.tsx",
       "src/routes/setup.tsx",
       "src/components/app/RequireAuth.tsx",
     ]);
@@ -138,5 +139,97 @@ describe("type discipline", () => {
     const missing = [...created].filter((table) => !generated.has(table)).sort();
     expect(missing).toEqual([]);
     expect(created.size).toBe(generated.size);
+  });
+});
+
+describe("direct table writes stay within the documented exceptions (SUPA-G2-10)", () => {
+  // Every .from(<table>) ... .insert/.update/.upsert/.delete site in
+  // the whole web src tree and the Expo app/lib/components trees, as
+  // file|table|operation counts (I-02: single/backtick quotes, any
+  // table variable, and chains up to 1000 chars are all caught; the
+  // chain may not cross a statement boundary or another .from().
+  // Storage object writes (upload/remove) are not table writes.
+  function directWriteSites(): Map<string, number> {
+    const sites = new Map<string, number>();
+    const expoFiles = ["expo/app", "expo/lib", "expo/components"].flatMap((dir) =>
+      sourceFiles(join(root, dir)).map((path) => ({
+        path: relative(root, path),
+        body: readFileSync(path, "utf8"),
+      })),
+    );
+    const pool = [
+      ...scanned.filter(
+        (file) => !file.path.startsWith("src/test/") && !/\.test\.tsx?$/.test(file.path),
+      ),
+      ...expoFiles.filter((file) => !/\.test\.tsx?$/.test(file.path)),
+    ];
+    for (const file of pool) {
+      if (file.path === "src/lib/direct-write-exceptions.ts") continue;
+      for (const match of file.body.matchAll(
+        /\.from\(\s*(?:["'`]([a-z_]+)["'`]|([A-Za-z_$][\w$]*))\s*\)(?:(?!\.from\(|;)[\s\S]){0,1000}?\.(insert|update|upsert|delete)\s*\(/g,
+      )) {
+        const table = match[1] ?? "*";
+        const key = `${file.path}|${table}|${match[3]}`;
+        sites.set(key, (sites.get(key) ?? 0) + 1);
+      }
+    }
+    return sites;
+  }
+
+  it("found sites exactly match DIRECT_WRITE_EXCEPTIONS (no more, no stale)", async () => {
+    const { DIRECT_WRITE_EXCEPTIONS } = await import("@/lib/direct-write-exceptions");
+    const expected = new Map<string, number>();
+    for (const entry of DIRECT_WRITE_EXCEPTIONS) {
+      const key = `${entry.file}|${entry.table}|${entry.operation}`;
+      expected.set(key, (expected.get(key) ?? 0) + entry.sites);
+      expect(entry.basis.length, `${key} basis`).toBeGreaterThan(40);
+    }
+    expect(Object.fromEntries([...directWriteSites()].sort())).toEqual(
+      Object.fromEntries([...expected].sort()),
+    );
+  });
+
+  it("organization_features writes go through the RPC, never direct (070000 revoke)", () => {
+    const phase5 = readFileSync(join(root, "src/lib/phase5-api.ts"), "utf8");
+    expect(phase5).toContain('supabase.rpc("set_organization_feature"');
+    expect(phase5).not.toMatch(
+      /\.from\("organization_features"\)[\s\S]{0,200}?\.(insert|update)\(/,
+    );
+  });
+
+  it("generic school writer unions match the documented table sets", async () => {
+    const { DIRECT_INSERT_TABLES, DIRECT_UPDATE_TABLES } =
+      await import("@/lib/direct-write-exceptions");
+    const schoolApi = readFileSync(join(root, "src/lib/school-api.ts"), "utf8");
+    const insertUnion = /export type DirectInsertTable =([\s\S]*?);/.exec(schoolApi)?.[1] ?? "";
+    const insertTables = [...insertUnion.matchAll(/"([a-z_]+)"/g)].map((m) => m[1]);
+    expect(insertTables.sort()).toEqual([...DIRECT_INSERT_TABLES].sort());
+    const updateUnion = /export type DirectUpdateTable =([\s\S]*?);/.exec(schoolApi)?.[1] ?? "";
+    const updateExtra = [...updateUnion.matchAll(/"([a-z_]+)"/g)].map((m) => m[1]);
+    expect([...DIRECT_INSERT_TABLES, ...updateExtra].sort()).toEqual(
+      [...DIRECT_UPDATE_TABLES].sort(),
+    );
+  });
+
+  it("set-returning RPCs and phase5 lists page with deterministic order (SUPA-G4-06)", () => {
+    const attendance = readFileSync(join(root, "src/lib/attendance-api.ts"), "utf8");
+    expect(attendance).toMatch(
+      /rpc\("attendance_summary"[\s\S]*?\.order\("student_id"[\s\S]*?\.range\(from, to\)/,
+    );
+    const grades = readFileSync(join(root, "src/lib/grades-api.ts"), "utf8");
+    expect(grades).toMatch(
+      /rpc\("grade_results"[\s\S]*?\.order\("student_id"[\s\S]*?\.order\("subject_id"[\s\S]*?\.range\(from, to\)/,
+    );
+    const expoApi = readFileSync(join(root, "expo/lib/madrasti/api.ts"), "utf8");
+    expect(expoApi).toMatch(
+      /rpc\("grade_results"[\s\S]*?\.order\("student_id"[\s\S]*?\.order\("subject_id"[\s\S]*?\.range\(from, to\)/,
+    );
+    const phase5 = readFileSync(join(root, "src/lib/phase5-api.ts"), "utf8");
+    expect(phase5).toMatch(
+      /from\("identifier_schemes"\)[\s\S]*?\.order\("created_at"[\s\S]*?\.order\("id"[\s\S]*?\.range\(from, to\)/,
+    );
+    expect(phase5).toMatch(
+      /from\("identifier_sequences"\)[\s\S]*?\.order\("scope_key"[\s\S]*?\.order\("scheme_id"[\s\S]*?\.order\("id"[\s\S]*?\.range\(from, to\)/,
+    );
   });
 });

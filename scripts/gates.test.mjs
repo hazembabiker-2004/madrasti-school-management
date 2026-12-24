@@ -4,11 +4,13 @@
 // Run with: bun run test:scripts
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -17,6 +19,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { after, describe, it } from "node:test";
+
+import { lockedPackages } from "./audit-deps.mjs";
+import { classifyBuildOutput } from "./check-build.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const roots = [];
@@ -42,6 +47,11 @@ function run(script, root) {
 const PHASE06_HASH = "4a45092ccf992ea92250053a80b931b787924ba61648f420555511b84f10ab6c";
 const manifestFor = (migrations) => JSON.stringify({ algorithm: "sha256", migrations });
 
+const EMPTY_TYPES =
+  "export type Database = {\n  public: {\n    Tables: {\n      [_ in never]: never\n    }\n" +
+  "    Views: {\n      [_ in never]: never\n    }\n    Functions: {\n      [_ in never]: never\n    }\n" +
+  "    Enums: {\n      [_ in never]: never\n    }\n  }\n};\n";
+
 const SQL_BASE = {
   "docs/sql/phase01_core.sql": "core\n",
   "drizzle/migrations/0000_madrasti_core_foundation.sql": "core\n",
@@ -55,6 +65,8 @@ const SQL_BASE = {
   "supabase/tests/tenant_isolation.sql":
     "do $$ begin raise exception 'T1 broken'; raise exception 'TESTS_PASSED 1'; end $$;\n",
   "supabase/tests/expected-counts.txt": "tenant_isolation 1\n",
+  "src/integrations/supabase/types.ts": EMPTY_TYPES,
+  "expo/integrations/supabase/types.ts": EMPTY_TYPES,
   "supabase/rollback/06_phase06_rollback.sql":
     "-- Reverts migration 20261223233800\n" +
     "-- set madrasti.rollback_confirm = 'phase06';\n" +
@@ -251,6 +263,113 @@ describe("check-sql-source", () => {
     assert.equal(status, 1);
     assert.match(output, /types\.ts is stale: table public\.students/);
   });
+
+  // Column/function-level drift (SUPA-G4-01 / BE-G5-01): a table-level
+  // guard passed while disabled_by_plan and 15 RPCs were missing.
+  const driftMigration =
+    "create table public.organization_features (\n" +
+    "  organization_id uuid not null,\n" +
+    "  -- a comment, with commas, must not become columns\n" +
+    "  enabled boolean not null default false\n" +
+    ");\n" +
+    "alter table public.organization_features\n" +
+    "  add column if not exists disabled_by_plan boolean not null default false;\n" +
+    "create or replace function public.set_organization_feature(\n" +
+    "  _org uuid, _feature text, _enabled boolean\n" +
+    ") returns void language plpgsql as $$ begin end $$;\n" +
+    "create or replace function public.guard_feature() returns trigger\n" +
+    "language plpgsql as $$ begin return new; end $$;\n";
+  const driftTypes = (extraRow, extraFn) =>
+    "export type Database = {\n  public: {\n    Tables: {\n" +
+    "      organization_features: {\n        Row: {\n" +
+    "          disabled_by_plan: boolean\n          enabled: boolean\n" +
+    extraRow +
+    "          organization_id: string\n        }\n        Insert: {\n" +
+    "          disabled_by_plan?: boolean\n          enabled?: boolean\n" +
+    "          organization_id: string\n        }\n        Update: {\n" +
+    "          disabled_by_plan?: boolean\n          enabled?: boolean\n" +
+    "          organization_id?: string\n        }\n      }\n    }\n" +
+    "    Views: {\n      [_ in never]: never\n    }\n    Functions: {\n" +
+    extraFn +
+    "    }\n    Enums: {\n      [_ in never]: never\n    }\n  }\n};\n";
+  const featureFn =
+    "      set_organization_feature: {\n        Args: {\n" +
+    "          _enabled: boolean\n          _feature: string\n          _org: string\n" +
+    "        }\n        Returns: undefined\n      }\n";
+  const driftFixture = (types) =>
+    fixture({
+      ...SQL_BASE,
+      "supabase/migrations/20261223233800_phase06.sql": driftMigration,
+      "supabase/migrations-manifest.json": manifestFor({
+        "20261223233800_phase06.sql": createHash("sha256").update(driftMigration).digest("hex"),
+      }),
+      "src/integrations/supabase/types.ts": types,
+      "expo/integrations/supabase/types.ts": types,
+    });
+
+  it("accepts types matching columns and non-trigger functions exactly", () => {
+    const { status, output } = run("check-sql-source.mjs", driftFixture(driftTypes("", featureFn)));
+    assert.equal(status, 0, output);
+    assert.match(output, /1 table\(s\)\/3 column\(s\) and 1 non-trigger function\(s\)/);
+  });
+
+  it("rejects a column missing from generated types (disabled_by_plan drift)", () => {
+    const types = driftTypes("", featureFn).replaceAll("disabled_by_plan", "disabled_by_plans");
+    const { status, output } = run("check-sql-source.mjs", driftFixture(types));
+    assert.equal(status, 1);
+    assert.match(
+      output,
+      /column public\.organization_features\.disabled_by_plan .* absent from Row/,
+    );
+    assert.match(output, /unknown column public\.organization_features\.disabled_by_plans/);
+  });
+
+  it("rejects a non-trigger function missing from generated types", () => {
+    const { status, output } = run("check-sql-source.mjs", driftFixture(driftTypes("", "")));
+    assert.equal(status, 1);
+    assert.match(output, /function public\.set_organization_feature .* absent from Functions/);
+  });
+
+  it("rejects a function argument missing from generated types", () => {
+    const types = driftTypes("", featureFn.replace("_enabled", "_enable"));
+    const { status, output } = run("check-sql-source.mjs", driftFixture(types));
+    assert.equal(status, 1);
+    assert.match(output, /argument _enabled of public\.set_organization_feature is absent/);
+  });
+
+  it("rejects drift in the Expo types copy alone", () => {
+    const root = fixture({
+      ...SQL_BASE,
+      "supabase/migrations/20261223233800_phase06.sql": driftMigration,
+      "supabase/migrations-manifest.json": manifestFor({
+        "20261223233800_phase06.sql": createHash("sha256").update(driftMigration).digest("hex"),
+      }),
+      "src/integrations/supabase/types.ts": driftTypes("", featureFn),
+      "expo/integrations/supabase/types.ts": EMPTY_TYPES,
+    });
+    const { status, output } = run("check-sql-source.mjs", root);
+    assert.equal(status, 1);
+    assert.match(output, /expo\/integrations\/supabase\/types\.ts/);
+  });
+  it("accepts types for a function dropped and recreated in one migration", () => {
+    const migration =
+      driftMigration +
+      "drop function if exists public.set_organization_feature(uuid, text, boolean);\n" +
+      "create or replace function public.set_organization_feature(\n" +
+      "  _org uuid, _feature text, _enabled boolean\n" +
+      ") returns void language plpgsql as $$ begin end $$;\n";
+    const root = fixture({
+      ...SQL_BASE,
+      "supabase/migrations/20261223233800_phase06.sql": migration,
+      "supabase/migrations-manifest.json": manifestFor({
+        "20261223233800_phase06.sql": createHash("sha256").update(migration).digest("hex"),
+      }),
+      "src/integrations/supabase/types.ts": driftTypes("", featureFn),
+      "expo/integrations/supabase/types.ts": driftTypes("", featureFn),
+    });
+    const { status, output } = run("check-sql-source.mjs", root);
+    assert.equal(status, 0, output);
+  });
 });
 
 describe("check-sql-source rollback completeness", () => {
@@ -264,12 +383,31 @@ describe("check-sql-source rollback completeness", () => {
   it("rejects a rollback script without exactly one OK marker", () => {
     const root = fixture({
       ...SQL_BASE,
+      "src/integrations/supabase/types.ts": EMPTY_TYPES,
+      "expo/integrations/supabase/types.ts": EMPTY_TYPES,
       "supabase/rollback/06_phase06_rollback.sql":
         "-- Reverts migration 20261223233800\n-- madrasti.rollback_confirm\ncommit;\n",
     });
     const { status, output } = run("check-sql-source.mjs", root);
     assert.equal(status, 1);
     assert.match(output, /must select exactly one ROLLBACK_\*_OK marker, found 0/);
+  });
+
+  it("every rollback data-loss count is accumulated into _total (no dead guard)", () => {
+    // Regression: 13_corrective070000 counted disabled_by_plan rows into
+    // _n but never added them to _total, so its data-loss refusal could
+    // never fire. Every `into _n;` in a rollback guard must accumulate.
+    const dir = join(here, "..", "supabase", "rollback");
+    for (const name of readdirSync(dir).filter((n) => n.endsWith(".sql"))) {
+      const text = readFileSync(join(dir, name), "utf8");
+      for (const line of text.split("\n")) {
+        if (line.includes("into _n;"))
+          assert.ok(
+            line.includes("_total := _total + _n"),
+            `${name}: count not accumulated into _total: ${line.trim()}`,
+          );
+      }
+    }
   });
 
   it("rejects a rollback script reverting an unknown migration", () => {
@@ -349,6 +487,8 @@ describe("ci-db destination guard", () => {
         PGHOST: "",
         PGHOSTADDR: "",
         PGSERVICE: "",
+        PGOPTIONS: "",
+        PGDATABASE: "",
         ...extraEnv,
       },
     });
@@ -381,9 +521,46 @@ describe("ci-db destination guard", () => {
     databaseUrl = "postgres://postgres:postgres@localhost:5432/throwaway",
     extraEnv = {},
   ) {
+    // Fake psql: suite marker for ci-db, setup/assert markers and a
+    // permanently "blocked" pg_stat_activity answer for the concurrency
+    // harness, and an interactive stdin loop standing in for its two
+    // FIFO sessions (echoing markers and identical session/payment ids,
+    // refusing B's announcement). This proves ci-db actually runs the
+    // harness after the suites, without a database.
+    const fakePsql = [
+      "#!/usr/bin/env bash",
+      // B1 argv proof: every -f call echoes its arguments so tests can
+      // assert the destination travels as --dbname=, never as an option.
+      'case "$*" in *-f*) printf \'psql-args: %s\\n\' "$*" ;; esac',
+      'case "$*" in',
+      `*tenant_isolation*) printf '%s\\n' '${suiteOutput}' ;;`,
+      "*concurrency/setup.sql*) echo CONCURRENCY_SETUP_OK ;;",
+      "*concurrency/assert.sql*) echo 'CONCURRENCY_PASSED 3' ;;",
+      "*pg_stat_activity*) echo 1 ;;",
+      "*-f*) ;;",
+      "*)",
+      "  while IFS= read -r line; do",
+      '    case "$line" in',
+      "      *A_ANNOUNCEMENT*) echo 'A_ANNOUNCEMENT=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' ;;",
+      "      *B_ANNOUNCEMENT*) echo 'ERROR: NOTIFICATION_RATE_LIMITED' ;;",
+      "      *A_SESSION*) echo 'A_SESSION=bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' ;;",
+      "      *B_SESSION*) echo 'B_SESSION=bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' ;;",
+      "      *A_PAYMENT*) echo 'A_PAYMENT=cccccccc-cccc-4ccc-8ccc-cccccccccccc' ;;",
+      "      *B_PAYMENT*) echo 'B_PAYMENT=cccccccc-cccc-4ccc-8ccc-cccccccccccc' ;;",
+      "      *MARKER_*) echo \"$line\" | grep -o 'MARKER_[A-Z_]*' ;;",
+      "    esac",
+      "  done",
+      "  ;;",
+      "esac",
+      "exit 0",
+      "",
+    ].join("\n");
     const root = fixture({
-      "bin/psql": `#!/usr/bin/env bash\nprintf 'psql-args: %s\\n' "$*"\ncase "$*" in *tenant_isolation*) printf '%s\\n' "${suiteOutput}" ;; esac\nexit 0\n`,
+      "bin/psql": fakePsql,
       "scripts/ci-db.sh": readFileSync(join(here, "ci-db.sh"), "utf8"),
+      "scripts/concurrency-harness.sh": readFileSync(join(here, "concurrency-harness.sh"), "utf8"),
+      "scripts/concurrency/setup.sql": "select 1;\n",
+      "scripts/concurrency/assert.sql": "select 1;\n",
       "scripts/db-guard.sh": readFileSync(join(here, "db-guard.sh"), "utf8"),
       "supabase/migrations/20261223233800_phase06.sql": "select 1;\n",
       "supabase/tests/ci_bootstrap.sql": "select 1;\n",
@@ -403,6 +580,8 @@ describe("ci-db destination guard", () => {
         PGHOST: "",
         PGHOSTADDR: "",
         PGSERVICE: "",
+        PGOPTIONS: "",
+        PGDATABASE: "",
         ...extraEnv,
       },
     });
@@ -413,6 +592,7 @@ describe("ci-db destination guard", () => {
     const { status, output } = runCiDbWithFakePsql(`ERROR: TESTS_PASSED ${pinned}`);
     assert.equal(status, 0, output);
     assert.match(output, /all suites passed with pinned counts/);
+    assert.match(output, /concurrency harness: CONCURRENCY_PASSED 3/);
   });
 
   it("rejects two markers even when the last count matches the pin", () => {
@@ -425,6 +605,14 @@ describe("ci-db destination guard", () => {
     const { status, output } = runCiDbWithFakePsql(`ERROR: TESTS_PASSED ${pinned - 1}`);
     assert.equal(status, 1);
     assert.match(output, new RegExp(`reported TESTS_PASSED ${pinned - 1}, pinned ${pinned}`));
+  });
+
+  it("rejects a suite that emits a WARNING even with the pinned marker", () => {
+    const { status, output } = runCiDbWithFakePsql(
+      `WARNING: something drifted\nERROR: TESTS_PASSED ${pinned}`,
+    );
+    assert.equal(status, 1);
+    assert.match(output, /emitted a WARNING/);
   });
 
   it("refuses a non-local host without the explicit override", () => {
@@ -489,6 +677,27 @@ describe("ci-db destination guard", () => {
     });
     assert.equal(status, 1);
     assert.match(output, /refusing PGSERVICE/);
+  });
+
+  // I-01: session GUCs / an environment-named database are outside
+  // the one-checked-destination contract.
+  it("refuses PGOPTIONS and PGDATABASE from the environment", () => {
+    for (const extra of [{ PGOPTIONS: "-c search_path=evil" }, { PGDATABASE: "other" }]) {
+      const { status, output } = runCiDb("postgres://postgres:postgres@localhost:5432/app", extra);
+      assert.equal(status, 1);
+      assert.match(output, /refusing PG(OPTIONS|DATABASE)/);
+    }
+  });
+
+  it("refuses the options parameter in URI and keyword forms", () => {
+    for (const url of [
+      "postgres://postgres:postgres@localhost:5432/app?options=-csearch_path%3Devil",
+      "host=localhost dbname=app options=-csearch_path=evil",
+    ]) {
+      const { status, output } = runCiDb(url);
+      assert.equal(status, 1, url);
+      assert.match(output, /refusing/);
+    }
   });
 
   it("refuses hostaddr= in a keyword connection string", () => {
@@ -731,12 +940,11 @@ describe("ci-db destination guard", () => {
   it("passes the destination to psql as --dbname=, never as a bare argument", () => {
     const { status, output } = runCiDbWithFakePsql(`ERROR: TESTS_PASSED ${pinned}`);
     assert.equal(status, 0, output);
-    assert.match(output, /psql-args: -X --dbname=postgres:\/\/postgres:postgres@localhost/);
+    assert.match(output, /psql-args: --dbname=postgres:\/\/postgres:postgres@localhost/);
     for (const script of ["ci-db.sh", "ci-rollback.sh"]) {
       const body = readFileSync(join(here, script), "utf8");
       assert.doesNotMatch(body, /psql "\$DATABASE_URL"/, script);
-      assert.match(body, /psql -X --dbname="\$DATABASE_URL"/, script);
-      assert.doesNotMatch(body, /psql --dbname=/, script);
+      assert.match(body, /psql --dbname="\$DATABASE_URL"/, script);
     }
   });
 
@@ -771,6 +979,8 @@ describe("ci-rollback destination guard and rehearsal", () => {
         PGHOST: "",
         PGHOSTADDR: "",
         PGSERVICE: "",
+        PGOPTIONS: "",
+        PGDATABASE: "",
         ...extraEnv,
       },
     });
@@ -871,6 +1081,8 @@ describe("ci-rollback destination guard and rehearsal", () => {
         PGHOST: "",
         PGHOSTADDR: "",
         PGSERVICE: "",
+        PGOPTIONS: "",
+        PGDATABASE: "",
       },
     });
     assert.equal(result.status, 1);
@@ -884,6 +1096,8 @@ describe("ci-rollback destination guard and rehearsal", () => {
   // state. The script's own accounting (order, markers, fingerprint,
   // ledger) is what is under test.
   const rollbackFiles = [
+    "18_be_sql_b120000_rollback.sql",
+    "17_team150_sql_a_rollback.sql",
     "16_f345_rollback.sql",
     "15_p0p1_rollback.sql",
     "14_server_p1_rollback.sql",
@@ -922,10 +1136,14 @@ case "$file" in
   *) echo "ERROR: ROLLBACK_NOT_CONFIRMED"; exit 1 ;;
   esac
   case "$file" in
-  *16_f345*)
+  *17_team150_sql_a*|*16_f345*|*18_be_sql_b120000*)
     case "$args" in
     *rollback_allow_security_regression*) ;;
     *) echo "ERROR: ROLLBACK_REFUSED_SECURITY_REGRESSION"; exit 1 ;;
+    esac
+    case "$args" in
+    *rollback_allow_data_loss*) ;;
+    *) echo "ERROR: ROLLBACK_OUT_OF_ORDER"; exit 1 ;;
     esac
     ;;
   *12_phase12*)
@@ -958,6 +1176,8 @@ exit 0
       "supabase/tests/expected-counts.txt": "tenant_isolation 7\n",
     };
     const markers = {
+      "18_be_sql_b120000_rollback.sql": "ROLLBACK_BE120000_OK",
+      "17_team150_sql_a_rollback.sql": "ROLLBACK_TEAM150SQLA110000_OK",
       "16_f345_rollback.sql": "ROLLBACK_F345100000_OK",
       "15_p0p1_rollback.sql": "ROLLBACK_P0P1090000_OK",
       "14_server_p1_rollback.sql": "ROLLBACK_SERVERP1080000_OK",
@@ -987,6 +1207,8 @@ exit 0
         PGHOST: "",
         PGHOSTADDR: "",
         PGSERVICE: "",
+        PGOPTIONS: "",
+        PGDATABASE: "",
         ...extraEnv,
       },
     });
@@ -1014,5 +1236,73 @@ exit 0
     assert.equal(status, 1, output);
     assert.match(output, /ROLLBACK_REHEARSAL_FAILED/);
     assert.match(output, /exactly one required/);
+  });
+});
+
+describe("check-build PLUGIN_TIMINGS classification", () => {
+  const timings = (rows) =>
+    `[PLUGIN_TIMINGS] Your build spent significant time in plugins. Here is a breakdown:\n${rows}\nSee https://rolldown.rs/reference/InputOptions.checks#plugintimings for more details.\n`;
+
+  it("classifies mandatory gate plugins as a performance notice", () => {
+    const { notices, problems } = classifyBuildOutput(
+      timings(
+        "  - tanstack-start-core:import-protection (70%)\n" +
+          "  - tanstack-start-core:import-protection-transform-cache (11%)\n" +
+          "  - tanstack-router:code-splitter:compile-reference-file (3%)",
+      ),
+    );
+    assert.equal(notices.length, 1);
+    assert.deepEqual(problems, []);
+  });
+
+  it("rejects a slow plugin outside the allowlist", () => {
+    const { problems } = classifyBuildOutput(timings("  - lovable-api-contract (15%)"));
+    assert.equal(problems.length, 1);
+    assert.match(problems[0], /non-allowlisted plugin lovable-api-contract/);
+  });
+
+  it("rejects any other build warning", () => {
+    const { problems } = classifyBuildOutput("[INEFFECTIVE_DYNAMIC_IMPORT] chunk warning\n");
+    assert.equal(problems.length, 1);
+    assert.match(problems[0], /INEFFECTIVE_DYNAMIC_IMPORT/);
+  });
+
+  it("classifies the Rolldown 1.5 summary format as a printed notice", () => {
+    const { notices, problems } = classifyBuildOutput(
+      "[PLUGIN_TIMINGS] JavaScript callbacks ran for 10.2s of the 10.6s build (96%).\n",
+    );
+    assert.equal(notices.length, 1);
+    assert.equal(notices[0][0].share, 96);
+    assert.deepEqual(problems, []);
+  });
+
+  it("rejects an unknown PLUGIN_TIMINGS format instead of passing it silently", () => {
+    const { problems } = classifyBuildOutput("[PLUGIN_TIMINGS] something else entirely\n");
+    assert.equal(problems.length, 1);
+    assert.match(problems[0], /unclassified PLUGIN_TIMINGS format/);
+  });
+
+  it("accepts a build with no notices at all", () => {
+    const { notices, problems } = classifyBuildOutput("built in 3s\n");
+    assert.deepEqual(notices, []);
+    assert.deepEqual(problems, []);
+  });
+});
+
+describe("audit-deps lockfile parsing", () => {
+  it("extracts exact locked versions, scoped and nested", () => {
+    const lock = `{
+      "packages": {
+        "react": ["react@19.3.1", "", {}, "sha512-x"],
+        "@scope/pkg": ["@scope/pkg@1.2.3", "", {}, "sha512-y"],
+        "parent/react": ["react@18.3.1", "", {}, "sha512-z"],
+        "react-again": ["react@19.3.1", "", {}, "sha512-x"]
+      }
+    }`;
+    assert.deepEqual(lockedPackages(lock), [
+      { name: "@scope/pkg", version: "1.2.3" },
+      { name: "react", version: "18.3.1" },
+      { name: "react", version: "19.3.1" },
+    ]);
   });
 });

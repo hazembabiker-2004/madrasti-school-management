@@ -339,3 +339,30 @@ export function needsSaveBeforeClose(
 ): boolean {
   return dirtyScoreStudentIds(drafts, roster).size > 0;
 }
+
+/**
+ * Client mirror of the server can_grades(_perm='grades.record') contract:
+ * record permission in the assessment's own branch, or the assessment's
+ * teacher holding record somewhere and not denied in that branch. A
+ * record grant in another branch alone never enables editing (FE-G4-04).
+ */
+export function canRecordAssessment(input: {
+  branchPerm: boolean;
+  anyPermNotDenied: boolean;
+  isAssessmentTeacher: boolean;
+}): boolean {
+  return input.branchPerm || (input.anyPermNotDenied && input.isAssessmentTeacher);
+}
+
+/**
+ * Client mirror of create_grade_assessment: branch record permission, or
+ * a staff member of that exact branch naming themselves as teacher while
+ * holding record somewhere and not denied in the branch.
+ */
+export function canCreateAssessment(input: {
+  branchPerm: boolean;
+  anyPermNotDenied: boolean;
+  selfStaffInBranch: boolean;
+}): boolean {
+  return input.branchPerm || (input.anyPermNotDenied && input.selfStaffInBranch);
+}

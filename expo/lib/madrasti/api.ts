@@ -1,11 +1,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { fetchAllPages, type Mark, type PermRow } from "./logic";
+import { fetchAllPages, mayAcceptInvitations, type Mark, type PermRow } from "./logic";
 import { supabase } from "./supabase";
 
 // Same contracts as the web app: RLS-scoped reads and trusted RPC writes.
-// Generated Database types predate the school modules, so row shapes are
-// declared here and the database stays the authority.
+// Row shapes are declared here (the generated Database types in
+// expo/integrations/supabase/types.ts cover the full schema); the
+// database stays the authority.
 const db = supabase as unknown as SupabaseClient;
 
 function unwrap<T>(result: { data: T | null; error: unknown }): T {
@@ -35,6 +36,21 @@ export type Ctx = {
   needs_setup: boolean;
   memberships: Membership[];
 };
+
+/**
+ * Claim pending invitations for a confirmed email, exactly like the web
+ * login. Failure never blocks sign-in: my_context is the source of truth
+ * and the claim is idempotent, so the next sign-in retries it.
+ */
+export async function claimInvitations(
+  user: { email_confirmed_at?: string | null } | null | undefined,
+): Promise<void> {
+  if (!mayAcceptInvitations(user)) return;
+  await db.rpc("accept_invitations").then(
+    () => undefined,
+    () => undefined,
+  );
+}
 
 export async function fetchContext(): Promise<Ctx> {
   return unwrap(await db.rpc("my_context")) as Ctx;
@@ -188,6 +204,7 @@ export async function closeRegister(sessionId: string): Promise<void> {
 export type TimetableEntry = {
   id: string;
   class_section_id: string;
+  teacher_staff_id: string | null;
   subject_id: string;
   day_of_week: number;
   period: number;
@@ -199,7 +216,9 @@ export async function fetchTimetable(orgId: string, termId: string): Promise<Tim
   return fetchAllPages<TimetableEntry>((from, to) =>
     db
       .from("timetable_entries")
-      .select("id,class_section_id,subject_id,day_of_week,period,starts_at,ends_at")
+      .select(
+        "id,class_section_id,teacher_staff_id,subject_id,day_of_week,period,starts_at,ends_at",
+      )
       .eq("organization_id", orgId)
       .eq("academic_term_id", termId)
       .eq("status", "active")
@@ -223,9 +242,15 @@ export async function fetchResults(
   sectionId: string,
   termId: string,
 ): Promise<GradeResultRow[]> {
-  const rows = unwrap(
-    await db.rpc("grade_results", { _org: orgId, _section: sectionId, _term: termId }),
-  ) as GradeResultRow[];
+  // Set-returning RPC: page past the PostgREST 1000-row cap over the
+  // group-by key (student_id, subject_id), same contract as the web app.
+  const rows = await fetchAllPages<GradeResultRow>((from, to) =>
+    db
+      .rpc("grade_results", { _org: orgId, _section: sectionId, _term: termId })
+      .order("student_id", { ascending: true })
+      .order("subject_id", { ascending: true })
+      .range(from, to),
+  );
   return rows.map((r) => ({ ...r, percent: r.percent === null ? null : Number(r.percent) }));
 }
 
@@ -316,4 +341,69 @@ export async function fetchInvoices(orgId: string): Promise<Invoice[]> {
     paid_total: Number(r.paid_total),
     balance: Number(r.balance),
   }));
+}
+
+export type Teacher = {
+  id: string;
+  name: string;
+  status: string;
+  staffType: string;
+  branchId: string | null;
+};
+
+export type Branch = { id: string; name: string };
+
+/** Branch names for picker labels (same-name teachers told apart). */
+export async function fetchBranches(orgId: string): Promise<Branch[]> {
+  return fetchAllPages<Branch>((from, to) =>
+    db
+      .from("branches")
+      .select("id,name")
+      .eq("organization_id", orgId)
+      .order("name")
+      .order("id")
+      .range(from, to),
+  );
+}
+
+/**
+ * Teachers for the teacher timetable picker (the web TeacherGrid contract:
+ * staff_members + person names). RLS requires staff.view; callers must
+ * check the permission first and show an honest unavailable state without
+ * it. Name, staff type and branch only — no phone/email/identifiers
+ * on mobile; type/branch tell same-name teachers apart in the picker.
+ */
+export async function fetchTeachers(orgId: string): Promise<Teacher[]> {
+  const staff = await fetchAllPages<{
+    id: string;
+    person_id: string;
+    status: string;
+    staff_type: string;
+    branch_id: string | null;
+  }>((from, to) =>
+    db
+      .from("staff_members")
+      .select("id,person_id,status,staff_type,branch_id")
+      .eq("organization_id", orgId)
+      .order("id")
+      .range(from, to),
+  );
+  const persons = await fetchAllPages<{ id: string; full_name: string }>((from, to) =>
+    db
+      .from("persons")
+      .select("id,full_name")
+      .eq("organization_id", orgId)
+      .order("id")
+      .range(from, to),
+  );
+  const byPerson = new Map(persons.map((p) => [p.id, p.full_name]));
+  return staff
+    .map((row) => ({
+      id: row.id,
+      name: byPerson.get(row.person_id) ?? row.id.slice(0, 8),
+      status: row.status,
+      staffType: row.staff_type,
+      branchId: row.branch_id,
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name, "ar"));
 }

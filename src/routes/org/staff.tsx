@@ -512,6 +512,7 @@ function StaffDialog({
               id="staff-name-en"
               label={t("school.nameEn")}
               value={input.fullNameEn}
+              error={err("fullNameEn")}
               onChange={(v) => set("fullNameEn", v)}
             />
             <SelectField
@@ -547,6 +548,7 @@ function StaffDialog({
                 id="staff-gender"
                 label={t("school.genderField")}
                 value={input.gender}
+                error={err("gender")}
                 options={[
                   { value: "", label: t("school.none") },
                   { value: "male", label: t("school.gender.male") },
@@ -560,6 +562,9 @@ function StaffDialog({
               label={t("school.phone")}
               value={input.phone}
               dir="ltr"
+              autoComplete="off"
+              hint={t("school.privacyHint")}
+              error={err("phone")}
               onChange={(v) => set("phone", v)}
             />
             {!member ? (
@@ -569,6 +574,7 @@ function StaffDialog({
                 label={t("school.email")}
                 value={input.email}
                 dir="ltr"
+                autoComplete="off"
                 error={err("email")}
                 onChange={(v) => set("email", v)}
               />
@@ -578,18 +584,21 @@ function StaffDialog({
               type="date"
               label={t("school.hireDate")}
               value={input.hireDate}
+              error={err("hireDate")}
               onChange={(v) => set("hireDate", v)}
             />
             <TextField
               id="staff-qualification"
               label={t("school.qualification")}
               value={input.qualification}
+              error={err("qualification")}
               onChange={(v) => set("qualification", v)}
             />
             <TextField
               id="staff-specialization"
               label={t("school.specialization")}
               value={input.specialization}
+              error={err("specialization")}
               onChange={(v) => set("specialization", v)}
             />
             {member ? (

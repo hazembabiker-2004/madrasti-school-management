@@ -629,12 +629,14 @@ begin
 
   insert into public.academic_years (organization_id, name, code, starts_on, ends_on, status, is_current)
   values (org_a, 'العام 2026-2027', '2026-2027', '2026-09-01', '2027-06-30', 'active', true) returning id into yr_a;
-  begin
-    insert into public.academic_years (organization_id, name, code, starts_on, ends_on, status, is_current)
-    values (org_a, 'عام آخر', '2027-2028', '2027-09-01', '2028-06-30', 'active', true);
-    ok := false;
-  exception when unique_violation then ok := true; end;
-  if not ok then raise exception 'T15d two current academic years allowed'; end if; passed := passed + 1;
+  -- 110000 (BE-G3-08): making a year current atomically clears the
+  -- previous current year instead of failing on the unique index.
+  insert into public.academic_years (organization_id, name, code, starts_on, ends_on, status, is_current)
+  values (org_a, 'عام آخر', '2027-2028', '2027-09-01', '2028-06-30', 'active', true);
+  select count(*) into n from public.academic_years
+   where organization_id = org_a and is_current and id = yr_a;
+  if n <> 0 then raise exception 'T15d atomic current-year switch left two currents'; end if; passed := passed + 1;
+  update public.academic_years set is_current = true where id = yr_a;
   insert into public.academic_terms (organization_id, academic_year_id, name, code, starts_on, ends_on, status, sort_order)
   values (org_a, yr_a, 'الفصل الأول', 'T1', '2026-09-01', '2027-01-15', 'active', 1) returning id into term_a;
   begin
@@ -1056,7 +1058,9 @@ begin
   exception when others then ok := (sqlerrm = 'ACADEMIC_YEAR_INACTIVE'); end;
   if not ok then raise exception 'T16x14 attendance in closed year accepted'; end if; passed := passed + 1;
   execute 'reset role';
+  perform set_config('session_replication_role', 'replica', true);
   update public.academic_years set status = 'active', is_current = true where id = yr_a;
+  perform set_config('session_replication_role', 'origin', true);
   -- guard_branch (070000 F6) now refuses deactivating a branch with
   -- enrolled students; disable it here only to simulate the legacy
   -- state and prove the downstream RPC still rejects inactive branches.
@@ -1431,7 +1435,9 @@ begin
   exception when others then ok := (sqlerrm = 'TERM_CLOSED'); end;
   if not ok then raise exception 'T17z1 assessment in closed term accepted'; end if; passed := passed + 1;
   execute 'reset role';
+  perform set_config('session_replication_role', 'replica', true);
   update public.academic_terms set status = 'active' where id = term_a;
+  perform set_config('session_replication_role', 'origin', true);
   -- guard_branch (070000 F6) now refuses deactivating a branch with
   -- enrolled students; disable it here only to simulate the legacy
   -- state and prove the downstream RPC still rejects inactive branches.
@@ -1458,7 +1464,9 @@ begin
   exception when others then ok := (sqlerrm = 'ACADEMIC_YEAR_INACTIVE'); end;
   if not ok then raise exception 'T17z3 assessment in closed year accepted'; end if; passed := passed + 1;
   execute 'reset role';
+  perform set_config('session_replication_role', 'replica', true);
   update public.academic_years set status = 'active', is_current = true where id = yr_a;
+  perform set_config('session_replication_role', 'origin', true);
 
   -- G3: a branch deny stops teacher self-creation, and moving the
   -- teacher to another branch (or deactivating the section) ends the
@@ -1647,7 +1655,9 @@ begin
   exception when others then ok := (sqlerrm = 'TERM_CLOSED'); end;
   if not ok then raise exception 'T18u entry in closed term accepted'; end if; passed := passed + 1;
   execute 'reset role';
+  perform set_config('session_replication_role', 'replica', true);
   update public.academic_terms set status = 'active' where id = term_a;
+  perform set_config('session_replication_role', 'origin', true);
 
   -- feature gate: disabling timetable stops reads and writes
   update public.organization_features set enabled = false
@@ -2609,6 +2619,550 @@ begin
      where ns.nspname = 'public' and p.proname = 'send_notification'
        and pg_get_functiondef(p.oid) like '%pg_advisory_xact_lock%announcement-rate:%';
     if n <> 1 then raise exception 'T28m broadcast rate limit not serialized'; end if; passed := passed + 1;
+  end;
+
+
+  -- ===== 29. Team-150 BE SQL B corrective (20261224120000):
+  -- denied_branch_ids, timetable cross-period overlap, fee-item
+  -- oracle, full idempotency fingerprints, notifications.view
+  -- server enforcement, snapshot settlement/expiry, org-timezone
+  -- unstarved due generation.
+  declare
+    user29 uuid := gen_random_uuid(); person29 uuid; mem29 uuid;
+    notif29 uuid; room29 uuid; entry29 uuid; fee29 uuid;
+    inv29 uuid; inv29b uuid; pay29 uuid;
+    key29 uuid := gen_random_uuid(); key29b uuid := gen_random_uuid();
+    sess29 uuid; rec29 uuid; assess29 uuid; mem29b uuid;
+    invitee29 uuid := gen_random_uuid(); mem29c uuid;
+    body29 text; exp29 timestamptz; today29 date;
+  begin
+    execute 'reset role';
+    update public.organization_features set enabled = true
+     where organization_id = org_a
+       and feature_key in ('finance','notifications','attendance',
+                           'grades','timetable','academics');
+    insert into public.user_accounts (id, email)
+    values (user29, 'denied29@test.madrasti');
+    insert into auth.users (id, email, email_confirmed_at)
+    values (user29, 'denied29@test.madrasti', now())
+    on conflict (id) do update set email = excluded.email,
+      email_confirmed_at = excluded.email_confirmed_at;
+    insert into public.persons (organization_id, full_name, email)
+    values (org_a, 'عضو تسعة وعشرين', 'denied29@test.madrasti')
+    returning id into person29;
+    insert into public.organization_memberships
+      (organization_id, person_id, user_id, invite_email, status)
+    values (org_a, person29, user29, 'denied29@test.madrasti', 'active')
+    returning id into mem29;
+    insert into public.user_permission_overrides
+      (organization_id, membership_id, permission_key, effect, branch_id)
+    values (org_a, mem29, 'branches.view', 'grant', null),
+           (org_a, mem29, 'branches.view', 'deny', br_a2),
+           (org_a, mem29, 'notifications.view', 'grant', null),
+           (org_a, mem29, 'notifications.view', 'deny', br_a1),
+           (org_a, mem29, 'finance.view', 'grant', null);
+    insert into public.user_branch_access
+      (organization_id, membership_id, branch_id)
+    values (org_a, mem29, br_a1), (org_a, mem29, br_a2)
+    on conflict do nothing;
+    insert into public.notifications
+      (organization_id, branch_id, audience, kind, title_ar, title_en)
+    values (org_a, br_a1, 'branch', 'announcement', 'إعلان فرع٢٩', 'Branch 29')
+    returning id into notif29;
+    insert into public.notifications
+      (organization_id, audience, kind, title_ar, title_en)
+    values (org_a, 'organization', 'announcement', 'إعلان عام٢٩', 'Org 29');
+    insert into public.notifications
+      (organization_id, audience, recipient_membership_id, kind,
+       title_ar, title_en)
+    values (org_a, 'user', mem29, 'invitation_received', 'دعوة٢٩', 'Invite 29'),
+           (org_a, 'user', mem29, 'announcement', 'شخصي٢٩', 'Personal 29');
+    insert into public.notifications
+      (organization_id, branch_id, audience, required_permission, kind,
+       title_ar, title_en, entity_type, entity_id)
+    values (org_a, br_a2, 'branch', 'finance.view', 'invoice_issued',
+            'فاتورة٢٩', 'Invoice 29', 'student_invoice', gen_random_uuid());
+
+    perform set_config('request.jwt.claims',
+      json_build_object('sub', user29, 'email', 'denied29@test.madrasti')::text,
+      true);
+    execute 'set local role authenticated';
+    select count(*) into n from public.my_permissions(org_a)
+     where permission_key = 'branches.view' and org_wide
+       and br_a1 = any (branch_ids) and not (br_a2 = any (branch_ids))
+       and denied_branch_ids = array[br_a2];
+    if n <> 1 then raise exception 'T29 denied_branch_ids missing/wrong'; end if;
+    passed := passed + 1;
+    if not public.has_permission(org_a, 'branches.view', br_a1)
+       or public.has_permission(org_a, 'branches.view', br_a2) then
+      raise exception 'T29b branch deny not enforced by has_permission';
+    end if; passed := passed + 1;
+    select count(*) into n from public.my_notifications(org_a, 'all', 200, 0)
+     where title_en = 'Branch 29';
+    if n <> 0 then raise exception 'T29c notifications.view branch deny ignored'; end if;
+    passed := passed + 1;
+    select count(*) into n from public.my_notifications(org_a, 'all', 200, 0)
+     where title_en = 'Org 29';
+    if n <> 1 then raise exception 'T29d org announcement hidden despite view elsewhere'; end if;
+    passed := passed + 1;
+    select count(*) into n from public.my_notifications(org_a, 'all', 200, 0)
+     where title_en = 'Invoice 29';
+    if n <> 1 then raise exception 'T29e finance snapshot hidden with finance on'; end if;
+    passed := passed + 1;
+    execute 'reset role';
+    update public.organization_features set enabled = false
+     where organization_id = org_a and feature_key = 'finance';
+    perform set_config('request.jwt.claims',
+      json_build_object('sub', user29, 'email', 'denied29@test.madrasti')::text,
+      true);
+    execute 'set local role authenticated';
+    select count(*) into n from public.my_notifications(org_a, 'all', 200, 0)
+     where title_en = 'Invoice 29';
+    if n <> 0 then raise exception 'T29f source feature off still shows finance snapshot'; end if;
+    passed := passed + 1;
+    execute 'reset role';
+    update public.organization_features set enabled = true
+     where organization_id = org_a and feature_key = 'finance';
+    update public.user_permission_overrides set effect = 'deny'
+     where membership_id = mem29 and permission_key = 'notifications.view'
+       and branch_id is null;
+    perform set_config('request.jwt.claims',
+      json_build_object('sub', user29, 'email', 'denied29@test.madrasti')::text,
+      true);
+    execute 'set local role authenticated';
+    select count(*) into n from public.my_notifications(org_a, 'all', 200, 0)
+     where title_en in ('Org 29', 'Personal 29');
+    if n <> 0 then raise exception 'T29g notifications.view org deny ignored'; end if;
+    passed := passed + 1;
+    select count(*) into n from public.my_notifications(org_a, 'all', 200, 0)
+     where title_en = 'Invite 29';
+    if n <> 1 then raise exception 'T29h personal invitation exception broken'; end if;
+    passed := passed + 1;
+    execute 'reset role';
+    update public.user_permission_overrides set effect = 'grant'
+     where membership_id = mem29 and permission_key = 'notifications.view'
+       and branch_id is null;
+
+    -- Timetable cross-period clock overlap (owner).
+    perform set_config('request.jwt.claims',
+      json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    room29 := public.save_timetable_room(org_a, null, br_a1, 'قاعة٢٩', 'LAB-29', 30);
+    entry29 := public.save_timetable_entry(org_a, null, section_a, subj_a,
+      staff_a, room29, term_a, 3, 1, '08:00'::time, '09:00'::time, null);
+    begin
+      perform public.save_timetable_entry(org_a, null, section_b2, subj_a,
+        staff_a, null, term_a, 3, 2, '08:30'::time, '09:30'::time, null);
+      ok := false;
+    exception when others then ok := (sqlerrm = 'TIMETABLE_TEACHER_CONFLICT'); end;
+    if not ok then raise exception 'T29i cross-period teacher overlap allowed'; end if;
+    passed := passed + 1;
+    execute 'reset role';
+    begin
+      insert into public.timetable_entries
+        (organization_id, branch_id, class_section_id, subject_id, room_id,
+         academic_year_id, academic_term_id, day_of_week, period,
+         starts_at, ends_at)
+      values (org_a, br_a1, section_b2, subj_a, room29, yr_a, term_a, 3, 2,
+              '08:30'::time, '09:30'::time);
+      ok := false;
+    exception when others then ok := (sqlerrm = 'TIMETABLE_CONFLICT'); end;
+    if not ok then raise exception 'T29j direct-write room overlap allowed'; end if;
+    passed := passed + 1;
+    perform set_config('request.jwt.claims',
+      json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    perform public.save_timetable_entry(org_a, null, section_b2, subj_a,
+      staff_a, null, term_a, 3, 2, '09:00'::time, '10:00'::time, null);
+    passed := passed + 1;
+
+    -- Fee-item status oracle.
+    fee29 := public.save_fee_item(org_a, null, br_a2, null, yr_a,
+      'رسوم٢٩', 'FEE29', 'other', 10);
+    perform set_config('request.jwt.claims',
+      json_build_object('sub', uc, 'email', 'manager-c@test.madrasti')::text, true);
+    begin perform public.set_fee_item_status(fee29, 'inactive'); ok := false;
+    exception when others then ok := (sqlerrm = 'FEE_ITEM_NOT_FOUND'); end;
+    if not ok then raise exception 'T29k set_fee_item_status leaks existence'; end if;
+    passed := passed + 1;
+    begin perform public.set_fee_item_status(gen_random_uuid(), 'inactive');
+      ok := false;
+    exception when others then ok := (sqlerrm = 'FEE_ITEM_NOT_FOUND'); end;
+    if not ok then raise exception 'T29l invented fee item answers differently'; end if;
+    passed := passed + 1;
+    perform set_config('request.jwt.claims',
+      json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+    perform public.set_fee_item_status(fee29, 'inactive');
+    passed := passed + 1;
+
+    -- Invoice idempotency: full canonical payload.
+    inv29 := public.create_student_invoice(org_a, student_a, yr_a, term_a,
+      jsonb_build_array(
+        jsonb_build_object('description', 'بند أ٢٩', 'quantity', 1, 'unit_amount', 100),
+        jsonb_build_object('description', 'بند ب٢٩', 'quantity', 1, 'unit_amount', 50)),
+      2, current_date + 30, 1, true, 'ملاحظة٢٩', key29);
+    if public.create_student_invoice(org_a, student_a, yr_a, term_a,
+        jsonb_build_array(
+          jsonb_build_object('description', 'بند ب٢٩', 'quantity', 1, 'unit_amount', 50),
+          jsonb_build_object('description', 'بند أ٢٩', 'quantity', 1, 'unit_amount', 100)),
+        2, current_date + 30, 1, true, 'ملاحظة٢٩', key29) <> inv29 then
+      raise exception 'T29m identical invoice retry not idempotent';
+    end if; passed := passed + 1;
+    begin
+      perform public.create_student_invoice(org_a, student_a, yr_a, term_a,
+        jsonb_build_array(jsonb_build_object(
+          'description', 'بند ج٢٩', 'quantity', 1, 'unit_amount', 150)),
+        2, current_date + 30, 1, true, 'ملاحظة٢٩', key29);
+      ok := false;
+    exception when others then ok := (sqlerrm = 'IDEMPOTENCY_KEY_REUSED'); end;
+    if not ok then raise exception 'T29n same-total different lines silently accepted'; end if;
+    passed := passed + 1;
+    begin
+      perform public.create_student_invoice(org_a, student_a, yr_a, term_a,
+        jsonb_build_array(
+          jsonb_build_object('description', 'بند أ٢٩', 'quantity', 1, 'unit_amount', 100),
+          jsonb_build_object('description', 'بند ب٢٩', 'quantity', 1, 'unit_amount', 50)),
+        3, current_date + 30, 1, true, 'ملاحظة٢٩', key29);
+      ok := false;
+    exception when others then ok := (sqlerrm = 'IDEMPOTENCY_KEY_REUSED'); end;
+    if not ok then raise exception 'T29o different installments silently accepted'; end if;
+    passed := passed + 1;
+    begin
+      perform public.create_student_invoice(org_a, student_a, yr_a, term_a,
+        jsonb_build_array(
+          jsonb_build_object('description', 'بند أ٢٩', 'quantity', 1, 'unit_amount', 100),
+          jsonb_build_object('description', 'بند ب٢٩', 'quantity', 1, 'unit_amount', 50)),
+        2, current_date + 30, 1, false, 'ملاحظة٢٩', key29);
+      ok := false;
+    exception when others then ok := (sqlerrm = 'IDEMPOTENCY_KEY_REUSED'); end;
+    if not ok then raise exception 'T29p different issue flag silently accepted'; end if;
+    passed := passed + 1;
+    begin
+      perform public.create_student_invoice(org_a, student_a, yr_a, term_a,
+        jsonb_build_array(
+          jsonb_build_object('description', 'بند أ٢٩', 'quantity', 1, 'unit_amount', 100),
+          jsonb_build_object('description', 'بند ب٢٩', 'quantity', 1, 'unit_amount', 50)),
+        2, current_date + 30, 1, true, 'ملاحظة أخرى', key29);
+      ok := false;
+    exception when others then ok := (sqlerrm = 'IDEMPOTENCY_KEY_REUSED'); end;
+    if not ok then raise exception 'T29q different notes silently accepted'; end if;
+    passed := passed + 1;
+    execute 'reset role';
+    update public.student_invoices set idempotency_fingerprint = null
+     where id = inv29;
+    perform set_config('request.jwt.claims',
+      json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    if public.create_student_invoice(org_a, student_a, yr_a, term_a,
+        jsonb_build_array(
+          jsonb_build_object('description', 'بند أ٢٩', 'quantity', 1, 'unit_amount', 100),
+          jsonb_build_object('description', 'بند ب٢٩', 'quantity', 1, 'unit_amount', 50)),
+        2, current_date + 30, 1, true, 'ملاحظة٢٩', key29) <> inv29 then
+      raise exception 'T29r legacy identical invoice retry not idempotent';
+    end if; passed := passed + 1;
+    begin
+      perform public.create_student_invoice(org_a, student_a, yr_a, term_a,
+        jsonb_build_array(
+          jsonb_build_object('description', 'بند أ٢٩', 'quantity', 1, 'unit_amount', 100),
+          jsonb_build_object('description', 'بند ب٢٩', 'quantity', 1, 'unit_amount', 50)),
+        2, current_date + 31, 1, true, 'ملاحظة٢٩', key29);
+      ok := false;
+    exception when others then ok := (sqlerrm = 'IDEMPOTENCY_KEY_REUSED'); end;
+    if not ok then raise exception 'T29s legacy different first_due silently accepted'; end if;
+    passed := passed + 1;
+
+    -- Payment idempotency incl. reference + invoice snapshot refresh.
+    pay29 := public.record_student_payment(inv29, 50, 'cash', 'REF-29',
+      current_date, key29b);
+    if public.record_student_payment(inv29, 50, 'cash', 'REF-29',
+        current_date, key29b) <> pay29 then
+      raise exception 'T29t identical payment retry not idempotent';
+    end if; passed := passed + 1;
+    begin
+      perform public.record_student_payment(inv29, 50, 'cash', 'REF-OTHER',
+        current_date, key29b);
+      ok := false;
+    exception when others then ok := (sqlerrm = 'IDEMPOTENCY_KEY_REUSED'); end;
+    if not ok then raise exception 'T29u different payment reference silently accepted'; end if;
+    passed := passed + 1;
+    execute 'reset role';
+    select balance into amt from public.student_invoices where id = inv29;
+    select body_ar, expires_at into body29, exp29 from public.notifications
+     where organization_id = org_a
+       and dedupe_key = 'invoice-issued:' || inv29::text;
+    if body29 not like '%' || amt::text || '%'
+       or exp29 is null or exp29 <= now() then
+      raise exception 'T29v invoice snapshot not refreshed/expiring (%)', body29;
+    end if; passed := passed + 1;
+    update public.student_payments set idempotency_fingerprint = null
+     where id = pay29;
+    perform set_config('request.jwt.claims',
+      json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    begin
+      perform public.record_student_payment(inv29, 50, 'cash', 'REF-OTHER',
+        current_date, key29b);
+      ok := false;
+    exception when others then ok := (sqlerrm = 'IDEMPOTENCY_KEY_REUSED'); end;
+    if not ok then raise exception 'T29w legacy different reference silently accepted'; end if;
+    passed := passed + 1;
+    perform public.record_student_payment(inv29, amt, 'cash', null, current_date);
+    execute 'reset role';
+    select expires_at into exp29 from public.notifications
+     where organization_id = org_a
+       and dedupe_key = 'invoice-issued:' || inv29::text;
+    if exp29 is null or exp29 > now() then
+      raise exception 'T29x paid invoice snapshot not settled';
+    end if; passed := passed + 1;
+
+    -- Installment due snapshot: partial refresh, full settlement.
+    perform set_config('request.jwt.claims',
+      json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    inv29b := public.create_student_invoice(org_a, student_a, yr_a, term_a,
+      jsonb_build_array(jsonb_build_object(
+        'description', 'قسط٢٩', 'quantity', 1, 'unit_amount', 80)),
+      1, current_date - 1, 1, true, null);
+    perform public.generate_due_invoice_notifications(org_a);
+    execute 'reset role';
+    select balance into amt from public.student_invoices where id = inv29b;
+    select body_ar into body29 from public.notifications
+     where organization_id = org_a and kind = 'invoice_overdue'
+       and entity_id = inv29b;
+    if body29 not like '%' || amt::text || '%' then
+      raise exception 'T29y overdue snapshot missing (%)', body29;
+    end if; passed := passed + 1;
+    perform set_config('request.jwt.claims',
+      json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    perform public.record_student_payment(inv29b, 30, 'cash', null, current_date);
+    amt := amt - 30;
+    execute 'reset role';
+    select body_ar into body29 from public.notifications
+     where organization_id = org_a and kind = 'invoice_overdue'
+       and entity_id = inv29b;
+    if body29 not like '%' || amt::text || '%' then
+      raise exception 'T29z partial payment snapshot stale (%)', body29;
+    end if; passed := passed + 1;
+    perform set_config('request.jwt.claims',
+      json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    perform public.record_student_payment(inv29b, amt, 'cash', null, current_date);
+    execute 'reset role';
+    select max(expires_at) into exp29 from public.notifications
+     where organization_id = org_a and entity_id = inv29b
+       and kind in ('invoice_issued','invoice_due','invoice_overdue');
+    if exp29 is null or exp29 > now() then
+      raise exception 'T29aa settled invoice alerts still live';
+    end if; passed := passed + 1;
+
+    -- Attendance snapshot: reopen settles, reclose refreshes,
+    -- correction to zero settles.
+    insert into public.attendance_sessions
+      (organization_id, branch_id, class_section_id, academic_year_id,
+       academic_term_id, session_date, session_type, status)
+    values (org_a, br_a1, section_a, yr_a, term_a, current_date - 7,
+            'daily', 'open')
+    returning id into sess29;
+    insert into public.attendance_records
+      (organization_id, session_id, student_id, status)
+    values (org_a, sess29, student_a, 'absent')
+    returning id into rec29;
+    update public.attendance_sessions
+       set status = 'closed', closed_at = now() where id = sess29;
+    select expires_at into exp29 from public.notifications
+     where organization_id = org_a
+       and dedupe_key = 'attendance:' || sess29::text || ':closed';
+    if exp29 is null or exp29 <= now() then
+      raise exception 'T29ab attendance snapshot missing/not expiring';
+    end if; passed := passed + 1;
+    update public.attendance_sessions
+       set status = 'open', closed_at = null where id = sess29;
+    select expires_at into exp29 from public.notifications
+     where organization_id = org_a
+       and dedupe_key = 'attendance:' || sess29::text || ':closed';
+    if exp29 > now() then
+      raise exception 'T29ac reopened attendance snapshot not settled';
+    end if; passed := passed + 1;
+    update public.attendance_sessions
+       set status = 'closed', closed_at = now() where id = sess29;
+    update public.attendance_records set status = 'present' where id = rec29;
+    select expires_at into exp29 from public.notifications
+     where organization_id = org_a
+       and dedupe_key = 'attendance:' || sess29::text || ':closed';
+    if exp29 > now() then
+      raise exception 'T29ad corrected-to-zero attendance snapshot not settled';
+    end if; passed := passed + 1;
+
+    -- Grades unpublish settles; announcement carries a default expiry.
+    insert into public.grade_assessments
+      (organization_id, branch_id, class_section_id, subject_id,
+       academic_year_id, academic_term_id, title, max_score, status)
+    values (org_a, br_a1, section_a, subj_a, yr_a, term_a,
+            'تقييم٢٩', 20, 'open')
+    returning id into assess29;
+    update public.grade_assessments
+       set status = 'published', closed_at = now(), approved_at = now(),
+           published_at = now()
+     where id = assess29;
+    select expires_at into exp29 from public.notifications
+     where organization_id = org_a
+       and dedupe_key = 'grades-published:' || assess29::text;
+    if exp29 is null or exp29 <= now() then
+      raise exception 'T29ae grades snapshot missing/not expiring';
+    end if; passed := passed + 1;
+    update public.grade_assessments set status = 'archived'
+     where id = assess29;
+    select expires_at into exp29 from public.notifications
+     where organization_id = org_a
+       and dedupe_key = 'grades-published:' || assess29::text;
+    if exp29 > now() then
+      raise exception 'T29af unpublished grades snapshot not settled';
+    end if; passed := passed + 1;
+    delete from public.notifications
+     where organization_id = org_a and title_ar = 'إعلان مكرر';
+    perform set_config('request.jwt.claims',
+      json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    notif29 := public.send_notification(org_a, 'organization', null, null, null,
+      'إعلان انتهاء٢٩', 'Expiry 29', null, null, 'info', '/org');
+    execute 'reset role';
+    select expires_at into exp29 from public.notifications where id = notif29;
+    if exp29 is null or exp29 < now() + interval '179 days'
+       or exp29 > now() + interval '181 days' then
+      raise exception 'T29ag announcement default expiry wrong (%)', exp29;
+    end if; passed := passed + 1;
+
+    -- Invitation consumed settles the personal alert.
+    perform set_config('request.jwt.claims',
+      json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    mem29b := public.invite_member(org_a, 'مدعو٢٩', 'invite29@test.madrasti',
+      role_teacher, 'branch', br_a1);
+    execute 'reset role';
+    select expires_at into exp29 from public.notifications
+     where organization_id = org_a
+       and dedupe_key = 'invitation:' || mem29b::text;
+    if exp29 is null or exp29 <= now() then
+      raise exception 'T29ah invitation snapshot missing/not expiring';
+    end if; passed := passed + 1;
+    update public.organization_memberships set status = 'archived'
+     where id = mem29b;
+    select expires_at into exp29 from public.notifications
+     where organization_id = org_a
+       and dedupe_key = 'invitation:' || mem29b::text;
+    if exp29 > now() then
+      raise exception 'T29ai consumed invitation snapshot not settled';
+    end if; passed := passed + 1;
+
+    -- Org-timezone generation window + no 500 starvation.
+    update public.organizations set timezone = 'Pacific/Kiritimati'
+     where id = org_a;
+    today29 := (now() at time zone 'Pacific/Kiritimati')::date;
+    perform set_config('request.jwt.claims',
+      json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    inv29b := public.create_student_invoice(org_a, student_a, yr_a, term_a,
+      jsonb_build_array(jsonb_build_object(
+        'description', 'منطقة٢٩', 'quantity', 1, 'unit_amount', 10)),
+      1, today29 + 3, 1, true, null);
+    perform public.generate_due_invoice_notifications(org_a);
+    execute 'reset role';
+    select count(*) into n from public.notifications
+     where organization_id = org_a and entity_id = inv29b
+       and kind = 'invoice_due' and expires_at > now();
+    if n <> 1 then raise exception 'T29aj org-timezone due window missed'; end if;
+    passed := passed + 1;
+    update public.organizations set timezone = 'Africa/Khartoum'
+     where id = org_a;
+    insert into public.student_invoices
+      (organization_id, branch_id, student_id, academic_year_id,
+       academic_term_id, invoice_number, status, currency_code,
+       subtotal, discount_total, total, paid_total, balance,
+       issued_on, due_date)
+    select org_a, br_a1, student_a, yr_a, term_a,
+           'INV29-' || g::text, 'issued', 'SDG',
+           10, 0, 10, 0, 10, current_date, current_date - 1
+      from generate_series(1, 501) as g;
+    insert into public.invoice_installments
+      (organization_id, invoice_id, seq, due_date, amount, status)
+    select org_a, i.id, 1, current_date - 1, 10, 'pending'
+      from public.student_invoices i
+     where i.organization_id = org_a and i.invoice_number like 'INV29-%';
+    perform set_config('request.jwt.claims',
+      json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    n := public.generate_due_invoice_notifications(org_a);
+    if n < 501 then
+      raise exception 'T29ak due generation starved at % (<501)', n;
+    end if; passed := passed + 1;
+    n := public.generate_due_invoice_notifications(org_a);
+    if n <> 0 then
+      raise exception 'T29al due generation duplicated on rerun (%)', n;
+    end if; passed := passed + 1;
+    execute 'reset role';
+
+    -- V-05: the invited recipient (confirmed e-mail, membership still
+    -- invited) sees exactly their invitation alert, nothing else.
+    perform set_config('request.jwt.claims',
+      json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    mem29c := public.invite_member(org_a, 'مدعو جديد٢٩',
+      'invitee29@test.madrasti', role_teacher, 'branch', br_a1);
+    execute 'reset role';
+    select id into notif29 from public.notifications
+     where organization_id = org_a
+       and dedupe_key = 'invitation:' || mem29c::text;
+    insert into auth.users (id, email, email_confirmed_at)
+    values (invitee29, 'invitee29@test.madrasti', now())
+    on conflict (id) do update set email = excluded.email,
+      email_confirmed_at = excluded.email_confirmed_at;
+    perform set_config('request.jwt.claims',
+      json_build_object('sub', invitee29,
+        'email', 'invitee29@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    select count(*) into n from public.my_notifications(org_a, 'all', 200, 0)
+     where kind = 'invitation_received' and entity_id = mem29c;
+    if n <> 1 then raise exception 'T29am invited recipient cannot see invitation'; end if;
+    passed := passed + 1;
+    select count(*) into n from public.my_notifications(org_a, 'all', 200, 0)
+     where kind <> 'invitation_received';
+    if n <> 0 or public.my_unread_notifications(org_a) < 1 then
+      raise exception 'T29an invited recipient sees beyond the invitation';
+    end if; passed := passed + 1;
+    execute 'reset role';
+    update auth.users set email_confirmed_at = null where id = invitee29;
+    perform set_config('request.jwt.claims',
+      json_build_object('sub', invitee29,
+        'email', 'invitee29@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    begin
+      perform * from public.my_notifications(org_a, 'all', 200, 0);
+      ok := false;
+    exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+    if not ok then raise exception 'T29ao unconfirmed invitee read notifications'; end if;
+    passed := passed + 1;
+    execute 'reset role';
+    update auth.users set email_confirmed_at = now() where id = invitee29;
+    perform set_config('request.jwt.claims',
+      json_build_object('sub', invitee29,
+        'email', 'invitee29@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    perform public.set_notification_state(notif29, true, false);
+    select count(*) into n from public.my_notifications(org_a, 'read', 200, 0)
+     where kind = 'invitation_received' and entity_id = mem29c;
+    if n <> 1 then raise exception 'T29ap invited mark-read failed'; end if;
+    passed := passed + 1;
+    execute 'reset role';
+    perform set_config('request.jwt.claims',
+      json_build_object('sub', user29, 'email', 'denied29@test.madrasti')::text,
+      true);
+    execute 'set local role authenticated';
+    select count(*) into n from public.my_notifications(org_a, 'all', 200, 0)
+     where entity_id = mem29c;
+    if n <> 0 then raise exception 'T29aq another member sees the invitation alert'; end if;
+    passed := passed + 1;
+    execute 'reset role';
   end;
 
   raise exception 'TESTS_PASSED % (all changes rolled back)', passed;

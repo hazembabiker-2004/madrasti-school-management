@@ -6,8 +6,8 @@ import type { Ctx } from "@/lib/session";
  * src/test/auth-config.test.ts); every set-password form must use this
  * value so the client never accepts what the server will reject.
  * Sign-in deliberately does not enforce it (see validateLogin): accounts
- * created before the policy may hold shorter passwords, and there is no
- * password-reset screen yet to recover them through.
+ * created before the policy may hold shorter passwords; the set-password
+ * screen (/set-password) is where a new password is chosen and enforced.
  */
 export const MIN_PASSWORD_LENGTH = 10;
 
@@ -32,6 +32,19 @@ export function validateLogin(email: string, password: string): LoginErrors {
   // credential, and pre-policy passwords shorter than MIN_PASSWORD_LENGTH
   // must still be able to sign in.
   if (password.length < 6) errors.password = "shortPassword";
+  return errors;
+}
+
+export type NewPasswordErrors = {
+  password?: "passwordTooShort";
+  confirm?: "passwordMismatch";
+};
+
+/** Validation for choosing a new password (invite / recovery landing). */
+export function validateNewPassword(password: string, confirm: string): NewPasswordErrors {
+  const errors: NewPasswordErrors = {};
+  if (password.length < MIN_PASSWORD_LENGTH) errors.password = "passwordTooShort";
+  if (confirm !== password) errors.confirm = "passwordMismatch";
   return errors;
 }
 
@@ -165,4 +178,171 @@ export function createGenerationGuard(): GenerationGuard {
 export function isAlreadyClaimed(error: unknown): boolean {
   const message = (error as { message?: unknown } | null)?.message;
   return typeof message === "string" && message.includes("ALREADY_CLAIMED");
+}
+
+/**
+ * Set-password return links (V-01). The web client runs with
+ * detectSessionInUrl disabled, so a credential in the URL is consumed
+ * only here, only on /set-password, and only in the exact shapes
+ * Supabase Auth mints:
+ * - implicit invite/recovery: access+refresh tokens in the fragment
+ *   with type=invite|recovery (admin-generated invitations keep
+ *   working; tokens in the query are refused, they leak into logs);
+ * - PKCE recovery: ?code= in the query (exchange needs the verifier
+ *   this browser stored when the reset was requested, so a foreign
+ *   code is useless here);
+ * - token-hash invite/recovery: ?token_hash=…&type=invite|recovery.
+ * Anything else -- wrong path, wrong type, mixed credential kinds,
+ * duplicated parameters, error parameters, credentials in the wrong
+ * URL component -- is not a credential link and must never create or
+ * replace a session.
+ */
+export type AuthLinkType = "invite" | "recovery";
+
+export type SetPasswordLink =
+  | { kind: "tokens"; accessToken: string; refreshToken: string; type: AuthLinkType }
+  | { kind: "code"; code: string; type: AuthLinkType | null }
+  | { kind: "tokenHash"; tokenHash: string; type: AuthLinkType };
+
+const CREDENTIAL_PARAMS = ["access_token", "refresh_token", "code", "token_hash"] as const;
+
+function singleParam(params: URLSearchParams, name: string): string | null | undefined {
+  const values = params.getAll(name);
+  if (values.length > 1) return undefined;
+  return values[0] ?? null;
+}
+
+function linkType(value: string | null | undefined): AuthLinkType | null | undefined {
+  if (value === null) return null;
+  if (value === "invite" || value === "recovery") return value;
+  return undefined;
+}
+
+function credentialValue(value: string | null | undefined, maxLength: number): string | null {
+  if (!value || value.length > maxLength || /\s/.test(value)) return null;
+  return value;
+}
+
+export function parseSetPasswordLink(url: string | null | undefined): SetPasswordLink | null {
+  if (!url) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  const localHost = ["localhost", "127.0.0.1", "::1"].includes(parsed.hostname);
+  if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && localHost)) return null;
+  if (parsed.username || parsed.password || parsed.pathname !== "/set-password") return null;
+  const query = parsed.searchParams;
+  const fragment = new URLSearchParams(parsed.hash.replace(/^#/, ""));
+  for (const name of ["error", "error_code", "error_description"]) {
+    if (query.has(name) || fragment.has(name)) return null;
+  }
+  const fromQuery = Object.fromEntries(
+    CREDENTIAL_PARAMS.map((name) => [name, singleParam(query, name)]),
+  ) as Record<(typeof CREDENTIAL_PARAMS)[number], string | null | undefined>;
+  const fromFragment = Object.fromEntries(
+    CREDENTIAL_PARAMS.map((name) => [name, singleParam(fragment, name)]),
+  ) as Record<(typeof CREDENTIAL_PARAMS)[number], string | null | undefined>;
+  if ([...Object.values(fromQuery), ...Object.values(fromFragment)].includes(undefined)) {
+    return null;
+  }
+  const queryType = linkType(singleParam(query, "type"));
+  const fragmentType = linkType(singleParam(fragment, "type"));
+  if (queryType === undefined || fragmentType === undefined) return null;
+  if (queryType && fragmentType && queryType !== fragmentType) return null;
+  const type = fragmentType ?? queryType;
+
+  const accessToken = credentialValue(fromFragment.access_token, 4096);
+  const refreshToken = credentialValue(fromFragment.refresh_token, 4096);
+  if (fromFragment.access_token || fromFragment.refresh_token) {
+    if (!accessToken || !refreshToken || !type) return null;
+    if (fromQuery.access_token || fromQuery.refresh_token) return null;
+    if (fromQuery.code || fromFragment.code || fromQuery.token_hash || fromFragment.token_hash) {
+      return null;
+    }
+    return { kind: "tokens", accessToken, refreshToken, type };
+  }
+  if (fromQuery.access_token || fromQuery.refresh_token || fromFragment.code) return null;
+  const code = credentialValue(fromQuery.code, 512);
+  if (fromQuery.code) {
+    if (!code || fromQuery.token_hash || fromFragment.token_hash) return null;
+    return { kind: "code", code, type };
+  }
+  const tokenHash = credentialValue(fromQuery.token_hash, 512);
+  if (fromQuery.token_hash || fromFragment.token_hash) {
+    if (!tokenHash || !type || fromFragment.token_hash) return null;
+    return { kind: "tokenHash", tokenHash, type };
+  }
+  return null;
+}
+
+/**
+ * True when a /set-password URL carries anything credential-shaped,
+ * valid or not -- the page scrubs it from the address bar either way
+ * and reports a failed link instead of silently ignoring it.
+ */
+export function looksLikeSetPasswordCredential(url: string | null | undefined): boolean {
+  if (!url) return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if (parsed.pathname !== "/set-password") return false;
+  const fragment = new URLSearchParams(parsed.hash.replace(/^#/, ""));
+  return [...CREDENTIAL_PARAMS, "error", "error_code", "error_description"].some(
+    (name) => parsed.searchParams.has(name) || fragment.has(name),
+  );
+}
+
+export type AuthTokenIdentity = { userId: string; email: string | null };
+
+/**
+ * Identity claims from an access token, UNVERIFIED: used only to show
+ * whose account a link would sign in and to detect an identity change
+ * before replacing a session. The server still validates the token
+ * in setSession, and callers re-check the returned user against this.
+ */
+export function decodeAuthTokenIdentity(
+  accessToken: string | null | undefined,
+): AuthTokenIdentity | null {
+  if (!accessToken) return null;
+  const parts = accessToken.split(".");
+  if (parts.length !== 3 || !parts[1]) return null;
+  try {
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, "=");
+    const binary = atob(padded);
+    const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+    const payload = JSON.parse(new TextDecoder().decode(bytes)) as {
+      sub?: unknown;
+      email?: unknown;
+    };
+    if (typeof payload.sub !== "string" || !payload.sub) return null;
+    return {
+      userId: payload.sub,
+      email: typeof payload.email === "string" && payload.email ? payload.email : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A credential link is consumed only after explicit confirmation,
+ * unless it provably belongs to the account already signed in. That
+ * covers the signed-out victim too: an attacker's invite/recovery
+ * link must show whose account it would sign in (or that the account
+ * is unknown, for a PKCE code / token hash) before any session is
+ * created or replaced -- session fixation cannot ride on the form
+ * merely displaying an e-mail after the fact.
+ */
+export function authLinkNeedsConfirmation(
+  existingUserId: string | null | undefined,
+  incoming: AuthTokenIdentity | null,
+): boolean {
+  return !existingUserId || !incoming || incoming.userId !== existingUserId;
 }

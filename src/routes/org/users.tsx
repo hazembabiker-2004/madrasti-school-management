@@ -243,6 +243,8 @@ function Users({ orgId, membership }: { orgId: string; membership: Membership })
           onRetry={() => {
             void members.refetch();
             void rolesData.refetch();
+            void branches.refetch();
+            void departments.refetch();
           }}
         />
       ) : filtered.length === 0 ? (
@@ -521,8 +523,14 @@ function InviteDialog({
   }
   if (!open && seeded) setSeeded(false);
 
-  const set = <K extends keyof InviteInput>(key: K, value: InviteInput[K]) =>
+  const set = <K extends keyof InviteInput>(key: K, value: InviteInput[K]) => {
     setInput((prev) => ({ ...prev, [key]: value }));
+    setErrors((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  };
   const fieldError = (key: keyof InviteInput) =>
     errors[key] ? t(`users.validation.${errors[key]}`) : undefined;
   const roleAllowed =
@@ -580,8 +588,9 @@ function InviteDialog({
               value={input.fullName}
               onChange={(e) => set("fullName", e.target.value)}
               aria-invalid={Boolean(errors.fullName)}
+              aria-describedby={errors.fullName ? "invite-name-error" : undefined}
             />
-            <FieldError message={fieldError("fullName")} />
+            <FieldError id="invite-name-error" message={fieldError("fullName")} />
           </div>
           <div className="space-y-2">
             <Label htmlFor="invite-email">{t("users.email")}</Label>
@@ -592,8 +601,9 @@ function InviteDialog({
               value={input.email}
               onChange={(e) => set("email", e.target.value)}
               aria-invalid={Boolean(errors.email)}
+              aria-describedby={errors.email ? "invite-email-error" : undefined}
             />
-            <FieldError message={fieldError("email")} />
+            <FieldError id="invite-email-error" message={fieldError("email")} />
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
@@ -619,15 +629,26 @@ function InviteDialog({
               <Label htmlFor="invite-scope">{t("users.scope")}</Label>
               <Select
                 value={input.scopeType}
-                onValueChange={(v) =>
+                onValueChange={(v) => {
                   setInput((prev) => ({
                     ...prev,
                     scopeType: v,
                     branchId: v === "branch" ? prev.branchId : "",
-                  }))
-                }
+                  }));
+                  setErrors((prev) => {
+                    const next = { ...prev };
+                    delete next.scopeType;
+                    delete next.branchId;
+                    return next;
+                  });
+                }}
               >
-                <SelectTrigger id="invite-scope" className="w-full">
+                <SelectTrigger
+                  id="invite-scope"
+                  className="w-full"
+                  aria-invalid={Boolean(errors.scopeType)}
+                  aria-describedby={errors.scopeType ? "invite-scope-error" : undefined}
+                >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -635,14 +656,19 @@ function InviteDialog({
                   <SelectItem value="branch">{t("users.scopeBranch")}</SelectItem>
                 </SelectContent>
               </Select>
-              <FieldError message={fieldError("scopeType")} />
+              <FieldError id="invite-scope-error" message={fieldError("scopeType")} />
             </div>
           </div>
           {input.scopeType === "branch" ? (
             <div className="space-y-2">
               <Label htmlFor="invite-branch">{t("users.branch")}</Label>
               <Select value={input.branchId} onValueChange={(v) => set("branchId", v)}>
-                <SelectTrigger id="invite-branch" className="w-full">
+                <SelectTrigger
+                  id="invite-branch"
+                  className="w-full"
+                  aria-invalid={Boolean(errors.branchId)}
+                  aria-describedby={errors.branchId ? "invite-branch-error" : undefined}
+                >
                   <SelectValue placeholder={t("users.chooseBranch")} />
                 </SelectTrigger>
                 <SelectContent>
@@ -655,7 +681,7 @@ function InviteDialog({
                     ))}
                 </SelectContent>
               </Select>
-              <FieldError message={fieldError("branchId")} />
+              <FieldError id="invite-branch-error" message={fieldError("branchId")} />
             </div>
           ) : null}
           {input.roleId && !roleAllowed ? (

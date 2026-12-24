@@ -3,8 +3,17 @@ import { Text, View } from "react-native";
 
 import { Card, Field, rtl, Screen, StateView, useMadrastiStyles } from "@/components/madrasti/ui";
 import { globalSearch, type SearchHit } from "@/lib/madrasti/api";
-import { t } from "@/lib/madrasti/i18n";
+import { t, type MessageKey } from "@/lib/madrasti/i18n";
 import { useSession } from "@/lib/madrasti/session";
+
+const KIND_KEYS: Record<string, MessageKey> = {
+  student: "searchKindStudent",
+  staff: "searchKindStaff",
+  section: "searchKindSection",
+  branch: "searchKindBranch",
+  organization: "searchKindOrganization",
+  page: "searchKindPage",
+};
 
 export default function SearchScreen() {
   const { org, locale } = useSession();
@@ -62,7 +71,7 @@ export default function SearchScreen() {
         <Card key={`${hit.kind}-${hit.id}`}>
           <View style={[dir.row, { justifyContent: "space-between" }]}>
             <Text style={[styles.strong, dir.align]}>{hit.title}</Text>
-            <Text style={styles.muted}>{hit.kind}</Text>
+            <Text style={styles.muted}>{t(locale, KIND_KEYS[hit.kind] ?? "searchKindPage")}</Text>
           </View>
           {hit.subtitle ? <Text style={[styles.muted, dir.align]}>{hit.subtitle}</Text> : null}
         </Card>

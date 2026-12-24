@@ -49,8 +49,8 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
   },
-  title: { fontSize: 22, fontWeight: "700", textAlign: "center" },
-  body: { fontSize: 17, lineHeight: 22, textAlign: "center", marginBottom: space.item },
+  title: { fontSize: 22, lineHeight: 34, fontWeight: "700", textAlign: "center" },
+  body: { fontSize: 17, lineHeight: 27, textAlign: "center", marginBottom: space.item },
   button: {
     alignSelf: "stretch",
     minHeight: 50,
@@ -58,5 +58,5 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  label: { fontSize: 17, fontWeight: "600" },
+  label: { fontSize: 17, lineHeight: 27, fontWeight: "600" },
 });

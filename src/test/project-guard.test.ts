@@ -3,6 +3,7 @@ import {
   EXPECTED_PROJECT_REF,
   assertSupabaseProject,
   projectRefFromUrl,
+  resolveServerSupabaseUrl,
 } from "@/integrations/supabase/project-guard";
 
 const goodUrl = `https://${EXPECTED_PROJECT_REF}.supabase.co`;
@@ -68,5 +69,48 @@ describe("assertSupabaseProject", () => {
         key: publishable,
       }),
     ).toThrow(/https/);
+  });
+});
+
+describe("resolveServerSupabaseUrl (SSR SUPABASE_URL guard, SUPA-G4-02)", () => {
+  const env = (url: string, key = publishable) => ({
+    SUPABASE_URL: url,
+    SUPABASE_PUBLISHABLE_KEY: key,
+  });
+
+  it("rejects a wrong-project server URL instead of rewriting fetches to it", () => {
+    const wrong = "https://aaaaaaaaaaaaaaaaaaaa.supabase.co";
+    expect(() => resolveServerSupabaseUrl(goodUrl, publishable, env(wrong), true)).toThrow(
+      /wrong project/,
+    );
+  });
+
+  it("rejects an unknown non-Supabase server host and a malformed URL", () => {
+    expect(() =>
+      resolveServerSupabaseUrl(goodUrl, publishable, env("https://example.com"), true),
+    ).toThrow(/wrong project/);
+    expect(() => resolveServerSupabaseUrl(goodUrl, publishable, env("not a url"), true)).toThrow(
+      /not a valid URL/,
+    );
+  });
+
+  it("allows a localhost server stack and the expected project, trimming slashes", () => {
+    expect(
+      resolveServerSupabaseUrl(goodUrl, publishable, env("http://127.0.0.1:54321/"), true),
+    ).toBe("http://127.0.0.1:54321");
+    expect(
+      resolveServerSupabaseUrl("http://127.0.0.1:54321", publishable, env(`${goodUrl}/`), true),
+    ).toBe(goodUrl);
+  });
+
+  it("does not rewrite in the browser, when unset, identical, or key-mismatched", () => {
+    const wrong = "https://aaaaaaaaaaaaaaaaaaaa.supabase.co";
+    expect(resolveServerSupabaseUrl(goodUrl, publishable, env(wrong), false)).toBeUndefined();
+    expect(resolveServerSupabaseUrl(goodUrl, publishable, undefined, true)).toBeUndefined();
+    expect(resolveServerSupabaseUrl(goodUrl, publishable, {}, true)).toBeUndefined();
+    expect(resolveServerSupabaseUrl(goodUrl, publishable, env(goodUrl), true)).toBeUndefined();
+    expect(
+      resolveServerSupabaseUrl(goodUrl, publishable, env(wrong, "sb_publishable_other"), true),
+    ).toBeUndefined();
   });
 });

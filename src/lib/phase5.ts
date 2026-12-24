@@ -331,13 +331,52 @@ export type LogoObjectEntry = { name: string; created_at: string | null };
 /** Orphans younger than this may be a concurrent upload still in flight. */
 export const LOGO_ORPHAN_GRACE_MS = 60 * 60 * 1000;
 
+export type LogoOrphanSweepPlan = {
+  /** Valid logo objects safe to delete: unreferenced and past the grace window. */
+  orphans: string[];
+  /**
+   * Valid logo objects kept only because created_at is missing or
+   * unparseable, so their age cannot be proven. They are reported (never
+   * silently skipped forever) for operator review; a future created_at is
+   * treated as recent, not invalid.
+   */
+  skippedInvalidCreatedAt: string[];
+};
+
+/**
+ * Plans a sweep of an organization's folder listing. Foreign or malformed
+ * names are never returned, so the sweep can never delete another
+ * organization's (or an unexpected) object. `keepPaths` holds every path
+ * known to be referenced — the value re-read from the database plus any
+ * path the caller just wrote — so a concurrent upload is never swept.
+ */
+export function planLogoOrphanSweep(
+  orgId: string,
+  entries: readonly LogoObjectEntry[],
+  keepPaths: readonly (string | null)[],
+  now: number = Date.now(),
+): LogoOrphanSweepPlan {
+  const keep = new Set(keepPaths.filter((path): path is string => Boolean(path)));
+  const orphans: string[] = [];
+  const skippedInvalidCreatedAt: string[] = [];
+  for (const entry of entries) {
+    const path = `${orgId}/${entry.name}`;
+    if (keep.has(path) || !isLogoPath(orgId, path)) continue;
+    const created = entry.created_at ? Date.parse(entry.created_at) : Number.NaN;
+    if (!Number.isFinite(created)) {
+      if (!skippedInvalidCreatedAt.includes(path)) skippedInvalidCreatedAt.push(path);
+      continue;
+    }
+    if (now - created < LOGO_ORPHAN_GRACE_MS) continue;
+    if (!orphans.includes(path)) orphans.push(path);
+  }
+  return { orphans, skippedInvalidCreatedAt };
+}
+
 /**
  * Paths safe to sweep from an organization's folder listing: valid logo
  * objects that are not the referenced one and are older than the grace
- * window. Foreign or malformed names are never returned, so the sweep
- * can never delete another organization's (or an unexpected) object.
- * Entries with a missing, unparseable, or future created_at are kept:
- * their age cannot be proven past the grace window.
+ * window. See planLogoOrphanSweep for the full plan including reporting.
  */
 export function selectOrphanLogoPaths(
   orgId: string,
@@ -345,15 +384,7 @@ export function selectOrphanLogoPaths(
   keepPath: string | null,
   now: number = Date.now(),
 ): string[] {
-  const orphans: string[] = [];
-  for (const entry of entries) {
-    const path = `${orgId}/${entry.name}`;
-    if (path === keepPath || !isLogoPath(orgId, path)) continue;
-    const created = entry.created_at ? Date.parse(entry.created_at) : Number.NaN;
-    if (!Number.isFinite(created) || now - created < LOGO_ORPHAN_GRACE_MS) continue;
-    if (!orphans.includes(path)) orphans.push(path);
-  }
-  return orphans;
+  return planLogoOrphanSweep(orgId, entries, [keepPath], now).orphans;
 }
 
 export const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;

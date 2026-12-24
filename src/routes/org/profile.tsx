@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ErrorState, LoadingState } from "@/components/app/states";
@@ -66,8 +66,8 @@ function OrgProfile({ orgId }: { orgId: string }) {
   const profile = useQuery(orgProfileOptions(orgId));
   const canEdit = hasPermAll(perms.rows, ORG_PERMS.update);
 
-  const [input, setInput] = useState<OrgProfileInput | null>(null);
-  const [settings, setSettings] = useState<OrgSettingsInput | null>(null);
+  const [editedInput, setEditedInput] = useState<OrgProfileInput | null>(null);
+  const [editedSettings, setEditedSettings] = useState<OrgSettingsInput | null>(null);
   const [errors, setErrors] = useState<OrgProfileErrors>({});
   const [settingsErrors, setSettingsErrors] = useState<OrgSettingsErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -76,31 +76,32 @@ function OrgProfile({ orgId }: { orgId: string }) {
   const organization = profile.data?.organization;
   const savedSettings = profile.data?.settings;
 
-  useEffect(() => {
-    if (organization && input === null) {
-      setInput({
-        name: organization.name,
-        nameEn: organization.name_en ?? "",
-        country: organization.country_code,
-        currency: organization.currency_code,
-        locale: organization.locale,
-        timezone: organization.timezone,
-        contactEmail: organization.contact_email ?? "",
-        contactPhone: organization.contact_phone ?? "",
-        address: organization.address ?? "",
-      });
-    }
-  }, [organization, input]);
-
-  useEffect(() => {
-    if (savedSettings && settings === null) {
-      setSettings({
-        dateFormat: savedSettings.date_format,
-        numberFormat: savedSettings.number_format,
-        weekStart: savedSettings.week_start,
-      });
-    }
-  }, [savedSettings, settings]);
+  // Form state is the user's edits layered over the saved values; until
+  // the first edit the saved profile/settings are shown as-is.
+  const input: OrgProfileInput | null =
+    editedInput ??
+    (organization
+      ? {
+          name: organization.name,
+          nameEn: organization.name_en ?? "",
+          country: organization.country_code,
+          currency: organization.currency_code,
+          locale: organization.locale,
+          timezone: organization.timezone,
+          contactEmail: organization.contact_email ?? "",
+          contactPhone: organization.contact_phone ?? "",
+          address: organization.address ?? "",
+        }
+      : null);
+  const settings: OrgSettingsInput | null =
+    editedSettings ??
+    (savedSettings
+      ? {
+          dateFormat: savedSettings.date_format,
+          numberFormat: savedSettings.number_format,
+          weekStart: savedSettings.week_start,
+        }
+      : null);
 
   const mutation = useMutation({
     mutationFn: async (args: { profile: OrgProfileInput; settings: OrgSettingsInput | null }) => {
@@ -115,19 +116,18 @@ function OrgProfile({ orgId }: { orgId: string }) {
     onError: (error) => setFormError(t(errorKey(error))),
   });
 
-  if (perms.loading || profile.isLoading || (organization && input === null))
-    return <LoadingState />;
+  if (perms.loading || profile.isLoading) return <LoadingState />;
   if (profile.isError)
     return <ErrorState title={t("org.profileError")} onRetry={() => void profile.refetch()} />;
   if (!organization || !input) return <ErrorState title={t("org.profileNotFound")} />;
 
   const set = <K extends keyof OrgProfileInput>(key: K, value: OrgProfileInput[K]) => {
     setSaved(false);
-    setInput((prev) => (prev ? { ...prev, [key]: value } : prev));
+    setEditedInput({ ...input, [key]: value });
   };
   const setSetting = <K extends keyof OrgSettingsInput>(key: K, value: OrgSettingsInput[K]) => {
     setSaved(false);
-    setSettings((prev) => (prev ? { ...prev, [key]: value } : prev));
+    if (settings) setEditedSettings({ ...settings, [key]: value });
   };
   const fieldError = (key: keyof OrgProfileInput) =>
     errors[key] ? t(`org.validation.${errors[key]}`) : undefined;

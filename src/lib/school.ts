@@ -301,6 +301,10 @@ export function validateTerm(input: TermInput, years: readonly AcademicYear[]): 
       errors["startsOn"] = "termOutsideYear";
   }
   if (!(YEAR_STATUSES as readonly string[]).includes(input.status)) errors["status"] = "status";
+  // Mirrors the academic_terms sort_order check (integer 0-100); an empty
+  // field saves as 0, exactly like saveTerm.
+  const sort = Number(input.sortOrder.trim() || "0");
+  if (!Number.isInteger(sort) || sort < 0 || sort > 100) errors["sortOrder"] = "sortOrder";
   return errors;
 }
 
@@ -461,6 +465,84 @@ export function validateEnrollment(
   if (input.classSectionId && section && section.academic_year_id !== input.academicYearId)
     errors["classSectionId"] = "sectionMismatch";
   return errors;
+}
+
+export type GuardianLinkInput = {
+  guardianId: string;
+  relationship: string;
+  isPrimary: boolean;
+  canPickup: boolean;
+  livesWith: boolean;
+};
+
+export function validateGuardianLink(input: GuardianLinkInput): SchoolErrors {
+  const errors: SchoolErrors = {};
+  if (!input.guardianId) errors["guardianId"] = "required";
+  if (!(RELATIONSHIPS as readonly string[]).includes(input.relationship))
+    errors["relationship"] = "status";
+  return errors;
+}
+
+/** Active guardians not already linked to this student (link-existing picker). */
+export function guardianLinkCandidates(
+  guardians: readonly Guardian[],
+  links: readonly StudentGuardian[],
+  studentId: string,
+): Guardian[] {
+  const linked = new Set(links.filter((l) => l.student_id === studentId).map((l) => l.guardian_id));
+  return guardians.filter((g) => g.status === "active" && !linked.has(g.id));
+}
+
+/**
+ * Primary links that must be cleared before another link becomes primary:
+ * student_guardians_one_primary_idx allows one primary per student, so the
+ * interface clears the old primary first instead of failing on the index.
+ */
+export function primaryLinksToClear(
+  links: readonly StudentGuardian[],
+  studentId: string,
+  exceptLinkId: string | null,
+): StudentGuardian[] {
+  return links.filter((l) => l.student_id === studentId && l.is_primary && l.id !== exceptLinkId);
+}
+
+/**
+ * Why an enrollment may not move to enrolled with the chosen section, as a
+ * school.validation key, or null when it may. A student is never enrolled
+ * without a section: the section must exist, be active, belong to the
+ * enrollment's year and branch, and still have a free seat (mirrors
+ * guard_enrollment's section checks).
+ */
+export function enrolledSectionError(
+  enrollment: Pick<Enrollment, "academic_year_id" | "branch_id" | "class_section_id">,
+  chosenSectionId: string,
+  sections: readonly ClassSection[],
+  enrollments: readonly Enrollment[],
+): string | null {
+  const sectionId = chosenSectionId || enrollment.class_section_id || "";
+  if (!sectionId) return "sectionRequired";
+  const section = sections.find((s) => s.id === sectionId);
+  if (!section) return "sectionRequired";
+  if (section.academic_year_id !== enrollment.academic_year_id) return "sectionMismatch";
+  if (section.branch_id !== enrollment.branch_id) return "sectionBranchMismatch";
+  if (section.status !== "active") return "sectionInactive";
+  if (sectionSeats(section, enrollments) <= 0) return "sectionFull";
+  return null;
+}
+
+/** Sections the enrolled-transition picker may offer for this enrollment. */
+export function enrolledSectionOptions(
+  enrollment: Pick<Enrollment, "academic_year_id" | "branch_id">,
+  sections: readonly ClassSection[],
+  enrollments: readonly Enrollment[],
+): ClassSection[] {
+  return sections.filter(
+    (s) =>
+      s.status === "active" &&
+      s.academic_year_id === enrollment.academic_year_id &&
+      s.branch_id === enrollment.branch_id &&
+      sectionSeats(s, enrollments) > 0,
+  );
 }
 
 /** Arabic-normalized search across the given text fields plus status/branch filters. */

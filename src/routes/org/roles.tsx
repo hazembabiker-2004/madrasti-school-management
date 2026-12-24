@@ -343,8 +343,14 @@ function RoleDialog({
     }
   }
 
-  const set = <K extends keyof RoleInput>(key: K, value: RoleInput[K]) =>
+  const set = <K extends keyof RoleInput>(key: K, value: RoleInput[K]) => {
     setInput((prev) => ({ ...prev, [key]: value }));
+    setErrors((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  };
   const fieldError = (key: keyof RoleInput) =>
     errors[key] ? t(`users.validation.${errors[key]}`) : undefined;
 
@@ -391,8 +397,9 @@ function RoleDialog({
                 value={input.nameAr}
                 onChange={(e) => set("nameAr", e.target.value)}
                 aria-invalid={Boolean(errors.nameAr)}
+                aria-describedby={errors.nameAr ? "role-name-ar-error" : undefined}
               />
-              <FieldError message={fieldError("nameAr")} />
+              <FieldError id="role-name-ar-error" message={fieldError("nameAr")} />
             </div>
             <div className="space-y-2">
               <Label htmlFor="role-name-en">{t("users.roleNameEn")}</Label>
@@ -405,8 +412,9 @@ function RoleDialog({
                   if (!role) set("key", suggestRoleKey(e.target.value));
                 }}
                 aria-invalid={Boolean(errors.nameEn)}
+                aria-describedby={errors.nameEn ? "role-name-en-error" : undefined}
               />
-              <FieldError message={fieldError("nameEn")} />
+              <FieldError id="role-name-en-error" message={fieldError("nameEn")} />
             </div>
           </div>
           <div className="space-y-2">
@@ -418,9 +426,12 @@ function RoleDialog({
               disabled={role !== null}
               onChange={(e) => set("key", e.target.value.toLowerCase())}
               aria-invalid={Boolean(errors.key)}
+              aria-describedby={errors.key ? "role-key-hint role-key-error" : "role-key-hint"}
             />
-            <p className="text-xs text-muted-foreground">{t("users.roleKeyHint")}</p>
-            <FieldError message={fieldError("key")} />
+            <p id="role-key-hint" className="text-xs text-muted-foreground">
+              {t("users.roleKeyHint")}
+            </p>
+            <FieldError id="role-key-error" message={fieldError("key")} />
           </div>
           <div className="space-y-2">
             <Label htmlFor="role-description">{t("users.roleDescription")}</Label>
@@ -430,8 +441,9 @@ function RoleDialog({
               rows={2}
               onChange={(e) => set("description", e.target.value)}
               aria-invalid={Boolean(errors.description)}
+              aria-describedby={errors.description ? "role-description-error" : undefined}
             />
-            <FieldError message={fieldError("description")} />
+            <FieldError id="role-description-error" message={fieldError("description")} />
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose} disabled={pending}>

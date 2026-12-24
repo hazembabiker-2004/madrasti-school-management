@@ -66,9 +66,9 @@ import {
   subjectsOptions,
   termsOptions,
   yearsOptions,
+  type DirectInsertTable,
   type StructureTable,
 } from "@/lib/school-api";
-import type { PhaseTable } from "@/lib/phase-db";
 import { PAGE_SIZE, useCtx, useOrgPerms } from "@/lib/session";
 
 export const Route = createFileRoute("/org/academics")({
@@ -182,7 +182,7 @@ function Academics({ orgId }: { orgId: string }) {
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ["org", orgId, "school"] });
 
-  const tableFor = (key: TabKey): PhaseTable =>
+  const tableFor = (key: TabKey): DirectInsertTable =>
     (
       ({
         years: "academic_years",
@@ -191,7 +191,7 @@ function Academics({ orgId }: { orgId: string }) {
         grades: "grade_levels",
         subjects: "subjects",
         sections: "class_sections",
-      }) satisfies Record<TabKey, PhaseTable>
+      }) satisfies Record<TabKey, DirectInsertTable>
     )[key];
 
   const archiveMutation = useMutation({

@@ -164,13 +164,23 @@ export function validateRoom(input: {
   return errors;
 }
 
-/** Deterministic pastel hue per subject so the grid reads at a glance. */
-export function subjectHue(subjectId: string): number {
+/**
+ * Subject ink from the notebook's limited series — chalkboard green,
+ * brass, stamp, sage, umber (the --chart-1..5 tokens, which carry
+ * light, «حبر ليلي» dark and print values). The design system forbids
+ * rainbow/algorithmic identity colouring: a subject is assigned one
+ * of the five inks deterministically from its id, never an arbitrary
+ * hue, and the lesson card stays paper with an ink margin rule rather
+ * than a pastel fill that would glare on the dark register.
+ */
+export const SUBJECT_INK_COUNT = 5;
+
+export function subjectInkIndex(subjectId: string): number {
   let hash = 0;
   for (let i = 0; i < subjectId.length; i += 1) {
-    hash = (hash * 31 + subjectId.charCodeAt(i)) % 360;
+    hash = (hash * 31 + subjectId.charCodeAt(i)) % 997;
   }
-  return hash;
+  return hash % SUBJECT_INK_COUNT;
 }
 
 /** A dialog draft differs from the snapshot it opened with. */
@@ -300,4 +310,140 @@ export function roomUsage(rows: readonly { room_id: string | null }[]): Map<stri
     if (row.room_id) usage.set(row.room_id, (usage.get(row.room_id) ?? 0) + 1);
   }
   return usage;
+}
+
+/** Every active entry occupying one grid cell (duplicates stay visible). */
+export function entriesAt(
+  entries: readonly TimetableEntry[],
+  day: number,
+  period: number,
+): TimetableEntry[] {
+  return entries.filter(
+    (e) => e.status === "active" && e.day_of_week === day && e.period === period,
+  );
+}
+
+export type DuplicateSlot = { day: number; period: number; entries: TimetableEntry[] };
+
+/** Cells holding more than one active lesson, in day/period order. */
+export function duplicateSlots(entries: readonly TimetableEntry[]): DuplicateSlot[] {
+  const bySlot = new Map<string, DuplicateSlot>();
+  for (const entry of entries) {
+    if (entry.status !== "active") continue;
+    const key = `${entry.day_of_week}:${entry.period}`;
+    const slot = bySlot.get(key) ?? { day: entry.day_of_week, period: entry.period, entries: [] };
+    slot.entries.push(entry);
+    bySlot.set(key, slot);
+  }
+  return [...bySlot.values()]
+    .filter((slot) => slot.entries.length > 1)
+    .sort((a, b) => a.day - b.day || a.period - b.period);
+}
+
+export type TeacherLoad = {
+  total: number;
+  /** Active lessons per weekday, index 0=Sunday .. 6=Saturday. */
+  perDay: number[];
+  teachingDays: number;
+  /** Unoccupied school-week (Sun-Thu) slots within the displayed periods. */
+  freePeriods: number;
+  /** Empty periods between the first and last lesson of a teaching day. */
+  gaps: { day: number; periods: number[] }[];
+  duplicates: DuplicateSlot[];
+};
+
+/** Weekly load, free periods and internal gaps for one teacher's entries. */
+export function teacherLoad(entries: readonly TimetableEntry[]): TeacherLoad {
+  const active = entries.filter((e) => e.status === "active");
+  const perDay = DAYS.map((day) => active.filter((e) => e.day_of_week === day).length);
+  const periodCount = gridPeriods(active, 0).length;
+  const occupiedSchoolSlots = new Set(
+    active
+      .filter((e) => (SCHOOL_DAYS as readonly number[]).includes(e.day_of_week))
+      .map((e) => `${e.day_of_week}:${e.period}`),
+  );
+  const gaps: TeacherLoad["gaps"] = [];
+  for (const day of DAYS) {
+    const periods = [
+      ...new Set(active.filter((e) => e.day_of_week === day).map((e) => e.period)),
+    ].sort((a, b) => a - b);
+    if (periods.length < 2) continue;
+    const empty: number[] = [];
+    for (let period = periods[0]! + 1; period < periods[periods.length - 1]!; period += 1) {
+      if (!periods.includes(period)) empty.push(period);
+    }
+    if (empty.length) gaps.push({ day, periods: empty });
+  }
+  return {
+    total: active.length,
+    perDay,
+    teachingDays: perDay.filter((count) => count > 0).length,
+    freePeriods: SCHOOL_DAYS.length * periodCount - occupiedSchoolSlots.size,
+    gaps,
+    duplicates: duplicateSlots(active),
+  };
+}
+
+export type NextLesson = { entry: TimetableEntry; dayOffset: number };
+
+/**
+ * The next lesson from `day`/`minutes` (local clock): today's remaining
+ * timed lessons first, then the earliest lesson of the next teaching
+ * day within the coming week. Untimed lessons today cannot be ordered
+ * against the clock, so they only surface from tomorrow onwards.
+ */
+export function nextLesson(
+  entries: readonly TimetableEntry[],
+  day: number,
+  minutes: number,
+): NextLesson | null {
+  const active = entries.filter((e) => e.status === "active");
+  const startMinutes = (entry: TimetableEntry) =>
+    entry.starts_at
+      ? Number(entry.starts_at.slice(0, 2)) * 60 + Number(entry.starts_at.slice(3, 5))
+      : null;
+  const byTimeThenPeriod = (a: TimetableEntry, b: TimetableEntry) =>
+    (startMinutes(a) ?? Number.MAX_SAFE_INTEGER) - (startMinutes(b) ?? Number.MAX_SAFE_INTEGER) ||
+    a.period - b.period;
+  const today = active
+    .filter((e) => e.day_of_week === day && (startMinutes(e) ?? -1) > minutes)
+    .sort(byTimeThenPeriod);
+  if (today[0]) return { entry: today[0], dayOffset: 0 };
+  for (let offset = 1; offset <= 7; offset += 1) {
+    const upcoming = active
+      .filter((e) => e.day_of_week === (day + offset) % 7)
+      .sort(byTimeThenPeriod);
+    if (upcoming[0]) return { entry: upcoming[0], dayOffset: offset };
+  }
+  return null;
+}
+
+export type TeacherPickerStaff = {
+  id: string;
+  branch_id: string | null;
+  staff_type: string;
+  status: string;
+};
+
+/**
+ * Teacher-picker rows under type/branch filters. The current selection
+ * always stays listed, so filtering or switching term never silently
+ * drops the chosen teacher; inactive staff stay only while they still
+ * teach in the term, and org-wide staff (branch_id null) match every
+ * branch filter.
+ */
+export function teacherPickerRows<T extends TeacherPickerStaff>(
+  staff: readonly T[],
+  entries: readonly TimetableEntry[],
+  filter: { type: string; branchId: string; selectedId: string },
+): T[] {
+  return staff.filter((row) => {
+    const teaching = entries.some((e) => e.teacher_staff_id === row.id);
+    if (row.status !== "active" && !teaching && row.id !== filter.selectedId) return false;
+    if (row.id === filter.selectedId) return true;
+    if (filter.type && row.staff_type !== filter.type) return false;
+    if (filter.branchId && row.branch_id !== null && row.branch_id !== filter.branchId)
+      return false;
+    return true;
+  });
 }
