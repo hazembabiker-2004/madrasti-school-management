@@ -1,0 +1,180 @@
+// Salvaged PR #46 responsive shell and dense sticky tables,
+// notebook-adapted: register-cover thumb bar, drawer index mounted
+// only while open, pinned table head/foot/first column, RTL-safe
+// pagination. Source assertions pin the shell geometry jsdom cannot
+// lay out; table and pagination render for real.
+import { readFileSync } from "node:fs";
+
+import { render, screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+
+import {
+  Pagination,
+  PaginationContent,
+  PaginationEllipsis,
+  PaginationItem,
+  PaginationLink,
+  PaginationNext,
+  PaginationPrevious,
+} from "@/components/ui/pagination";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableFooter,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import "@/lib/i18n";
+import { ar } from "@/locales/ar";
+import { en } from "@/locales/en";
+
+const read = (path: string) => readFileSync(path, "utf8");
+
+describe("dense sticky register table", () => {
+  it("scrolls inside its sheet with pinned head, foot and first column", () => {
+    const { container } = render(
+      <Table stickyFirstColumn aria-label="كشف الشعبة">
+        <TableHeader>
+          <TableRow>
+            <TableHead>الطالب</TableHead>
+            <TableHead>المعدل</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          <TableRow>
+            <TableCell>أحمد</TableCell>
+            <TableCell>90</TableCell>
+          </TableRow>
+        </TableBody>
+        <TableFooter>
+          <TableRow>
+            <TableCell>المجموع</TableCell>
+            <TableCell>90</TableCell>
+          </TableRow>
+        </TableFooter>
+      </Table>,
+    );
+    const region = screen.getByRole("region", { name: "كشف الشعبة" });
+    expect(region).toHaveAttribute("tabindex", "0");
+    expect(region.className).toContain("max-h-[70dvh]");
+    expect(region.className).toContain("overscroll-contain");
+    expect(region.className).toContain("print:max-h-none");
+    const table = container.querySelector("table");
+    expect(table?.className).toContain("tabular-nums");
+    expect(table?.className).toContain("[&_td:first-child]:sticky");
+    expect(table?.className).toContain("[&_td:first-child]:start-0");
+    expect(container.querySelector("thead")?.className).toContain("[&_th]:sticky");
+    expect(container.querySelector("thead")?.className).toContain("border-brass/50");
+    expect(container.querySelector("tfoot")?.className).toContain("[&_td]:bottom-0");
+    expect(screen.getByText("أحمد")).toBeInTheDocument();
+  });
+
+  it("leaves the first column unpinned unless asked", () => {
+    const { container } = render(
+      <Table>
+        <TableBody>
+          <TableRow>
+            <TableCell>سارة</TableCell>
+          </TableRow>
+        </TableBody>
+      </Table>,
+    );
+    expect(container.querySelector("table")?.className).not.toContain("first-child]:sticky");
+  });
+});
+
+describe("thumb pagination", () => {
+  it("wraps, keeps 44px targets and mirrors chevrons in RTL", () => {
+    const { container } = render(
+      <Pagination>
+        <PaginationContent>
+          <PaginationItem>
+            <PaginationPrevious href="#" />
+          </PaginationItem>
+          <PaginationItem>
+            <PaginationLink href="#" isActive>
+              2
+            </PaginationLink>
+          </PaginationItem>
+          <PaginationItem>
+            <PaginationEllipsis />
+          </PaginationItem>
+          <PaginationItem>
+            <PaginationNext href="#" />
+          </PaginationItem>
+        </PaginationContent>
+      </Pagination>,
+    );
+    const active = screen.getByRole("link", { name: "2" });
+    expect(active).toHaveAttribute("aria-current", "page");
+    expect(active.className).toContain("min-h-11");
+    expect(active.className).toContain("border-brass");
+    const previous = screen.getByRole("link", { name: "Go to previous page" });
+    expect(previous.className).toContain("ps-2.5");
+    expect(previous.className).not.toContain("pl-2.5");
+    expect(container.innerHTML).toContain("rtl:-scale-x-100");
+    expect(container.querySelector("ul")?.className).toContain("flex-wrap");
+  });
+});
+
+describe("responsive register shell", () => {
+  const shell = read("src/components/app/AppShell.tsx");
+
+  it("has three bands: thumb bar, icon rail and full index", () => {
+    expect(shell).toContain("function SidebarBody");
+    expect(shell).toContain("const primaryNav");
+    expect(shell).toContain("md:grid-cols-[4.75rem_minmax(0,1fr)]");
+    expect(shell).toContain("lg:grid-cols-[17rem_minmax(0,1fr)]");
+    expect(shell).toContain("fixed inset-x-0 bottom-0");
+    expect(shell).toContain("md:hidden print:hidden");
+    expect(shell).toContain("border-brass/60 bg-sidebar");
+    expect(shell).toContain("pb-[calc(6rem+env(safe-area-inset-bottom))]");
+    expect(shell).toContain('aria-label={t("nav.primary")}');
+    expect(shell).toContain('aria-label={t("nav.index")}');
+    expect(shell).not.toContain("backdrop-blur");
+    expect(shell).not.toContain("bg-gradient");
+    expect(shell).not.toContain("rounded-3xl");
+  });
+
+  it("mounts the drawer only while open and closes it on Escape/navigation", () => {
+    expect(shell).toContain("{drawerOpen ? (");
+    expect(shell).toContain('event.key === "Escape"');
+    expect(shell).toContain("useEffect(() => setDrawerOpen(false), [pathname])");
+    expect(shell).toContain("aria-expanded={drawerOpen}");
+    expect(shell).not.toContain("aria-hidden={!drawerOpen}");
+    expect(shell).toContain("w-[min(19rem,88vw)]");
+    expect(shell).toContain("start-0");
+  });
+
+  it("treats the drawer as a modal: focus trap, focus return, breakpoint close", () => {
+    expect(shell).toContain('role="dialog"');
+    expect(shell).toContain('aria-modal="true"');
+    // Tab wraps inside the drawer instead of reaching the covered page.
+    expect(shell).toContain('event.key !== "Tab"');
+    expect(shell).toContain("last.focus()");
+    expect(shell).toContain("first.focus()");
+    // Closing returns focus to the index button that opened it.
+    expect(shell).toContain("drawerTriggerRef.current?.focus()");
+    expect(shell.match(/onClick=\{openDrawer\}/g)).toHaveLength(2);
+    // The backdrop is pointer-only; keyboard users use Escape/close.
+    expect(shell).toContain("tabIndex={-1}");
+    // Widening past the drawer breakpoint closes it and frees scroll.
+    expect(shell).toContain('matchMedia("(min-width: 1024px)")');
+  });
+
+  it("keeps short thumb labels and index names in both locales", () => {
+    for (const locale of [ar, en]) {
+      expect(locale.nav.index.length).toBeGreaterThan(0);
+      expect(locale.nav.primary.length).toBeGreaterThan(0);
+      expect(locale.nav.dashboardShort.length).toBeGreaterThan(0);
+      expect(locale.nav.studentsShort.length).toBeGreaterThan(0);
+      expect(locale.nav.attendanceShort.length).toBeGreaterThan(0);
+      expect(locale.nav.feesShort.length).toBeGreaterThan(0);
+    }
+    expect(ar.nav.index).toBe("فهرس الدفتر");
+    expect(read("src/components/app/Brand.tsx")).toContain("hideTextOnTablet");
+    expect(read("src/routes/org/grades.tsx")).toContain("<Table stickyFirstColumn>");
+  });
+});

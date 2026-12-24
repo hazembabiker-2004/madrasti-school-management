@@ -3,7 +3,7 @@ import { extendTailwindMerge } from "tailwind-merge";
 
 // The radius tokens from tailwind.config.ts, so a caller's rounded-* class replaces a part's own.
 const twMerge = extendTailwindMerge({
-  extend: { theme: { borderRadius: ["control", "card", "hero"] } },
+  extend: { theme: { radius: ["control", "card", "hero"] } },
 });
 
 // NativeWind applies conflicting utilities in stylesheet order, not className order.

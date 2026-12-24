@@ -22,108 +22,12 @@
 set -u
 : "${DATABASE_URL:?DATABASE_URL is required (throwaway Postgres only)}"
 
-# Destination guard, part 1 (VULN-1): libpq honours alternate
-# destination parameters that bypass the authority host checked below,
-# so refuse them outright instead of trying to validate a second,
-# hidden destination. The authority (or keyword host=) is the only
-# destination this gate accepts:
-#   - ?host= / ?hostaddr= / ?service= in a URI query (percent-decoded
-#     before matching, so ?%68ost= cannot slip past),
-#   - hostaddr= / service= in a keyword connection string (libpq
-#     keyword names are case-insensitive and allow whitespace around
-#     '=', so HOSTADDR = ... is refused too),
-#   - PGSERVICE in the environment (a service file can point anywhere),
-#   - a non-local PGHOST / PGHOSTADDR in the environment (they take
-#     effect whenever the connection string omits a host).
-db_query=""
-case "$DATABASE_URL" in
-*://*\?*) db_query="${DATABASE_URL#*\?}" ;;
-esac
-if [ -n "$db_query" ]; then
-  db_query_decoded="$(printf '%s' "$db_query" | sed 's/%\([0-9a-fA-F][0-9a-fA-F]\)/\\x\1/g')"
-  db_query_decoded="$(printf '%b' "$db_query_decoded" | tr '[:upper:]' '[:lower:]')"
-  case "&$db_query_decoded" in
-  *"&host="* | *"&hostaddr="* | *"&service="*)
-    echo "ci-db: refusing host/hostaddr/service in the DATABASE_URL query: the checked authority host must be the only destination" >&2
-    exit 1
-    ;;
-  esac
-fi
-case "$DATABASE_URL" in
-*://*) ;;
-*)
-  # Keyword form: match hostaddr/service the way libpq parses them —
-  # any letter case, whitespace around '=' — or HOSTADDR = <addr>
-  # would slip a second destination past this guard.
-  if printf '%s' "$DATABASE_URL" |
-    grep -qiE '(^|[[:space:]])(hostaddr|service)[[:space:]]*='; then
-    echo "ci-db: refusing hostaddr=/service= in DATABASE_URL: the checked host must be the only destination" >&2
-    exit 1
-  fi
-  ;;
-esac
-if [ -n "${PGSERVICE:-}" ]; then
-  echo "ci-db: refusing PGSERVICE: a libpq service file can redirect this gate to an unchecked host; unset it" >&2
-  exit 1
-fi
-for db_env_host in "${PGHOST:-}" "${PGHOSTADDR:-}"; do
-  case "$(printf '%s' "$db_env_host" | tr '[:upper:]' '[:lower:]')" in
-  "" | localhost | 127.0.0.1 | ::1 | postgres | host.docker.internal | /*) ;;
-  *)
-    echo "ci-db: refusing non-local PGHOST/PGHOSTADDR '$db_env_host': unset it or point it at the throwaway local Postgres" >&2
-    exit 1
-    ;;
-  esac
-done
-
-# Destination guard: this gate applies every migration, so a DATABASE_URL
-# pointed at a Supabase project (the live one included) must never run.
-# Supabase hosts are refused outright; any other non-local host needs the
-# explicit CI_DB_ALLOW_NONLOCAL=1 override for a throwaway instance.
-db_host=""
-case "$DATABASE_URL" in
-*://*)
-  db_authority="${DATABASE_URL#*://}"
-  db_authority="${db_authority%%/*}"
-  db_authority="${db_authority%%\?*}"
-  db_authority="${db_authority##*@}"
-  case "$db_authority" in
-  \[*\]*)
-    db_host="${db_authority%%\]*}"
-    db_host="${db_host#\[}"
-    ;;
-  *) db_host="${db_authority%%:*}" ;;
-  esac
-  ;;
-*)
-  # Keyword form: extract host= with the same normalization libpq
-  # applies (any letter case, whitespace around '=', optional quoted
-  # value), taking the last occurrence as libpq does, so HOST = <host>
-  # is checked instead of reading as "no host".
-  db_host="$(printf '%s' "$DATABASE_URL" | tr '[:upper:]' '[:lower:]' |
-    sed -nE "s/.*(^|[[:space:]])host[[:space:]]*=[[:space:]]*'?([^[:space:]']*).*/\2/p")"
-  ;;
-esac
-db_host="$(printf '%s' "$db_host" | tr '[:upper:]' '[:lower:]')"
-case "$db_host" in
-*,*)
-  echo "ci-db: refusing multi-host DATABASE_URL '$db_host': exactly one checked destination is allowed" >&2
-  exit 1
-  ;;
-esac
-case "$db_host" in
-supabase.co | *.supabase.co | pooler.supabase.com | *.pooler.supabase.com)
-  echo "ci-db: refusing Supabase host '$db_host': this gate applies migrations and must only run on a throwaway Postgres, never a Supabase project" >&2
-  exit 1
-  ;;
-"" | localhost | 127.0.0.1 | ::1 | postgres | host.docker.internal | /* | %2f*) ;;
-*)
-  if [ "${CI_DB_ALLOW_NONLOCAL:-}" != "1" ]; then
-    echo "ci-db: refusing non-local host '$db_host': point DATABASE_URL at a throwaway local Postgres, or set CI_DB_ALLOW_NONLOCAL=1 for a throwaway remote instance" >&2
-    exit 1
-  fi
-  ;;
-esac
+# Destination guard (shared with ci-rollback.sh): refuses Supabase and
+# non-local hosts and every libpq alternate-destination parameter, so
+# this gate can only ever apply migrations to a throwaway Postgres.
+DB_GUARD_PREFIX="ci-db"
+DB_GUARD_ALLOW_NONLOCAL=1
+. "$(dirname "$0")/db-guard.sh"
 
 command -v psql >/dev/null 2>&1 || {
   echo "ci-db: psql not found on PATH" >&2

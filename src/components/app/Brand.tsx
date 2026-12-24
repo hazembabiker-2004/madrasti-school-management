@@ -33,12 +33,21 @@ export function BrandMark({ className }: { className?: string }) {
   );
 }
 
-export function Brand({ className, subtitle }: { className?: string; subtitle?: string }) {
+export function Brand({
+  className,
+  subtitle,
+  hideTextOnTablet = false,
+}: {
+  className?: string;
+  subtitle?: string;
+  /** Tablet icon rail: keep only the register mark between md and lg. */
+  hideTextOnTablet?: boolean;
+}) {
   const { t } = useTranslation();
   return (
     <div className={cn("flex min-w-0 items-center gap-3", className)}>
       <BrandMark />
-      <div className="min-w-0">
+      <div className={cn("min-w-0", hideTextOnTablet && "md:max-lg:hidden")}>
         <div className="truncate text-base font-bold leading-tight">{t("common.appName")}</div>
         <div className="truncate text-xs opacity-70">{subtitle ?? t("common.tagline")}</div>
       </div>

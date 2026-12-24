@@ -1210,7 +1210,7 @@ function Results({ orgId, sectionId, setSectionId, termId, setTermId }: PickerPr
               </p>
             </div>
           </div>
-          <Table>
+          <Table stickyFirstColumn>
             <TableHeader>
               <TableRow>
                 <TableHead>{t("grades.subject")}</TableHead>
@@ -1270,7 +1270,7 @@ function Results({ orgId, sectionId, setSectionId, termId, setTermId }: PickerPr
             formatPercent={(value) => fmtPercent(value, lang, 0)}
           />
           <TableCard>
-            <Table>
+            <Table stickyFirstColumn>
               <TableHeader>
                 <TableRow>
                   <TableHead className="w-20">{t("grades.rank")}</TableHead>
