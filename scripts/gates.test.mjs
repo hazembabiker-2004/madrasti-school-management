@@ -1601,6 +1601,39 @@ describe("pre-commit hook and CI pins (secret-scan stage 1)", () => {
     assert.equal(runHook(root).status, 0, "clean staged blob passes despite dirty worktree");
   });
 
+  it("rejects a secret-like value hiding in a *.env.example comment", () => {
+    // Comments used to pass unchecked, so a value pasted into one
+    // depended entirely on gitleaks being installed. Dummy values
+    // are assembled, never written as token-shaped literals.
+    const dummies = [
+      "# FAKE_KEY=dummy-value\nEXAMPLE_NAME=\n",
+      `  # token: ${"d".repeat(16)}\nEXAMPLE_NAME=\n`,
+      `# see https://user:${"p".repeat(12)}@example.invalid/\nEXAMPLE_NAME=\n`,
+      `# ${"sbp" + "_"}${"x".repeat(20)}\nEXAMPLE_NAME=\n`,
+      `# ${"x".repeat(40)}\nEXAMPLE_NAME=\n`,
+    ];
+    for (const path of [".env.example", "expo/.env.example"]) {
+      for (const body of dummies) {
+        const root = gitRepo({ [path]: body });
+        const { status, output } = runHook(root);
+        assert.notEqual(status, 0, `${path} comment value must be rejected`);
+        assert.match(output, /comments hold guidance only/);
+        assert.doesNotMatch(output, /dummy-value|xxxx|pppp|dddd/, "the value must never print");
+      }
+    }
+    // Ordinary guidance still passes: prose naming secret keys with
+    // no value, file paths, and the repository's own example files
+    // staged exactly as they stand.
+    const clean = gitRepo({
+      ".env.example":
+        "# A secret/service-role key must never appear here.\n" +
+        "# See src/lib/captcha.ts and expo/lib/madrasti/captcha.ts.\nEXAMPLE_NAME=\n",
+      "expo/.env.example": readFileSync(join(here, "..", "expo", ".env.example"), "utf8"),
+      "web/.env.example": readFileSync(join(here, "..", ".env.example"), "utf8"),
+    });
+    assert.equal(runHook(clean).status, 0);
+  });
+
   it("rejects a typechange turning a tracked .env symlink into a file", () => {
     const root = fixture({ "target.txt": "x\n" });
     const git = (args) => spawnSync("git", args, { cwd: root, encoding: "utf8" });
