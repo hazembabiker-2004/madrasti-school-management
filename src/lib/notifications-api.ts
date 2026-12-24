@@ -1,0 +1,118 @@
+import { queryOptions } from "@tanstack/react-query";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import { supabase } from "@/integrations/supabase/client";
+import type {
+  AdvancedReport,
+  AppNotification,
+  BroadcastInput,
+  NotificationFilter,
+  ReportKind,
+  SearchHit,
+} from "@/lib/notifications";
+import { unwrap } from "@/lib/session";
+
+// Generated Database types predate phase 12; shapes live in
+// lib/notifications.ts and the database (RLS + RPC guards) stays the
+// authority for visibility and branch scope.
+const db = supabase as unknown as SupabaseClient;
+
+export function notificationsOptions(orgId: string, filter: NotificationFilter, limit = 100) {
+  return queryOptions({
+    queryKey: ["org", orgId, "notifications", filter, limit],
+    queryFn: async () =>
+      unwrap(
+        await db.rpc("my_notifications", {
+          _org: orgId,
+          _filter: filter,
+          _limit: limit,
+          _offset: 0,
+        }),
+      ) as AppNotification[],
+    staleTime: 15_000,
+  });
+}
+
+export function unreadNotificationsOptions(orgId: string) {
+  return queryOptions({
+    queryKey: ["org", orgId, "notifications", "unread-count"],
+    queryFn: async () =>
+      Number(unwrap(await db.rpc("my_unread_notifications", { _org: orgId })) ?? 0),
+    staleTime: 15_000,
+    refetchInterval: 60_000,
+  });
+}
+
+export async function setNotificationState(
+  notificationId: string,
+  read: boolean | null,
+  archived: boolean | null,
+): Promise<void> {
+  unwrap(
+    await db.rpc("set_notification_state", {
+      _notification: notificationId,
+      _read: read,
+      _archived: archived,
+    }),
+  );
+}
+
+export async function markAllNotificationsRead(orgId: string): Promise<number> {
+  return Number(unwrap(await db.rpc("mark_all_notifications_read", { _org: orgId })) ?? 0);
+}
+
+/** Idempotent on the server; safe to call when the center opens. */
+export async function generateDueInvoiceNotifications(orgId: string): Promise<number> {
+  return Number(unwrap(await db.rpc("generate_due_invoice_notifications", { _org: orgId })) ?? 0);
+}
+
+export async function sendBroadcast(orgId: string, input: BroadcastInput): Promise<string> {
+  return unwrap(
+    await db.rpc("send_notification", {
+      _org: orgId,
+      _audience: input.audience,
+      _branch: input.audience === "branch" ? input.branchId : null,
+      _membership: null,
+      _role: null,
+      _title_ar: input.titleAr.trim(),
+      _title_en: input.titleEn.trim(),
+      _body_ar: input.bodyAr.trim() || null,
+      _body_en: input.bodyEn.trim() || null,
+      _severity: input.severity,
+      _link_path: null,
+    }),
+  ) as string;
+}
+
+export function globalSearchOptions(orgId: string, query: string) {
+  return queryOptions({
+    queryKey: ["search", orgId, query],
+    queryFn: async () =>
+      unwrap(await db.rpc("global_search", { _org: orgId, _q: query, _limit: 30 })) as SearchHit[],
+    enabled: query.trim().length >= 2,
+    staleTime: 10_000,
+  });
+}
+
+export function advancedReportOptions(
+  orgId: string,
+  kind: ReportKind,
+  from: string,
+  to: string,
+  branchId: string,
+) {
+  return queryOptions({
+    queryKey: ["org", orgId, "reports", kind, from, to, branchId],
+    queryFn: async () =>
+      unwrap(
+        await db.rpc("advanced_report", {
+          _org: orgId,
+          _kind: kind,
+          _from: from,
+          _to: to,
+          _branch: branchId || null,
+        }),
+      ) as AdvancedReport,
+    staleTime: 30_000,
+  });
+}

@@ -1,6 +1,7 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
   Award,
+  BarChart3,
   Bell,
   BookOpen,
   Building2,
@@ -21,7 +22,6 @@ import {
   Plus,
   ScrollText,
   School,
-  Search,
   Settings2,
   ShieldCheck,
   Sun,
@@ -32,6 +32,8 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Brand } from "@/components/app/Brand";
+import { CommandSearch } from "@/components/app/CommandSearch";
+import { NotificationCenter } from "@/components/app/NotificationCenter";
 import { OrgSwitcher } from "@/components/org/OrgSwitcher";
 import { Button } from "@/components/ui/button";
 import { usePrefs } from "@/lib/prefs";
@@ -95,6 +97,8 @@ export function AppShell({
         { to: "/org/grades", key: "nav.grades", icon: Award },
         { to: "/org/timetable", key: "nav.timetable", icon: CalendarDays },
         { to: "/org/fees", key: "nav.fees", icon: Wallet },
+        { to: "/org/reports", key: "nav.reports", icon: BarChart3 },
+        { to: "/org/notifications", key: "nav.notifications", icon: Bell },
         { to: "/org/registration", key: "nav.registration", icon: Hash },
         { to: "/org/subscription", key: "nav.subscription", icon: CreditCard },
         { to: "/org/audit", key: "nav.audit", icon: ScrollText },
@@ -148,25 +152,9 @@ export function AppShell({
 
       <div className="min-w-0">
         <header className="sticky top-0 z-20 flex items-center gap-2 border-b bg-background/85 px-4 py-3 backdrop-blur sm:px-6">
-          <button
-            type="button"
-            disabled
-            title={`${t("common.search")} · ${t("common.soon")}`}
-            className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-xl border bg-card px-3 text-sm text-muted-foreground sm:max-w-md"
-          >
-            <Search className="size-4 shrink-0" aria-hidden />
-            <span className="truncate">{t("common.search")}</span>
-            <kbd
-              className="ms-auto hidden rounded border bg-muted px-1.5 text-[11px] sm:inline"
-              dir="ltr"
-            >
-              ⌘K
-            </kbd>
-          </button>
+          <CommandSearch />
           <div className="ms-auto flex items-center gap-1">
-            <Button variant="ghost" size="icon" disabled aria-label={t("common.notifications")}>
-              <Bell className="size-5" aria-hidden />
-            </Button>
+            <NotificationCenter />
             <Button variant="ghost" size="icon" disabled aria-label={t("common.help")}>
               <CircleHelp className="size-5" aria-hidden />
             </Button>

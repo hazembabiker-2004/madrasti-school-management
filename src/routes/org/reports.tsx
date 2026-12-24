@@ -1,0 +1,254 @@
+import { useQuery } from "@tanstack/react-query";
+import { createFileRoute } from "@tanstack/react-router";
+import { BarChart3, Download, Printer } from "lucide-react";
+import { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
+
+import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
+import { RequireOrg } from "@/components/org/RequireOrg";
+import { FilterSelect, TableCard, TextField } from "@/components/school/shared";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Progress } from "@/components/ui/progress";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { errorKey } from "@/lib/errors";
+import {
+  downloadCsv,
+  REPORT_COLUMNS,
+  REPORT_KINDS,
+  REPORT_PERMS,
+  reportCsv,
+  reportTotals,
+  validateReportRange,
+  type ReportKind,
+} from "@/lib/notifications";
+import { advancedReportOptions } from "@/lib/notifications-api";
+import { ORG_PERMS } from "@/lib/org";
+import { branchesOptions } from "@/lib/org-api";
+import { usePrefs } from "@/lib/prefs";
+import { useOrgPerms } from "@/lib/session";
+
+export const Route = createFileRoute("/org/reports")({
+  head: () => ({ meta: [{ title: "التقارير المتقدمة | مدرستي" }] }),
+  component: ReportsPage,
+});
+
+function ReportsPage() {
+  const { t } = useTranslation();
+  return (
+    <RequireOrg
+      title={t("reports.title")}
+      subtitle={t("reports.subtitle")}
+      perm={ORG_PERMS.reportsView}
+    >
+      {(orgId) => <Reports orgId={orgId} />}
+    </RequireOrg>
+  );
+}
+
+function isoDaysAgo(days: number): string {
+  const date = new Date();
+  date.setDate(date.getDate() - days);
+  return date.toISOString().slice(0, 10);
+}
+
+const NUMERIC_TOTALS: Record<ReportKind, readonly string[]> = {
+  attendance: ["marked", "present", "absent", "late", "excused"],
+  grades: ["assessments", "scored", "absent", "excused"],
+  finance: ["invoiced_total", "collected_total", "outstanding_total", "overdue_total"],
+  admissions: ["applications", "enrolled"],
+};
+
+function Reports({ orgId }: { orgId: string }) {
+  const { t } = useTranslation();
+  const { lang } = usePrefs();
+  const perms = useOrgPerms(orgId);
+  const [kind, setKind] = useState<ReportKind>("attendance");
+  const [from, setFrom] = useState(isoDaysAgo(90));
+  const [to, setTo] = useState(isoDaysAgo(0));
+  const [branchId, setBranchId] = useState("");
+
+  const rangeProblem = validateReportRange(from, to);
+  const canKind = perms.can(REPORT_PERMS[kind]);
+  const canExport = perms.can(ORG_PERMS.reportsExport);
+  const branches = useQuery(branchesOptions(orgId));
+  const report = useQuery({
+    ...advancedReportOptions(orgId, kind, from, to, branchId),
+    enabled: !rangeProblem && canKind,
+  });
+
+  const columns = REPORT_COLUMNS[kind];
+  const rows = useMemo(() => report.data?.rows ?? [], [report.data]);
+  const totals = useMemo(() => reportTotals(rows, NUMERIC_TOTALS[kind]), [rows, kind]);
+  const numberFormat = useMemo(
+    () => new Intl.NumberFormat(lang === "en" ? "en-GB" : "ar-EG", { maximumFractionDigits: 2 }),
+    [lang],
+  );
+
+  const formatCell = (column: string, value: string | number | null) => {
+    if (value === null || value === undefined) return "—";
+    if (column === "status") return t(`reports.enrollmentStatus.${value}`, String(value));
+    if (typeof value === "number") {
+      return column.endsWith("_pct")
+        ? `${numberFormat.format(value)}٪`
+        : numberFormat.format(value);
+    }
+    return value;
+  };
+
+  const exportCsv = () => {
+    const headers = new Map(columns.map((c) => [c, t(`reports.columns.${c}`)]));
+    downloadCsv(`madrasti-${kind}-${from}-${to}.csv`, reportCsv(rows, columns, headers));
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="space-y-4 print:hidden">
+        <Tabs value={kind} onValueChange={(value) => setKind(value as ReportKind)}>
+          <TabsList aria-label={t("reports.kind")} className="flex-wrap">
+            {REPORT_KINDS.map((value) => (
+              <TabsTrigger key={value} value={value}>
+                {t(`reports.kinds.${value}`)}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+        <div className="grid items-end gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <TextField
+            id="report-from"
+            type="date"
+            label={t("reports.from")}
+            value={from}
+            onChange={setFrom}
+            {...(rangeProblem ? { error: t(`reports.validation.${rangeProblem}`) } : {})}
+          />
+          <TextField
+            id="report-to"
+            type="date"
+            label={t("reports.to")}
+            value={to}
+            onChange={setTo}
+          />
+          <FilterSelect
+            label={t("reports.branch")}
+            value={branchId || "__all__"}
+            onChange={(value) => setBranchId(value === "__all__" ? "" : value)}
+            className="w-full"
+            options={[
+              { value: "__all__", label: t("reports.allBranches") },
+              ...(branches.data ?? [])
+                .filter((branch) => branch.status !== "archived")
+                .map((branch) => ({ value: branch.id, label: branch.name })),
+            ]}
+          />
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={!canExport || rows.length === 0}
+              onClick={exportCsv}
+            >
+              <Download className="size-4" aria-hidden />
+              {t("reports.exportCsv")}
+            </Button>
+            <Button type="button" variant="outline" onClick={() => window.print()}>
+              <Printer className="size-4" aria-hidden />
+              {t("reports.print")}
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      {!canKind ? (
+        <Alert>
+          <BarChart3 className="size-4" aria-hidden />
+          <AlertDescription>{t("reports.kindForbidden")}</AlertDescription>
+        </Alert>
+      ) : report.isLoading ? (
+        <LoadingState />
+      ) : report.isError ? (
+        <ErrorState title={t(errorKey(report.error))} onRetry={() => void report.refetch()} />
+      ) : rows.length === 0 ? (
+        <EmptyState title={t("reports.empty")} hint={t("reports.emptyHint")} />
+      ) : (
+        <>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {NUMERIC_TOTALS[kind].map((column) => (
+              <Card key={column}>
+                <CardContent className="space-y-1 p-5">
+                  <p className="text-xs font-medium text-muted-foreground">
+                    {t(`reports.columns.${column}`)}
+                  </p>
+                  <p className="text-2xl font-bold tabular-nums">
+                    {numberFormat.format(totals.get(column) ?? 0)}
+                  </p>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+
+          {kind === "attendance" ? (
+            <Card>
+              <CardContent className="space-y-3 p-5">
+                {rows.slice(0, 12).map((row, index) => {
+                  const pct = typeof row["attendance_pct"] === "number" ? row["attendance_pct"] : 0;
+                  return (
+                    <div key={index} className="space-y-1">
+                      <div className="flex items-center justify-between text-sm">
+                        <span className="font-medium">
+                          {String(row["branch_name"] ?? "")} · {String(row["section_name"] ?? "")}
+                        </span>
+                        <span className="tabular-nums text-muted-foreground">
+                          {numberFormat.format(pct)}٪
+                        </span>
+                      </div>
+                      <Progress
+                        value={Math.min(Math.max(pct, 0), 100)}
+                        aria-label={t("reports.columns.attendance_pct")}
+                      />
+                    </div>
+                  );
+                })}
+              </CardContent>
+            </Card>
+          ) : null}
+
+          <TableCard>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  {columns.map((column) => (
+                    <TableHead key={column} className="text-start">
+                      {t(`reports.columns.${column}`)}
+                    </TableHead>
+                  ))}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((row, index) => (
+                  <TableRow key={index}>
+                    {columns.map((column) => (
+                      <TableCell key={column} className="tabular-nums">
+                        {formatCell(column, row[column] ?? null)}
+                      </TableCell>
+                    ))}
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableCard>
+          <p className="text-xs text-muted-foreground print:hidden">{t("reports.scopeNote")}</p>
+        </>
+      )}
+    </div>
+  );
+}
