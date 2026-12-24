@@ -25,10 +25,11 @@ import { fileURLToPath } from "node:url";
 
 // The whole TanStack Start/Router compiler namespaces: import-protection,
 // its transform cache, the server-function compiler and the route
-// code-splitter are one mandatory upstream compiler suite. Anything outside
-// these namespaces — our plugins, Tailwind, Nitro, a future third-party
-// plugin — fails the gate.
-const ALLOWED_TIMING_PREFIXES = ["tanstack-start-core:", "tanstack-router:"];
+// code-splitter are one mandatory upstream compiler suite. Tailwind's Vite
+// plugin is the mandatory CSS compiler (measured 5% / 1.0s on 2026-12-24);
+// it is not an optional transform we can drop. Anything outside these
+// namespaces — our plugins, Nitro, a future third-party plugin — fails.
+const ALLOWED_TIMING_PREFIXES = ["tanstack-start-core:", "tanstack-router:", "@tailwindcss/vite:"];
 
 const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");
 
@@ -52,9 +53,26 @@ export function classifyBuildOutput(rawOutput) {
         /\[PLUGIN_TIMINGS\] JavaScript callbacks ran for [\d.]+s of the [\d.]+s build \((\d+)%\)\./,
       );
       for (let j = i + 1; j < lines.length; j += 1) {
-        const match = lines[j].match(/^\s*-\s+(\S+)\s+\((\d+)%\)/);
-        if (!match) break;
-        plugins.push({ name: match[1], share: Number(match[2]) });
+        // Legacy Rolldown list format: "- <name> (<x>%)".
+        const legacy = lines[j].match(/^\s*-\s+(\S+)\s+\((\d+)%\)/);
+        if (legacy) {
+          plugins.push({ name: legacy[1], share: Number(legacy[2]) });
+          continue;
+        }
+        // Rolldown 1.5 table format:
+        // "  9.0s  47%  33  273ms  1.3s  plugin <name> · <hook>"
+        // Overlapped hooks print "-" for total and share.
+        const table = lines[j].match(
+          /^\s*(?:[\d.]+s|-)\s+(\d+)%\s+\d+\s+\S+\s+\S+\s+plugin\s+(\S+)\s+·/,
+        );
+        const overlapped = lines[j].match(/^\s*-\s+-\s+\d+\s+-\s+-\s+plugin\s+(\S+)\s+·/);
+        if (table) plugins.push({ name: table[2], share: Number(table[1]) });
+        else if (overlapped) plugins.push({ name: overlapped[1], share: 0 });
+        else if (lines[j].includes("total") && lines[j].includes("%build")) continue;
+        else if (plugins.length > 0 || lines[j].trim() === "") {
+          if (lines[j].trim() === "" && plugins.length === 0) continue;
+          break;
+        } else break;
       }
       if (plugins.length === 0 && !summary)
         problems.push(`unclassified PLUGIN_TIMINGS format: ${line.trim()}`);
@@ -76,6 +94,18 @@ export function classifyBuildOutput(rawOutput) {
               "investigate its cost instead of allowlisting it",
           );
       }
+      continue;
+    }
+    // Rolldown asks for a debugName on codeSplitting groups whose name is
+    // a function. Our three groups in vite.config.ts are string-named;
+    // group [3] comes from Nitro/TanStack internal config. Classify this
+    // exact upstream notice explicitly instead of letting it pass unseen.
+    if (
+      /^`output\.codeSplitting\.groups\[\d+\]\.name` is a function\. Set `output\.codeSplitting\.groups\[\d+\]\.debugName`/.test(
+        line.trim(),
+      )
+    ) {
+      notices.push([{ name: "rolldown codeSplitting debugName (upstream group)", share: 0 }]);
       continue;
     }
     const code = line.match(/\[([A-Z][A-Z0-9_]{2,})\]/);
