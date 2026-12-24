@@ -1333,6 +1333,13 @@ export const ar = {
       timePair: "أدخل وقت البدء والانتهاء معاً أو اتركهما فارغين.",
     },
   },
+  dataviz: {
+    empty: "لا بيانات لعرضها في هذا الرسم بعد.",
+    increasedBy: "ارتفع بنسبة",
+    decreasedBy: "انخفض بنسبة",
+    unchanged: "دون تغيير",
+    fromTo: "من {{from}} إلى {{to}}",
+  },
   finance: {
     title: "الرسوم والمالية",
     subtitle:
@@ -1361,6 +1368,13 @@ export const ar = {
       invoices: "فاتورة",
       paidInvoices: "فاتورة مسددة",
       overdueStudents: "طالب متأخر",
+    },
+    charts: {
+      collectionMix: "توزيع التحصيل",
+      outstandingNotOverdue: "متبقٍ غير متأخر",
+      invoiceStatus: "الفواتير حسب الحالة",
+      vsLastMonth: "هذا الشهر مقارنة بالشهر الماضي",
+      monthlyCollected: "المحصّل شهرياً",
     },
     recentInvoices: "أحدث الفواتير",
     recentPayments: "أحدث الدفعات",

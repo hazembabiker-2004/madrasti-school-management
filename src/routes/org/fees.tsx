@@ -15,6 +15,13 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import {
+  CategoryBars,
+  DonutChart,
+  KpiCard,
+  SemanticProgress,
+  type ChartTone,
+} from "@/components/app/charts";
 import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
 import { RequireOrg } from "@/components/org/RequireOrg";
 import { ConfirmAction } from "@/components/org/shared";
@@ -38,7 +45,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import { Progress } from "@/components/ui/progress";
 import { Switch } from "@/components/ui/switch";
 import {
   Table,
@@ -304,6 +310,7 @@ function Fees({ orgId }: { orgId: string }) {
         <Dashboard
           ctx={ctx}
           invoices={yearInvoices}
+          installments={installments.data ?? []}
           payments={yearPayments}
           summary={summary.data}
         />
@@ -356,11 +363,13 @@ function Fees({ orgId }: { orgId: string }) {
 function Dashboard({
   ctx,
   invoices,
+  installments,
   payments,
   summary,
 }: {
   ctx: Ctx;
   invoices: StudentInvoice[];
+  installments: InvoiceInstallment[];
   payments: StudentPayment[];
   summary: (ReturnType<typeof useQuery>["data"] & object) | undefined;
 }) {
@@ -379,76 +388,160 @@ function Dashboard({
     | undefined;
   if (!s || s.invoice_count === 0) return <EmptyState title={t("finance.noData")} />;
   const rate = collectionRate(s);
-  const kpis = [
+  // Real monthly collection series (completed payments only). Months with
+  // no collection between the first and last payment month are real zeros,
+  // so the sparkline never skips a gap and the delta always compares two
+  // consecutive calendar months. The delta appears only when the latest
+  // bucket is the current month and a previous calendar month exists in
+  // the series — no previous period, no delta, never an invented baseline.
+  const byMonth = new Map<string, number>();
+  for (const payment of payments) {
+    if (payment.status !== "completed") continue;
+    const month = payment.received_on.slice(0, 7);
+    if (!/^\d{4}-\d{2}$/.test(month)) continue;
+    byMonth.set(month, (byMonth.get(month) ?? 0) + payment.amount);
+  }
+  const monthIndex = (month: string) =>
+    Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1;
+  const monthKey = (index: number) =>
+    `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, "0")}`;
+  const paymentMonths = [...byMonth.keys()].sort();
+  const monthly: { month: string; total: number }[] = [];
+  if (paymentMonths.length > 0) {
+    const first = monthIndex(paymentMonths[0]!);
+    const last = monthIndex(paymentMonths[paymentMonths.length - 1]!);
+    for (let index = first; index <= last; index += 1) {
+      const month = monthKey(index);
+      monthly.push({ month, total: byMonth.get(month) ?? 0 });
+    }
+  }
+  const currentMonth = monthly[monthly.length - 1];
+  const previousMonth = monthly[monthly.length - 2];
+  const collectedDelta =
+    currentMonth && previousMonth && currentMonth.month === ctx.today.slice(0, 7)
+      ? {
+          current: currentMonth.total,
+          previous: previousMonth.total,
+          label: t("finance.charts.vsLastMonth"),
+        }
+      : undefined;
+  const statusTone: Record<string, ChartTone> = {
+    paid: "success",
+    partially_paid: "warning",
+    issued: "info",
+    overdue: "destructive",
+    draft: "muted",
+    cancelled: "muted",
+  };
+  const displayStatuses = invoices.map((invoice) =>
+    invoiceDisplayStatus(
+      invoice,
+      installments.filter((installment) => installment.invoice_id === invoice.id),
+      ctx.today,
+    ),
+  );
+  const statusCounts = Object.keys(statusTone)
+    .map((status) => ({
+      label: t(`finance.invoiceStatus.${status}`),
+      value: displayStatuses.filter((display) => display === status).length,
+      tone: statusTone[status]!,
+    }))
+    .filter((row) => row.value > 0);
+  const kpis: Parameters<typeof KpiCard>[0][] = [
     {
       label: t("finance.kpi.invoiced"),
       value: money(ctx, s.invoiced_total),
       icon: FileText,
-      sub: `${s.invoice_count} ${t("finance.kpi.invoices")}`,
+      tone: "primary",
+      hint: `${s.invoice_count} ${t("finance.kpi.invoices")}`,
     },
     {
       label: t("finance.kpi.collected"),
       value: money(ctx, s.collected_total),
       icon: HandCoins,
-      sub: `${s.paid_count} ${t("finance.kpi.paidInvoices")}`,
+      tone: "success",
+      hint: `${s.paid_count} ${t("finance.kpi.paidInvoices")}`,
+      sparkline: monthly.map((entry) => entry.total),
+      sparklineLabel: t("finance.charts.monthlyCollected"),
+      sparklineFormatValue: (value) => money(ctx, value),
+      ...(collectedDelta ? { delta: collectedDelta } : {}),
     },
     {
       label: t("finance.kpi.outstanding"),
       value: money(ctx, s.outstanding_total),
       icon: Wallet,
-      sub: "",
+      tone: "warning",
     },
     {
       label: t("finance.kpi.overdue"),
       value: money(ctx, s.overdue_total),
       icon: AlertTriangle,
-      sub: `${s.overdue_students} ${t("finance.kpi.overdueStudents")}`,
+      tone: "destructive",
+      hint: `${s.overdue_students} ${t("finance.kpi.overdueStudents")}`,
     },
     {
       label: t("finance.kpi.discounts"),
       value: money(ctx, s.discount_total),
       icon: BadgePercent,
-      sub: "",
+      tone: "info",
     },
     {
       label: t("finance.kpi.collectionRate"),
       value: rate === null ? "—" : percent(ctx, rate),
       icon: TrendingUp,
-      sub: "",
+      tone: "success",
     },
   ];
   return (
     <div className="space-y-5">
       <div className="notebook-surface ledger-margin grid sm:grid-cols-2 xl:grid-cols-3">
         {kpis.map((kpi) => (
-          <div
+          <KpiCard
             key={kpi.label}
-            className="border-t border-border px-5 py-4 first:border-t-0 sm:[&:nth-child(-n+2)]:border-t-0 sm:even:border-s xl:[&:nth-child(-n+3)]:border-t-0 xl:border-s xl:[&:nth-child(3n+1)]:border-s-0"
-          >
-            <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardTitle className="text-sm font-medium text-muted-foreground">
-                {kpi.label}
-              </CardTitle>
-              <kpi.icon className="size-5 text-primary" aria-hidden />
-            </CardHeader>
-            <CardContent>
-              <p className="text-2xl font-bold tabular-nums">{kpi.value}</p>
-              {kpi.sub ? <p className="text-xs text-muted-foreground">{kpi.sub}</p> : null}
-            </CardContent>
-          </div>
+            {...kpi}
+            locale={ctx.locale}
+            surface="cell"
+            className="border-t border-border first:border-t-0 sm:[&:nth-child(-n+2)]:border-t-0 sm:even:border-s xl:[&:nth-child(-n+3)]:border-t-0 xl:border-s xl:[&:nth-child(3n+1)]:border-s-0"
+          />
         ))}
       </div>
-      {rate !== null ? (
-        <Card>
-          <CardContent className="space-y-2 pt-6">
-            <div className="flex justify-between text-sm">
-              <span>{t("finance.kpi.collectionRate")}</span>
-              <span className="font-semibold tabular-nums">{percent(ctx, rate)}</span>
-            </div>
-            <Progress value={rate} aria-label={t("finance.kpi.collectionRate")} />
-          </CardContent>
-        </Card>
-      ) : null}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <DonutChart
+          title={t("finance.charts.collectionMix")}
+          data={[
+            { label: t("finance.kpi.collected"), value: s.collected_total, tone: "success" },
+            {
+              label: t("finance.charts.outstandingNotOverdue"),
+              value: Math.max(0, s.outstanding_total - s.overdue_total),
+              tone: "warning",
+            },
+            { label: t("finance.kpi.overdue"), value: s.overdue_total, tone: "destructive" },
+          ]}
+          formatValue={(value) => money(ctx, value)}
+          centerLabel={t("finance.kpi.collectionRate")}
+          centerValue={rate === null ? undefined : percent(ctx, rate)}
+          locale={ctx.locale}
+        />
+        <div className="space-y-4">
+          <CategoryBars
+            title={t("finance.charts.invoiceStatus")}
+            data={statusCounts}
+            formatValue={(value) =>
+              new Intl.NumberFormat(ctx.locale === "ar" ? "ar-SD-u-nu-latn" : "en-GB").format(value)
+            }
+            locale={ctx.locale}
+          />
+          {rate !== null ? (
+            <section className="notebook-surface ledger-margin p-5">
+              <SemanticProgress
+                label={t("finance.kpi.collectionRate")}
+                percent={rate}
+                valueText={percent(ctx, rate)}
+              />
+            </section>
+          ) : null}
+        </div>
+      </div>
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader>
