@@ -1,33 +1,33 @@
 {
   "expo": {
-    "name": "Untitled",
-    "slug": "p175131869e944d05a33452afb657e79d",
+    "name": "مدرستي | Madrasti",
+    "slug": "madrasti",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
-    "scheme": "p175131869e944d05a33452afb657e79d",
+    "scheme": "madrasti",
     "platforms": ["ios", "android", "web"],
     "ios": {
       "supportsTablet": false,
       "requireFullScreen": true,
-      "bundleIdentifier": "app.p175131869e944d05a33452afb657e79d"
+      "bundleIdentifier": "app.madrasti.school"
     },
     "web": {
       "bundler": "metro",
       "output": "single"
     },
     "plugins": [
-      "./plugins/lovable-android-min-sdk",
       "expo-router",
       "expo-asset",
       "expo-status-bar",
       "expo-web-browser",
       "expo-image",
-      "expo-font"
+      "expo-font",
+      "expo-secure-store"
     ],
     "android": {
-      "package": "app.p175131869e944d05a33452afb657e79d"
+      "package": "app.madrasti.school"
     }
   }
 }

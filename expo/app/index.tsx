@@ -1,14 +1,17 @@
+import { Redirect } from "expo-router";
 import { View } from "react-native";
 
-import { Text } from "@/components/ui/Text";
+import { StateView } from "@/components/madrasti/ui";
+import { useSession } from "@/lib/madrasti/session";
 
-export default function HomeScreen() {
-  return (
-    <View className="flex-1 items-center justify-center bg-background p-6">
-      <Text variant="title" className="mb-3 text-center">
-        Your app will live here
-      </Text>
-      <Text className="text-center text-muted-foreground">Ask Lovable to build it</Text>
-    </View>
-  );
+export default function Gate() {
+  const { ready, session, locale } = useSession();
+  if (!ready) {
+    return (
+      <View style={{ flex: 1, justifyContent: "center" }}>
+        <StateView locale={locale} kind="loading" />
+      </View>
+    );
+  }
+  return <Redirect href={session ? "/(tabs)" : "/login"} />;
 }

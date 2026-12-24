@@ -1,0 +1,127 @@
+import { useState } from "react";
+import { Text, View } from "react-native";
+
+import { Card, Chip, rtl, Screen, StateView, styles } from "@/components/madrasti/ui";
+import {
+  fetchResults,
+  fetchSections,
+  fetchStudentNames,
+  fetchSubjects,
+  fetchTerms,
+} from "@/lib/madrasti/api";
+import { t } from "@/lib/madrasti/i18n";
+import { averagePercent, competitiveRanks, formatNumber, gradeBand } from "@/lib/madrasti/logic";
+import { useSession } from "@/lib/madrasti/session";
+import { useAsync } from "@/lib/madrasti/use-async";
+
+export default function ResultsScreen() {
+  const { org, locale, can } = useSession();
+  const dir = rtl(locale);
+  const orgId = org?.organization_id ?? "";
+  const [sectionId, setSectionId] = useState("");
+
+  const base = useAsync(async () => {
+    if (!orgId) return null;
+    const [terms, sections, subjects, names] = await Promise.all([
+      fetchTerms(orgId),
+      fetchSections(orgId),
+      fetchSubjects(orgId),
+      fetchStudentNames(orgId),
+    ]);
+    return { terms, sections, subjects, names };
+  }, [orgId]);
+
+  const term = base.data?.terms.find((row) => row.status === "active") ?? base.data?.terms[0];
+  const results = useAsync(
+    async () => (orgId && sectionId && term ? fetchResults(orgId, sectionId, term.id) : []),
+    [orgId, sectionId, term?.id ?? ""],
+  );
+
+  if (!can("grades.view")) {
+    return (
+      <Screen locale={locale} title={t(locale, "results")}>
+        <StateView locale={locale} kind="denied" />
+      </Screen>
+    );
+  }
+
+  const byStudent = new Map<string, { subjectId: string; percent: number | null }[]>();
+  for (const row of results.data ?? []) {
+    const list = byStudent.get(row.student_id) ?? [];
+    list.push({ subjectId: row.subject_id, percent: row.percent });
+    byStudent.set(row.student_id, list);
+  }
+  const students = [...byStudent.entries()]
+    .map(([studentId, subjects]) => ({
+      studentId,
+      subjects,
+      average: averagePercent(subjects.map((s) => s.percent)),
+    }))
+    .sort((a, b) => (b.average ?? -1) - (a.average ?? -1));
+  const ranks = competitiveRanks(students.map((s) => s.average));
+
+  return (
+    <Screen locale={locale} title={t(locale, "results")}>
+      <Text style={[styles.muted, dir.align]}>{t(locale, "publishedOnly")}</Text>
+      {base.loading ? <StateView locale={locale} kind="loading" /> : null}
+      {base.error ? <StateView locale={locale} kind="error" onRetry={base.reload} /> : null}
+      {base.data ? (
+        <Card>
+          <Text style={[styles.strong, dir.align]}>
+            {t(locale, "section")}
+            {term ? ` · ${term.name}` : ""}
+          </Text>
+          <View style={[dir.row, styles.rowWrap]}>
+            {base.data.sections.map((section) => (
+              <Chip
+                key={section.id}
+                label={section.name}
+                selected={sectionId === section.id}
+                onPress={() => setSectionId(section.id)}
+              />
+            ))}
+          </View>
+        </Card>
+      ) : null}
+
+      {sectionId && results.loading ? <StateView locale={locale} kind="loading" /> : null}
+      {sectionId && results.error ? (
+        <StateView locale={locale} kind="error" onRetry={results.reload} />
+      ) : null}
+      {sectionId && !results.loading && students.length === 0 ? (
+        <StateView locale={locale} kind="empty" />
+      ) : null}
+
+      {students.map((student, index) => {
+        const band = gradeBand(student.average);
+        return (
+          <Card key={student.studentId}>
+            <View style={[dir.row, { justifyContent: "space-between" }]}>
+              <Text style={[styles.strong, dir.align]}>
+                {base.data?.names.get(student.studentId) ?? student.studentId.slice(0, 8)}
+              </Text>
+              <Text style={styles.muted}>
+                {t(locale, "rank")} {ranks[index] ? formatNumber(ranks[index], locale) : "—"}
+              </Text>
+            </View>
+            <Text style={[styles.kpi, dir.align]}>
+              {student.average !== null ? `${formatNumber(student.average, locale)}%` : "—"}
+              {band ? ` · ${t(locale, band)}` : ""}
+            </Text>
+            {student.subjects.map((subject) => (
+              <View key={subject.subjectId} style={[dir.row, { justifyContent: "space-between" }]}>
+                <Text style={[styles.muted, dir.align]}>
+                  {base.data?.subjects.find((s) => s.id === subject.subjectId)?.name ??
+                    subject.subjectId.slice(0, 6)}
+                </Text>
+                <Text style={styles.strong}>
+                  {subject.percent !== null ? `${formatNumber(subject.percent, locale)}%` : "—"}
+                </Text>
+              </View>
+            ))}
+          </Card>
+        );
+      })}
+    </Screen>
+  );
+}
