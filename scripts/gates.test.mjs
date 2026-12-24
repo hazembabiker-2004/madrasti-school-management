@@ -1282,6 +1282,41 @@ describe("check-build PLUGIN_TIMINGS classification", () => {
     assert.match(problems[0], /unclassified PLUGIN_TIMINGS format/);
   });
 
+  const table15 = (rows) =>
+    "[PLUGIN_TIMINGS] JavaScript callbacks ran for 16.2s of the 19.2s build (84%).\n\n" +
+    "  total  %build  calls    avg    max  callback\n" +
+    rows +
+    '\nA "-" means calls of that hook overlapped.\n';
+
+  it("enforces the allowlist on the Rolldown 1.5 table format", () => {
+    const { notices, problems } = classifyBuildOutput(
+      table15(
+        "   9.0s     47%     33  273ms   1.3s  plugin tanstack-router:code-splitter:compile-reference-file · transform\n" +
+          "   1.0s      5%      1   1.0s   1.0s  plugin @tailwindcss/vite:generate:build · transform\n" +
+          "      -       -   9686      -      -  plugin tanstack-start-core:import-protection · resolveId\n",
+      ),
+    );
+    assert.deepEqual(problems, []);
+    assert.equal(notices[0].length, 3);
+    assert.equal(notices[0][1].name, "@tailwindcss/vite:generate:build");
+  });
+
+  it("rejects our own plugin reappearing in the Rolldown 1.5 table", () => {
+    const { problems } = classifyBuildOutput(
+      table15("   2.0s     11%   2557    1ms    9ms  plugin lovable-api-contract · load\n"),
+    );
+    assert.equal(problems.length, 1);
+    assert.match(problems[0], /non-allowlisted plugin lovable-api-contract/);
+  });
+
+  it("classifies the upstream codeSplitting debugName notice explicitly", () => {
+    const { notices, problems } = classifyBuildOutput(
+      "`output.codeSplitting.groups[3].name` is a function. Set `output.codeSplitting.groups[3].debugName` so the bundler timing report can identify this group.\n",
+    );
+    assert.deepEqual(problems, []);
+    assert.equal(notices.length, 1);
+  });
+
   it("accepts a build with no notices at all", () => {
     const { notices, problems } = classifyBuildOutput("built in 3s\n");
     assert.deepEqual(notices, []);
