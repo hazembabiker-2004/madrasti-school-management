@@ -58,3 +58,10 @@ supabase/.temp/
 
 coverage/
 *.tsbuildinfo
+
+# Expo app artifacts guard (detailed list in expo/.gitignore)
+expo/.expo/
+expo/dist/
+expo/web-build/
+expo/ios/
+expo/android/

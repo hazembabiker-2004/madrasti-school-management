@@ -9,10 +9,15 @@
   `bun run check:sql` (run in CI) fails on drift or on new SQL added to the
   legacy locations.
 - Apply order on a fresh database: phase-01 core, phase-01 grants, then
-  `supabase/migrations/*.sql` in filename order. CI does exactly this against
-  a throwaway Postgres (with `supabase/tests/ci_bootstrap.sql` standing in for
-  the Supabase-managed `auth`/`storage` schemas) and runs
-  `supabase/tests/tenant_isolation.sql`.
+  `supabase/migrations/*.sql` in filename order. The unified gate
+  `scripts/ci-db.sh` (`bun run quality:db`) does exactly this against a
+  throwaway Postgres — baseline from `supabase/migrations/` once those
+  migrations land, otherwise the frozen pair — with
+  `supabase/tests/ci_bootstrap.sql` standing in for the Supabase-managed
+  `auth`/`storage` schemas, then runs every suite in `supabase/tests/`
+  against its pinned `TESTS_PASSED` count in
+  `supabase/tests/expected-counts.txt`. See [ci.md](ci.md) for the CI
+  workflow status; until it is uploaded, this gate is local and binding.
 
 ## إعداد أول مدير للمنصة — First platform admin (secure bootstrap)
 
@@ -115,4 +120,8 @@ direct API callers cannot bypass them (tenant-isolation suite T14):
   decide on Git-history cleanup; code cannot rotate credentials.
 - Verify live Supabase Auth settings (email confirmation on, public sign-up
   restricted after setup) and that migrations were applied to the live
-  project; CI proves the SQL on a throwaway database, not on production.
+  project; the database gate proves the SQL on a throwaway database, not
+  on production.
+- Backups with a proven restore trial and PITR are launch gates, not
+  optional hardening; the full list is in
+  [launch-checklist.md](launch-checklist.md).

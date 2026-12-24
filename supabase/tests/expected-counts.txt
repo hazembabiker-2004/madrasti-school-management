@@ -1,0 +1,7 @@
+# Pinned TESTS_PASSED counts per SQL suite, enforced by scripts/ci-db.sh
+# and scripts/check-sql-source.mjs. Update in the same change that adds or
+# removes assertions; a drift fails CI instead of silently losing coverage.
+# Verified on main b0b0dc4 (phases 06-09 merged): TESTS_PASSED 231.
+# Integration target once phases 10-11 + grants/hardening land: re-measure
+# and pin in the merge change (int11 local measurement: 298).
+tenant_isolation 231

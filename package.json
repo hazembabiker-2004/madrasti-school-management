@@ -18,8 +18,11 @@
     "format:check": "prettier --check .",
     "lint:expo": "cd expo && bun run lint",
     "typecheck:expo": "cd expo && bun run typecheck",
-    "quality": "bun run lint && bun run format:check && bun run typecheck && bun run test && bun run build && bun run lint:expo && bun run typecheck:expo",
-    "audit": "bun audit && bun audit --cwd expo"
+    "quality": "bun run lint && bun run format:check && bun run typecheck && bun run check:sql && bun run check:docs && bun run test:scripts && bun run test && bun run build && bun run lint:expo && bun run typecheck:expo",
+    "audit": "bun audit && bun audit --cwd expo",
+    "check:docs": "node scripts/check-docs.mjs",
+    "test:scripts": "node --test scripts/gates.test.mjs",
+    "quality:db": "bash scripts/ci-db.sh"
   },
   "overrides": {
     "rolldown": "1.2.1",
