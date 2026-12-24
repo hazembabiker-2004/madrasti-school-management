@@ -1,7 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
-import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { supabase } from "@/integrations/supabase/client";
+import { db, type PhaseTable } from "@/lib/phase-db";
 import type {
   AcademicTerm,
   AcademicYear,
@@ -23,24 +22,63 @@ import type {
   TermInput,
   YearInput,
 } from "@/lib/school";
+import { fetchAllRows } from "@/lib/pagination";
 import { unwrap } from "@/lib/session";
 
-// The generated Database type predates the phase-07 tables; row shapes are
-// declared in lib/school.ts and the database (RLS + grants) stays authority.
-const db = supabase as unknown as SupabaseClient;
+// Explicit column lists instead of a star select, so a sensitive column
+// added to a school table later (or an actor id the interface never
+// shows) is never shipped to the browser by default. Each list is
+// exactly the row shape declared in lib/school.ts.
+const SCHOOL_COLUMNS: Partial<Record<PhaseTable, string>> = {
+  academic_years: "id,organization_id,name,code,starts_on,ends_on,status,is_current,created_at",
+  academic_terms:
+    "id,organization_id,academic_year_id,name,code,starts_on,ends_on,status,sort_order,created_at",
+  education_stages: "id,organization_id,name,name_en,code,sort_order,status,created_at",
+  grade_levels: "id,organization_id,stage_id,name,name_en,code,sort_order,status,created_at",
+  subjects:
+    "id,organization_id,stage_id,grade_level_id,name,name_en,code,weekly_periods,status,created_at",
+  class_sections:
+    "id,organization_id,branch_id,grade_level_id,academic_year_id,homeroom_staff_id,name,code,capacity,status,created_at",
+  students:
+    "id,organization_id,person_id,branch_id,status,admission_date,previous_school,notes,created_at",
+  guardians: "id,organization_id,person_id,occupation,address,status",
+  student_guardians:
+    "id,organization_id,student_id,guardian_id,relationship,is_primary,can_pickup,lives_with",
+  staff_members:
+    "id,organization_id,person_id,branch_id,department_id,position_id,staff_type,status,hire_date,qualification,specialization,created_at",
+  enrollments:
+    "id,organization_id,student_id,academic_year_id,academic_term_id,class_section_id,branch_id,status,applied_at,decided_at,enrolled_at,notes,created_at",
+  persons: "id,organization_id,full_name,full_name_en,phone,status",
+};
+
+function columnsFor(table: PhaseTable): string {
+  const columns = SCHOOL_COLUMNS[table];
+  if (!columns) throw new Error(`No explicit column list for ${table}`);
+  return columns;
+}
 
 function expectRow<T>(rows: T[] | null): T {
   if (!rows || rows.length === 0) throw new Error("FORBIDDEN");
   return rows[0] as T;
 }
 
-async function list<T>(table: string, orgId: string, order = "created_at"): Promise<T[]> {
-  return unwrap(
-    await db.from(table).select("*").eq("organization_id", orgId).order(order, { ascending: true }),
-  ) as T[];
+async function list<T>(table: PhaseTable, orgId: string, order = "created_at"): Promise<T[]> {
+  // The column list is chosen per table at runtime, so the builder
+  // cannot infer T; SCHOOL_COLUMNS above is the contract that the
+  // selected columns are exactly T's shape.
+  return fetchAllRows<T>(async (from, to) => {
+    const result = await db
+      .from(table)
+      .select(columnsFor(table))
+      .eq("organization_id", orgId)
+      .order(order, { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, to);
+    return result as unknown as { data: T[] | null; error: unknown };
+  });
 }
 
-function schoolOptions<T>(orgId: string, key: string, table: string, order?: string) {
+function schoolOptions<T>(orgId: string, key: string, table: PhaseTable, order?: string) {
   return queryOptions({
     queryKey: ["org", orgId, "school", key],
     queryFn: () => list<T>(table, orgId, order),
@@ -75,12 +113,14 @@ export function schoolPersonsOptions(orgId: string) {
   return queryOptions({
     queryKey: ["org", orgId, "school", "persons"],
     queryFn: async () =>
-      unwrap(
-        await db
+      fetchAllRows<SchoolPerson>((from, to) =>
+        db
           .from("persons")
           .select("id,organization_id,full_name,full_name_en,phone,status")
-          .eq("organization_id", orgId),
-      ) as SchoolPerson[],
+          .eq("organization_id", orgId)
+          .order("id", { ascending: true })
+          .range(from, to),
+      ),
     staleTime: 30_000,
   });
 }
@@ -90,14 +130,16 @@ export function personIdentifiersOptions(orgId: string) {
   return queryOptions({
     queryKey: ["org", orgId, "school", "identifiers"],
     queryFn: async () => {
-      const rows = unwrap(
-        await db
+      const rows = await fetchAllRows<{ person_id: string; identifier: string }>((from, to) =>
+        db
           .from("issued_identifiers")
-          .select("person_id,identifier,issued_at")
+          .select("id,person_id,identifier,issued_at")
           .eq("organization_id", orgId)
           .not("person_id", "is", null)
-          .order("issued_at", { ascending: false }),
-      ) as { person_id: string; identifier: string }[];
+          .order("issued_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(from, to),
+      );
       const byPerson = new Map<string, string>();
       for (const row of rows)
         if (!byPerson.has(row.person_id)) byPerson.set(row.person_id, row.identifier);
@@ -109,16 +151,18 @@ export function personIdentifiersOptions(orgId: string) {
 
 const orNull = (value: string) => value.trim() || null;
 
-async function insertRow<T>(table: string, values: Record<string, unknown>): Promise<T> {
-  return unwrap(await db.from(table).insert(values).select("*").single()) as T;
+async function insertRow<T>(table: PhaseTable, values: Record<string, unknown>): Promise<T> {
+  return unwrap(await db.from(table).insert(values).select(columnsFor(table)).single()) as T;
 }
 
 async function updateRow<T>(
-  table: string,
+  table: PhaseTable,
   id: string,
   values: Record<string, unknown>,
 ): Promise<T> {
-  const rows = unwrap(await db.from(table).update(values).eq("id", id).select("*")) as T[];
+  const rows = unwrap(
+    await db.from(table).update(values).eq("id", id).select(columnsFor(table)),
+  ) as T[];
   return expectRow(rows);
 }
 
@@ -205,7 +249,7 @@ export function saveSection(orgId: string, userId: string, id: string | null, in
       });
 }
 
-export async function setStructureStatus(table: string, id: string, status: string) {
+export async function setStructureStatus(table: PhaseTable, id: string, status: string) {
   return updateRow(table, id, { status });
 }
 

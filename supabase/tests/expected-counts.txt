@@ -1,0 +1,12 @@
+# Pinned TESTS_PASSED counts per SQL suite, enforced by scripts/ci-db.sh
+# and scripts/check-sql-source.mjs. Update in the same change that adds or
+# removes assertions; a drift fails CI instead of silently losing coverage.
+# Unified SQL slice on integration-final (main32 + #62 + #63 + #66, then
+# chain12unified SQL): tenant_isolation 386 (= chain 381 incl. its T24
+# closures + the #66 capacity/plan-sync section renumbered to T25, 5
+# assertions), rls_p0 44 (marker normalized from the chain's
+# RLS_P0_PASSED to this tree's single TESTS_PASSED convention, see
+# integration-final-sql-report.md). Re-measured on a throwaway local
+# Postgres in this change.
+tenant_isolation 386
+rls_p0 44

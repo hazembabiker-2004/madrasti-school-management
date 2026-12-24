@@ -152,11 +152,15 @@ create index grade_scores_student_idx
 
 -- Score ceiling is a cross-table rule, enforced for every write path.
 create or replace function public.guard_grade_score() returns trigger
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _max numeric;
 begin
+  -- for share (ported from the #66 integrity slice, absent from the
+  -- unified chain): a concurrent max_score shrink cannot slip under
+  -- this check; the shrink waits until this transaction commits.
   select max_score into _max from public.grade_assessments
-   where id = new.assessment_id and organization_id = new.organization_id;
+   where id = new.assessment_id and organization_id = new.organization_id
+   for share;
   if _max is null then raise exception 'ASSESSMENT_NOT_FOUND'; end if;
   if new.score is not null and new.score > _max then
     raise exception 'SCORE_ABOVE_MAX';
@@ -196,7 +200,7 @@ create index grade_corrections_assessment_idx
 -- G6: the grades module must be enabled for the tenant; disabling it in
 -- organization settings stops reads and every RPC below.
 create or replace function public.grades_feature_enabled(_org uuid) returns boolean
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select exists (select 1 from public.organization_features f
                   where f.organization_id = _org
                     and f.feature_key = 'grades' and f.enabled)
@@ -208,7 +212,7 @@ $$;
 create or replace function public.grades_other_holder(
   _org uuid, _branch uuid, _perm text, _exclude uuid
 ) returns boolean
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select exists (
     select 1 from public.organization_memberships m
      where m.organization_id = _org and m.status = 'active'
@@ -237,7 +241,7 @@ $$;
 
 -- The caller is the subject teacher of this assessment.
 create or replace function public.is_assessment_teacher(_org uuid, _assessment uuid) returns boolean
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select exists (
     select 1
       from public.grade_assessments a
@@ -261,7 +265,7 @@ $$;
 create or replace function public.can_grades(
   _org uuid, _branch uuid, _assessment uuid, _perm text
 ) returns boolean
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select public.grades_feature_enabled(_org)
      and (public.has_permission(_org, _perm, _branch)
       or (_perm in ('grades.view', 'grades.record')
@@ -287,7 +291,7 @@ $$;
 create or replace function public.can_read_grades(
   _org uuid, _branch uuid, _assessment uuid, _status text
 ) returns boolean
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select public.grades_feature_enabled(_org)
      and ((_status = 'published'
            and public.can_grades(_org, _branch, _assessment, 'grades.view'))
@@ -305,7 +309,7 @@ create or replace function public.create_grade_assessment(
   _title text, _kind text, _max_score numeric, _weight numeric,
   _date date default current_date, _teacher uuid default null
 ) returns uuid
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   _sec public.class_sections;
   _term_row public.academic_terms;
@@ -424,7 +428,7 @@ end $$;
 -- Bulk-save scores for an open assessment. _scores: jsonb array of
 -- {student_id, status|null, score|null, note|null}.
 create or replace function public.save_grade_scores(_assessment uuid, _scores jsonb) returns integer
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   _a public.grade_assessments;
   _membership uuid;
@@ -510,7 +514,7 @@ end $$;
 
 -- Close entry: every roster student must be marked first.
 create or replace function public.close_grade_assessment(_assessment uuid) returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _a public.grade_assessments; _membership uuid; _total integer; _unmarked integer;
 begin
   select * into _a from public.grade_assessments where id = _assessment for update;
@@ -542,7 +546,7 @@ begin
 end $$;
 
 create or replace function public.approve_grade_assessment(_assessment uuid) returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _a public.grade_assessments; _membership uuid;
 begin
   select * into _a from public.grade_assessments where id = _assessment for update;
@@ -570,7 +574,7 @@ begin
 end $$;
 
 create or replace function public.publish_grade_assessment(_assessment uuid) returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _a public.grade_assessments; _membership uuid;
 begin
   select * into _a from public.grade_assessments where id = _assessment for update;
@@ -602,7 +606,7 @@ end $$;
 create or replace function public.reopen_grade_assessment(
   _assessment uuid, _reason text
 ) returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _a public.grade_assessments; _membership uuid;
 begin
   select * into _a from public.grade_assessments where id = _assessment for update;
@@ -633,7 +637,7 @@ end $$;
 create or replace function public.archive_grade_assessment(
   _assessment uuid, _reason text
 ) returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _a public.grade_assessments; _membership uuid;
 begin
   select * into _a from public.grade_assessments where id = _assessment for update;
@@ -663,7 +667,7 @@ create or replace function public.correct_grade_score(
   _score_row uuid, _status text, _reason text,
   _score numeric default null, _note text default null
 ) returns uuid
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   _r public.grade_scores;
   _a public.grade_assessments;
@@ -731,7 +735,7 @@ create or replace function public.grade_results(
   scored_count bigint, absent_count bigint, excused_count bigint,
   total_weight numeric
 )
-language plpgsql stable security definer set search_path = public as $$
+language plpgsql stable security definer set search_path = public, pg_temp as $$
 begin
   if public.current_membership(_org) is null
      or not public.grades_feature_enabled(_org)
@@ -862,7 +866,7 @@ create or replace function public.create_organization(
   _name text, _name_en text, _slug text, _country text, _currency text, _locale text, _timezone text,
   _owner_name text, _owner_email text, _plan_id uuid, _period_months integer default 12
 ) returns uuid
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _org uuid; _person uuid; _membership uuid; _owner_role uuid; _r record; _rid uuid;
 begin
   if not public.has_platform_permission('platform.organizations.manage')

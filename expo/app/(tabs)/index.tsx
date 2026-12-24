@@ -1,7 +1,15 @@
 import { router } from "expo-router";
 import { Text, View } from "react-native";
 
-import { Btn, Card, colors, rtl, Screen, StateView, styles } from "@/components/madrasti/ui";
+import {
+  Btn,
+  Card,
+  rtl,
+  Screen,
+  StateView,
+  useMadrastiColors,
+  useMadrastiStyles,
+} from "@/components/madrasti/ui";
 import {
   fetchSections,
   fetchSubjects,
@@ -17,6 +25,8 @@ import { useAsync } from "@/lib/madrasti/use-async";
 export default function DashboardScreen() {
   const { ctx, org, locale, can, error, reload } = useSession();
   const dir = rtl(locale);
+  const colors = useMadrastiColors();
+  const styles = useMadrastiStyles();
   const orgId = org?.organization_id ?? "";
 
   const state = useAsync(async () => {

@@ -1,7 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
-import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { supabase } from "@/integrations/supabase/client";
+import { db } from "@/lib/phase-db";
 import type {
   FeeItem,
   FinanceSummary,
@@ -12,19 +11,15 @@ import type {
   StudentInvoice,
   StudentPayment,
 } from "@/lib/finance";
+import { fetchAllRows } from "@/lib/pagination";
 import { unwrap } from "@/lib/session";
-
-// Generated Database types predate phase 11; shapes live in
-// lib/finance.ts and the database (RLS + RPC guards) stays the
-// authority. Money columns arrive as numbers from PostgREST.
-const db = supabase as unknown as SupabaseClient;
 
 export function feeItemsOptions(orgId: string) {
   return queryOptions({
     queryKey: ["org", orgId, "finance", "feeItems"],
     queryFn: async () =>
-      unwrap(
-        await db
+      fetchAllRows<FeeItem>((from, to) =>
+        db
           .from("fee_items")
           .select(
             "id,organization_id,branch_id,grade_level_id,academic_year_id,name,code,category,amount,status,created_at",
@@ -32,8 +27,9 @@ export function feeItemsOptions(orgId: string) {
           .eq("organization_id", orgId)
           .order("category")
           .order("name")
-          .limit(1000),
-      ) as FeeItem[],
+          .order("id")
+          .range(from, to),
+      ),
     staleTime: 30_000,
   });
 }
@@ -42,16 +38,17 @@ export function discountsOptions(orgId: string) {
   return queryOptions({
     queryKey: ["org", orgId, "finance", "discounts"],
     queryFn: async () =>
-      unwrap(
-        await db
+      fetchAllRows<StudentDiscount>((from, to) =>
+        db
           .from("student_discounts")
           .select(
             "id,organization_id,branch_id,student_id,academic_year_id,kind,value,reason,status,created_at",
           )
           .eq("organization_id", orgId)
           .order("created_at", { ascending: false })
-          .limit(2000),
-      ) as StudentDiscount[],
+          .order("id", { ascending: false })
+          .range(from, to),
+      ),
     staleTime: 30_000,
   });
 }
@@ -59,18 +56,19 @@ export function discountsOptions(orgId: string) {
 export function invoicesOptions(orgId: string, yearId: string) {
   return queryOptions({
     queryKey: ["org", orgId, "finance", "invoices", yearId],
-    queryFn: async () => {
-      let query = db
-        .from("student_invoices")
-        .select(
-          "id,organization_id,branch_id,student_id,academic_year_id,academic_term_id,invoice_number,status,currency_code,subtotal,discount_total,total,paid_total,balance,issued_on,due_date,notes,cancelled_reason,created_at",
-        )
-        .eq("organization_id", orgId)
-        .order("created_at", { ascending: false })
-        .limit(5000);
-      if (yearId) query = query.eq("academic_year_id", yearId);
-      return unwrap(await query) as StudentInvoice[];
-    },
+    queryFn: async () =>
+      fetchAllRows<StudentInvoice>((from, to) => {
+        let query = db
+          .from("student_invoices")
+          .select(
+            "id,organization_id,branch_id,student_id,academic_year_id,academic_term_id,invoice_number,status,currency_code,subtotal,discount_total,total,paid_total,balance,issued_on,due_date,notes,cancelled_reason,created_at",
+          )
+          .eq("organization_id", orgId)
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false });
+        if (yearId) query = query.eq("academic_year_id", yearId);
+        return query.range(from, to);
+      }),
     staleTime: 10_000,
   });
 }
@@ -79,14 +77,15 @@ export function installmentsOptions(orgId: string) {
   return queryOptions({
     queryKey: ["org", orgId, "finance", "installments"],
     queryFn: async () =>
-      unwrap(
-        await db
+      fetchAllRows<InvoiceInstallment>((from, to) =>
+        db
           .from("invoice_installments")
           .select("id,organization_id,invoice_id,seq,due_date,amount,paid_amount,status")
           .eq("organization_id", orgId)
           .order("due_date")
-          .limit(20000),
-      ) as InvoiceInstallment[],
+          .order("id")
+          .range(from, to),
+      ),
     staleTime: 10_000,
   });
 }
@@ -95,16 +94,17 @@ export function paymentsOptions(orgId: string) {
   return queryOptions({
     queryKey: ["org", orgId, "finance", "payments"],
     queryFn: async () =>
-      unwrap(
-        await db
+      fetchAllRows<StudentPayment>((from, to) =>
+        db
           .from("student_payments")
           .select(
             "id,organization_id,branch_id,student_id,invoice_id,receipt_number,amount,method,reference,received_on,status,void_reason,created_at",
           )
           .eq("organization_id", orgId)
           .order("received_on", { ascending: false })
-          .limit(5000),
-      ) as StudentPayment[],
+          .order("id", { ascending: false })
+          .range(from, to),
+      ),
     staleTime: 10_000,
   });
 }
@@ -260,6 +260,17 @@ export async function recordPayment(
       _idempotency_key: input.idempotencyKey,
     }),
   ) as string;
+}
+
+/** Receipt number for a just-recorded payment, or null if unreadable. */
+export async function paymentReceiptNumber(id: string): Promise<string | null> {
+  const { data, error } = await db
+    .from("student_payments")
+    .select("receipt_number")
+    .eq("id", id)
+    .maybeSingle();
+  if (error || !data) return null;
+  return (data as { receipt_number: string }).receipt_number;
 }
 
 export async function voidPayment(id: string, reason: string): Promise<void> {

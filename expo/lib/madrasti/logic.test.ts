@@ -8,6 +8,7 @@ import {
   canIn,
   competitiveRanks,
   dayName,
+  fetchAllPages,
   gradeBand,
   invoiceTotals,
   isOverdue,
@@ -77,6 +78,27 @@ describe("results", () => {
   test("average ignores unpublished subjects", () => {
     expect(averagePercent([90, null, 80])).toBe(85);
     expect(averagePercent([null])).toBeNull();
+  });
+
+  test("average rounds to two decimals like the web", () => {
+    expect(averagePercent([90.12, 80.34])).toBe(85.23);
+    expect(averagePercent([33.333, 66.667])).toBe(50);
+  });
+
+  test("fetchAllPages pages past the PostgREST cap and refuses overflow", async () => {
+    const all = Array.from({ length: 2500 }, (_, i) => i);
+    const rows = await fetchAllPages<number>(async (from, to) => ({
+      data: all.slice(from, to + 1),
+      error: null,
+    }));
+    expect(rows).toHaveLength(2500);
+    await expect(
+      fetchAllPages<number>(
+        async (from, to) => ({ data: all.slice(from, to + 1), error: null }),
+        1000,
+        1500,
+      ),
+    ).rejects.toThrow("safety ceiling");
   });
 
   test("competitive ranks share ties", () => {

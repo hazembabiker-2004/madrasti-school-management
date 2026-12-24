@@ -1,13 +1,14 @@
 import { router } from "expo-router";
 import { Text, View } from "react-native";
 
-import { Btn, Card, Chip, rtl, Screen, styles } from "@/components/madrasti/ui";
+import { Btn, Card, Chip, rtl, Screen, useMadrastiStyles } from "@/components/madrasti/ui";
 import { t } from "@/lib/madrasti/i18n";
 import { useSession } from "@/lib/madrasti/session";
 
 export default function MoreScreen() {
   const { ctx, org, locale, can, setOrg, toggleLocale, signOut } = useSession();
   const dir = rtl(locale);
+  const styles = useMadrastiStyles();
 
   return (
     <Screen locale={locale} title={t(locale, "more")}>

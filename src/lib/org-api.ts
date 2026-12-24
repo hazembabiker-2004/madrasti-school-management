@@ -3,6 +3,7 @@ import { queryOptions } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 import type { BranchInput, DepartmentInput, OrgProfileInput, OrgSettingsInput } from "@/lib/org";
+import { fetchAllRows } from "@/lib/pagination";
 import { unwrap } from "@/lib/session";
 
 export type Organization = Tables<"organizations">;
@@ -53,13 +54,15 @@ export function branchesOptions(orgId: string) {
   return queryOptions({
     queryKey: ["org", orgId, "branches"],
     queryFn: async () =>
-      unwrap(
-        await supabase
+      fetchAllRows<Branch>((from, to) =>
+        supabase
           .from("branches")
           .select(BRANCH_COLUMNS)
           .eq("organization_id", orgId)
-          .order("created_at", { ascending: true }),
-      ) as Branch[],
+          .order("created_at", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, to),
+      ) as Promise<Branch[]>,
     staleTime: 30_000,
   });
 }
@@ -68,13 +71,15 @@ export function departmentsOptions(orgId: string) {
   return queryOptions({
     queryKey: ["org", orgId, "departments"],
     queryFn: async () =>
-      unwrap(
-        await supabase
+      fetchAllRows<Department>((from, to) =>
+        supabase
           .from("departments")
           .select(DEPARTMENT_COLUMNS)
           .eq("organization_id", orgId)
-          .order("created_at", { ascending: true }),
-      ) as Department[],
+          .order("created_at", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, to),
+      ) as Promise<Department[]>,
     staleTime: 30_000,
   });
 }

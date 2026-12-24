@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  createGenerationGuard,
   createSessionIdentityTracker,
   destinationFor,
   isAlreadyClaimed,
   mayAcceptInvitations,
+  MIN_PASSWORD_LENGTH,
   sessionIdentityChanged,
+  shouldClearCache,
   validateLogin,
 } from "@/lib/auth-flow";
 
@@ -58,27 +61,94 @@ describe("sessionIdentityChanged", () => {
   });
 });
 
-describe("createSessionIdentityTracker", () => {
-  it("drops the cache when a remount first sees a different account", () => {
-    // One tracker outlives gate mounts (module level in RequireAuth): the
-    // gate unmounts on /login with A's rows cached, B signs in elsewhere,
-    // and the remount must still compare B against A, not first sight.
-    const tracker = createSessionIdentityTracker();
-    expect(tracker.observe("user-a")).toBe(false);
-    expect(tracker.observe("user-b")).toBe(true);
+describe("shouldClearCache", () => {
+  it("always clears when a known identity ends or is replaced", () => {
+    expect(shouldClearCache("user-a", null, false)).toBe(true);
+    expect(shouldClearCache("user-a", "user-b", false)).toBe(true);
   });
-  it("drops the cache on sign-out, then keeps it for the next first sight", () => {
-    const tracker = createSessionIdentityTracker();
-    expect(tracker.observe("user-a")).toBe(false);
-    expect(tracker.observe(null)).toBe(true);
-    expect(tracker.observe("user-b")).toBe(false);
+  it("keeps the cache for the same identity and for signed-out repeats", () => {
+    expect(shouldClearCache("user-a", "user-a", true)).toBe(false);
+    expect(shouldClearCache(null, null, true)).toBe(false);
   });
-  it("keeps the cache on same-user token refresh and repeated sign-out", () => {
+  it("clears unconfirmed cache on first observation, keeps an empty one", () => {
+    // F1: cache populated before any identity was observed in this page
+    // load cannot be trusted to belong to the first user seen.
+    expect(shouldClearCache(undefined, "user-b", true)).toBe(true);
+    expect(shouldClearCache(undefined, "user-b", false)).toBe(false);
+    expect(shouldClearCache(undefined, null, true)).toBe(true);
+    expect(shouldClearCache(undefined, null, false)).toBe(false);
+  });
+  it("clears cache gathered while signed out before serving a new user", () => {
+    expect(shouldClearCache(null, "user-b", true)).toBe(true);
+    expect(shouldClearCache(null, "user-b", false)).toBe(false);
+  });
+});
+
+describe("session identity tracker (F1: identity outlives the component)", () => {
+  it("compares a later mount against the identity from before unmount", () => {
     const tracker = createSessionIdentityTracker();
-    expect(tracker.observe(null)).toBe(false);
-    expect(tracker.observe("user-a")).toBe(false);
-    expect(tracker.observe("user-a")).toBe(false);
-    expect(tracker.observe(null)).toBe(true);
-    expect(tracker.observe(null)).toBe(false);
+    expect(tracker.current()).toBeUndefined();
+    // Account A observed while RequireAuth was mounted; cache was empty.
+    expect(tracker.observe("user-a", false)).toBe(false);
+    // RequireAuth unmounts (visitor on /login); B signs in elsewhere and
+    // the visitor navigates back manually. The remount must clear A's data.
+    expect(tracker.observe("user-b", true)).toBe(true);
+    expect(tracker.current()).toBe("user-b");
+    tracker.confirmCleared();
+    // Token refresh / remount for the same user keeps the cache.
+    expect(tracker.observe("user-b", true)).toBe(false);
+  });
+  it("record() marks an identity whose cache the caller already cleared", () => {
+    const tracker = createSessionIdentityTracker();
+    tracker.record("user-a"); // login page cleared, then recorded
+    expect(tracker.observe("user-a", true)).toBe(false);
+    tracker.record(null); // sign-out cleared, then recorded
+    expect(tracker.observe("user-b", false)).toBe(false);
+    expect(tracker.observe(null, true)).toBe(true);
+  });
+});
+
+describe("generation guard (F2: stale observations lose)", () => {
+  it("only the newest generation is current", () => {
+    const guard = createGenerationGuard();
+    const stale = guard.next(); // getSession() snapshot starts
+    const fresh = guard.next(); // sign-out event arrives meanwhile
+    expect(guard.isCurrent(stale)).toBe(false);
+    expect(guard.isCurrent(fresh)).toBe(true);
+  });
+  it("invalidate supersedes every outstanding generation", () => {
+    const guard = createGenerationGuard();
+    const pending = guard.next();
+    guard.invalidate();
+    expect(guard.isCurrent(pending)).toBe(false);
+    expect(guard.isCurrent(guard.next())).toBe(true);
+  });
+});
+
+describe("password policy", () => {
+  it("pins the canonical minimum for new passwords", () => {
+    expect(MIN_PASSWORD_LENGTH).toBe(10);
+  });
+  it("still lets pre-policy passwords attempt sign-in", () => {
+    expect(validateLogin("owner@school.edu", "secret1")).toEqual({});
+  });
+});
+
+describe("tracker pending clear", () => {
+  it("keeps requiring a clear until the drop is confirmed", () => {
+    const tracker = createSessionIdentityTracker();
+    tracker.record("user-a");
+    expect(tracker.observe("user-b", true)).toBe(true);
+    // Duplicate event / remount for user-b while cancellation is still in
+    // flight: the cache may still hold user-a rows, so clear again.
+    expect(tracker.observe("user-b", true)).toBe(true);
+    tracker.confirmCleared();
+    expect(tracker.observe("user-b", true)).toBe(false);
+  });
+  it("record() settles a pending clear the caller performed itself", () => {
+    const tracker = createSessionIdentityTracker();
+    expect(tracker.observe("user-b", true)).toBe(true);
+    tracker.record("user-b");
+    expect(tracker.observe("user-b", true)).toBe(false);
   });
 });

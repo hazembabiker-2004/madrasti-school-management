@@ -5,9 +5,6 @@ export const DAYS = [0, 1, 2, 3, 4, 5, 6] as const;
 export const SCHOOL_DAYS = [0, 1, 2, 3, 4] as const;
 export const MAX_PERIOD = 12;
 export const DEFAULT_PERIODS = 8;
-/** Fetch caps; hitting one means the grid may be truncated (warn, never hide). */
-export const ENTRIES_LIMIT = 5000;
-export const ROOMS_LIMIT = 1000;
 
 export type TimetableRoom = {
   id: string;
@@ -303,9 +300,4 @@ export function roomUsage(rows: readonly { room_id: string | null }[]): Map<stri
     if (row.room_id) usage.set(row.room_id, (usage.get(row.room_id) ?? 0) + 1);
   }
   return usage;
-}
-
-/** A capped fetch came back full, so more rows may exist unseen. */
-export function isTruncated(count: number, limit: number): boolean {
-  return count >= limit;
 }

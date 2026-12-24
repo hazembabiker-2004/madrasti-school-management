@@ -10,7 +10,14 @@ end $$;
 
 create schema if not exists auth;
 create schema if not exists storage;
-create extension if not exists pgcrypto;
+-- gen_random_uuid() is core since PG13; pgcrypto is only a fallback
+-- for older CI images and is skipped silently where unavailable.
+do $$
+begin
+  if exists (select 1 from pg_available_extensions where name = 'pgcrypto') then
+    execute 'create extension if not exists pgcrypto';
+  end if;
+end $$;
 
 create table if not exists auth.users (
   id uuid primary key,
@@ -61,3 +68,49 @@ grant usage on schema public, auth, storage to anon, authenticated, service_role
 grant select, insert, update, delete on storage.objects to authenticated;
 grant select on storage.buckets to authenticated;
 grant all on all tables in schema auth, storage to service_role;
+
+-- Mirror the live Supabase platform state the baseline guard must undo,
+-- so CI on vanilla Postgres can see least-privilege regressions:
+-- (1) default privileges in public grant every new table/sequence/function
+--     in full to anon, authenticated and service_role;
+-- (2) public.rls_auto_enable() is a SECURITY DEFINER event-trigger function
+--     executable by PUBLIC/anon/authenticated (the two advisor WARNs), wired
+--     to the ensure_rls event trigger that enables RLS on new public tables.
+-- The first migration (phase01_default_privileges) revokes both; if it is
+-- removed or reordered after table creation, tenant_isolation and the
+-- privilege assertions fail instead of passing on a permissive-by-default
+-- database that vanilla Postgres would otherwise never reproduce.
+create or replace function public.rls_auto_enable() returns event_trigger
+language plpgsql security definer set search_path = pg_catalog as $$
+declare
+  cmd record;
+begin
+  for cmd in select * from pg_event_trigger_ddl_commands()
+  loop
+    if cmd.command_tag = 'CREATE TABLE' and cmd.schema_name = 'public' then
+      execute format('alter table %s enable row level security', cmd.object_identity);
+    end if;
+  end loop;
+end $$;
+grant execute on function public.rls_auto_enable() to public, anon, authenticated;
+
+do $$
+begin
+  if exists (select 1 from pg_event_trigger where evtname = 'ensure_rls') then
+    drop event trigger ensure_rls;
+  end if;
+end $$;
+create event trigger ensure_rls on ddl_command_end
+  when tag in ('CREATE TABLE')
+  execute function public.rls_auto_enable();
+
+alter default privileges in schema public
+  grant all on tables to anon, authenticated, service_role;
+alter default privileges in schema public
+  grant all on sequences to anon, authenticated, service_role;
+alter default privileges in schema public
+  grant execute on functions to anon, authenticated, service_role;
+alter default privileges in schema public
+  grant all on types to anon, authenticated, service_role;
+alter default privileges
+  grant all on schemas to anon, authenticated, service_role;

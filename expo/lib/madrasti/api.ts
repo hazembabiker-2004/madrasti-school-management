@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import type { Mark, PermRow } from "./logic";
+import { fetchAllPages, type Mark, type PermRow } from "./logic";
 import { supabase } from "./supabase";
 
 // Same contracts as the web app: RLS-scoped reads and trusted RPC writes.
@@ -58,48 +58,61 @@ export type Term = { id: string; academic_year_id: string; name: string; status:
 export type Subject = { id: string; name: string; name_en: string | null; code: string };
 
 export async function fetchSections(orgId: string): Promise<Section[]> {
-  return unwrap(
-    await db
+  return fetchAllPages<Section>((from, to) =>
+    db
       .from("class_sections")
       .select("id,branch_id,academic_year_id,homeroom_staff_id,name,code,status")
       .eq("organization_id", orgId)
       .eq("status", "active")
       .order("code")
-      .limit(500),
-  ) as Section[];
+      .order("id")
+      .range(from, to),
+  );
 }
 
 export async function fetchTerms(orgId: string): Promise<Term[]> {
-  return unwrap(
-    await db
+  return fetchAllPages<Term>((from, to) =>
+    db
       .from("academic_terms")
       .select("id,academic_year_id,name,status")
       .eq("organization_id", orgId)
       .order("sort_order")
-      .limit(100),
-  ) as Term[];
+      .order("id")
+      .range(from, to),
+  );
 }
 
 export async function fetchSubjects(orgId: string): Promise<Subject[]> {
-  return unwrap(
-    await db
+  return fetchAllPages<Subject>((from, to) =>
+    db
       .from("subjects")
       .select("id,name,name_en,code")
       .eq("organization_id", orgId)
       .eq("status", "active")
       .order("code")
-      .limit(500),
-  ) as Subject[];
+      .order("id")
+      .range(from, to),
+  );
 }
 
 /** Student display names only — never national id or birth date on mobile. */
 export async function fetchStudentNames(orgId: string): Promise<Map<string, string>> {
-  const students = unwrap(
-    await db.from("students").select("id,person_id").eq("organization_id", orgId).limit(5000),
-  ) as { id: string; person_id: string }[];
-  const persons = unwrap(
-    await db.from("persons").select("id,full_name").eq("organization_id", orgId).limit(5000),
-  ) as { id: string; full_name: string }[];
+  const students = await fetchAllPages<{ id: string; person_id: string }>((from, to) =>
+    db
+      .from("students")
+      .select("id,person_id")
+      .eq("organization_id", orgId)
+      .order("id")
+      .range(from, to),
+  );
+  const persons = await fetchAllPages<{ id: string; full_name: string }>((from, to) =>
+    db
+      .from("persons")
+      .select("id,full_name")
+      .eq("organization_id", orgId)
+      .order("id")
+      .range(from, to),
+  );
   const byPerson = new Map(persons.map((p) => [p.id, p.full_name]));
   return new Map(students.map((s) => [s.id, byPerson.get(s.person_id) ?? s.id.slice(0, 8)]));
 }
@@ -132,14 +145,15 @@ export async function openRegister(orgId: string, sectionId: string, date: strin
       _teacher: null,
     }),
   ) as string;
-  const records = unwrap(
-    await db
+  const records = await fetchAllPages<AttendanceRecord>((from, to) =>
+    db
       .from("attendance_records")
       .select("id,student_id,status,minutes_late")
       .eq("organization_id", orgId)
       .eq("session_id", sessionId)
-      .limit(1000),
-  ) as AttendanceRecord[];
+      .order("id")
+      .range(from, to),
+  );
   const sessions = unwrap(
     await db
       .from("attendance_sessions")
@@ -182,8 +196,8 @@ export type TimetableEntry = {
 };
 
 export async function fetchTimetable(orgId: string, termId: string): Promise<TimetableEntry[]> {
-  return unwrap(
-    await db
+  return fetchAllPages<TimetableEntry>((from, to) =>
+    db
       .from("timetable_entries")
       .select("id,class_section_id,subject_id,day_of_week,period,starts_at,ends_at")
       .eq("organization_id", orgId)
@@ -191,8 +205,9 @@ export async function fetchTimetable(orgId: string, termId: string): Promise<Tim
       .eq("status", "active")
       .order("day_of_week")
       .order("period")
-      .limit(5000),
-  ) as TimetableEntry[];
+      .order("id")
+      .range(from, to),
+  );
 }
 
 // --- Published results (phase 09 RPC) ---
@@ -286,14 +301,15 @@ export type Invoice = {
 };
 
 export async function fetchInvoices(orgId: string): Promise<Invoice[]> {
-  const rows = unwrap(
-    await db
+  const rows = await fetchAllPages<Invoice>((from, to) =>
+    db
       .from("student_invoices")
       .select("id,student_id,invoice_number,status,currency_code,total,paid_total,balance,due_date")
       .eq("organization_id", orgId)
       .order("created_at", { ascending: false })
-      .limit(1000),
-  ) as Invoice[];
+      .order("id", { ascending: false })
+      .range(from, to),
+  );
   return rows.map((r) => ({
     ...r,
     total: Number(r.total),

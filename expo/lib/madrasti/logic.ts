@@ -80,11 +80,41 @@ export function gradeBand(percent: number | null): GradeBand | null {
   return "fail";
 }
 
-/** Mean of subject percents that have a value; null when nothing published. */
+/**
+ * Mean of subject percents that have a value; null when nothing
+ * published. Two decimals, exactly like the web studentResults, so a
+ * tie/band boundary never differs between phone and web.
+ */
 export function averagePercent(percents: readonly (number | null)[]): number | null {
   const values = percents.filter((p): p is number => p !== null && !Number.isNaN(p));
   if (values.length === 0) return null;
-  return Math.round((values.reduce((sum, p) => sum + p, 0) / values.length) * 10) / 10;
+  return Math.round((values.reduce((sum, p) => sum + p, 0) / values.length) * 100) / 100;
+}
+
+/**
+ * Page a PostgREST query to completion (the Data API silently caps a
+ * response at 1000 rows, so a bare limit above that truncates).
+ * Throws past the safety ceiling instead of truncating silently.
+ * The caller's query must order deterministically with a unique
+ * tiebreaker.
+ */
+export async function fetchAllPages<T>(
+  fetchPage: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>,
+  pageSize = 1000,
+  maxRows = 50_000,
+): Promise<T[]> {
+  if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 1000)
+    throw new RangeError(`pageSize must be between 1 and 1000; got ${pageSize}.`);
+  const rows: T[] = [];
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await fetchPage(from, from + pageSize - 1);
+    if (error) throw error;
+    const page = data ?? [];
+    rows.push(...page);
+    if (rows.length > maxRows)
+      throw new Error(`fetchAllPages exceeded its safety ceiling of ${maxRows} rows.`);
+    if (page.length < pageSize) return rows;
+  }
 }
 
 /** Competitive ranking (1, 1, 3) over averages, highest first. */

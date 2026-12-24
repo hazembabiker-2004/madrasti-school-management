@@ -52,7 +52,7 @@ function OrgProfilePage() {
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <fieldset className="rounded-3xl border bg-card p-6 shadow-[var(--shadow-card)]">
+    <fieldset className="notebook-surface p-6">
       <legend className="px-2 font-bold">{title}</legend>
       <div className="grid gap-5 sm:grid-cols-2">{children}</div>
     </fieldset>

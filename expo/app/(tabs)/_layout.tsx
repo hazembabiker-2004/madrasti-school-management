@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import type { ColorValue } from "react-native";
 import Svg, { Circle, Path, Rect } from "react-native-svg";
 
-import { colors } from "@/components/madrasti/ui";
+import { useMadrastiColors, fontFamily } from "@/components/madrasti/ui";
 import { fetchUnreadCount } from "@/lib/madrasti/api";
 import { t } from "@/lib/madrasti/i18n";
 import { useSession } from "@/lib/madrasti/session";
@@ -57,6 +57,7 @@ function TabIcon({ kind, color }: { kind: TabKind; color: ColorValue }) {
 
 export default function TabsLayout() {
   const { ready, session, org, locale } = useSession();
+  const colors = useMadrastiColors();
   const [unread, setUnread] = useState(0);
 
   useEffect(() => {
@@ -90,7 +91,7 @@ export default function TabsLayout() {
           backgroundColor: colors.card,
           borderTopColor: colors.border,
         },
-        tabBarLabelStyle: { fontSize: 12, fontWeight: "700" },
+        tabBarLabelStyle: { fontSize: 12, fontWeight: "700", fontFamily: fontFamily.bold },
       }}
     >
       <Tabs.Screen

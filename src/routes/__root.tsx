@@ -41,9 +41,7 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
       <div className="max-w-md text-center">
-        <h1 className="text-xl font-semibold tracking-tight text-foreground">
-          {t("errors.pageErrorTitle")}
-        </h1>
+        <h1 className="text-xl font-semibold text-foreground">{t("errors.pageErrorTitle")}</h1>
         <p className="mt-2 text-sm leading-6 text-muted-foreground">{t("errors.pageErrorBody")}</p>
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           <Button
@@ -67,7 +65,13 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   head: () => ({
     meta: [
       { charSet: "utf-8" },
-      { name: "viewport", content: "width=device-width, initial-scale=1" },
+      // viewport-fit=cover is what makes env(safe-area-inset-*) non-zero
+      // on notched phones; the pt-safe/pb-safe utilities depend on it.
+      { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
+      { name: "color-scheme", content: "light dark" },
+      // Browser chrome matches the paper / night-ink grounds in styles.css.
+      { name: "theme-color", media: "(prefers-color-scheme: light)", content: "#f6f1e7" },
+      { name: "theme-color", media: "(prefers-color-scheme: dark)", content: "#141a17" },
       { title: "مدرستي | Madrasti" },
       { name: "description", content: "منصة عربية لإدارة المدارس والمؤسسات التعليمية." },
       { property: "og:title", content: "مدرستي | Madrasti" },

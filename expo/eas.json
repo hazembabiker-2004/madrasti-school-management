@@ -1,0 +1,23 @@
+{
+  "build": {
+    "development": {
+      "android": { "buildType": "apk" },
+      "developmentClient": true,
+      "distribution": "internal",
+      "environment": "development",
+      "ios": { "simulator": false }
+    },
+    "preview": {
+      "android": { "buildType": "apk" },
+      "distribution": "internal",
+      "environment": "preview"
+    },
+    "production": {
+      "android": { "buildType": "app-bundle" },
+      "autoIncrement": true,
+      "environment": "production"
+    }
+  },
+  "cli": { "appVersionSource": "remote" },
+  "submit": { "production": {} }
+}

@@ -31,7 +31,7 @@ function Card({
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-3xl border bg-card p-6 shadow-[var(--shadow-card)]">
+    <section className="notebook-surface p-6">
       <h2 className="mb-4 flex items-center gap-2 font-bold">
         <span className="grid size-9 place-items-center rounded-xl bg-accent text-accent-foreground">
           <Icon className="size-4" aria-hidden />
@@ -63,7 +63,7 @@ function DashboardPage() {
       ) : (
         <div className="space-y-6">
           {data.needs_setup ? (
-            <section className="rounded-3xl border border-warning/40 bg-card p-6 shadow-[var(--shadow-card)]">
+            <section className="notebook-surface ledger-margin p-6">
               <h2 className="flex items-center gap-2 font-bold">
                 <TriangleAlert className="size-5 text-warning" aria-hidden />
                 {t("dashboard.needsAttention")}
@@ -131,7 +131,7 @@ function DashboardPage() {
                     <Link
                       to="/org"
                       onClick={() => setOrg(m.organization_id)}
-                      className="block rounded-2xl border bg-background p-5 transition-shadow hover:shadow-[var(--shadow-card)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="block rounded-xl border bg-background p-5 transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <div className="flex items-center justify-between gap-3">
                         <p className="font-bold">{orgName(m, lang)}</p>

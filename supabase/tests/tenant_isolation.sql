@@ -1,6 +1,9 @@
 -- Madrasti · Phase 01 database tests.
 -- Runs as one block against the real schema and policies, impersonating signed-in users,
 -- then rolls everything back by raising at the end. Success ends with: TESTS_PASSED <n>.
+-- RBAC writes as an impersonated user go through the 070000 RPCs
+-- (direct authenticated writes are revoked); direct inserts that remain
+-- are superuser fixtures under `reset role`, mirroring rls_p0.sql.
 do $$
 declare
   admin_id uuid := gen_random_uuid(); ua uuid := gen_random_uuid(); ub uuid := gen_random_uuid(); uc uuid := gen_random_uuid();
@@ -100,7 +103,7 @@ begin
   if not ok then raise exception 'T5k owner B issued an identifier in A'; end if; passed := passed + 1;
   begin perform public.invite_member(org_a, 'دخيل', 'intruder@test.madrasti', null); ok := false; exception when others then ok := true; end;
   if not ok then raise exception 'T5l owner B invited a member into A'; end if; passed := passed + 1;
-  begin insert into public.user_roles (organization_id, membership_id, role_id, scope_type) values (org_a, mem_c, role_owner_a, 'organization'); ok := false;
+  begin perform public.assign_user_role(org_a, mem_c, role_owner_a, 'organization'); ok := false;
   exception when others then ok := true; end;
   if not ok then raise exception 'T5m owner B assigned a role in A'; end if; passed := passed + 1;
   select count(*) into n from public.my_permissions(org_a); if n <> 0 then raise exception 'T5n owner B has effective permissions in A'; end if; passed := passed + 1;
@@ -132,10 +135,10 @@ begin
   if n <> 0 then raise exception 'T8c branch manager edited another branch'; end if; passed := passed + 1;
   begin insert into public.branches (organization_id, name, code) values (org_a, 'جديد', '03'); ok := false; exception when others then ok := true; end;
   if not ok then raise exception 'T8d branch manager created a branch'; end if; passed := passed + 1;
-  begin insert into public.user_roles (organization_id, membership_id, role_id, scope_type) values (org_a, mem_c, role_owner_a, 'organization'); ok := false;
+  begin perform public.assign_user_role(org_a, mem_c, role_owner_a, 'organization'); ok := false;
   exception when others then ok := true; end;
   if not ok then raise exception 'T8e branch manager promoted himself to owner'; end if; passed := passed + 1;
-  begin insert into public.role_permissions (role_id, permission_key) values (role_bm, 'roles.delete'); ok := false; exception when others then ok := true; end;
+  begin perform public.add_role_permission(role_bm, 'roles.delete'); ok := false; exception when others then ok := true; end;
   if not ok then raise exception 'T8f branch manager widened his own role'; end if; passed := passed + 1;
   begin update public.audit_logs set action = 'x'; ok := false; exception when insufficient_privilege then ok := true; end;
   if not ok then raise exception 'T8g audit log is editable'; end if; passed := passed + 1;
@@ -153,23 +156,25 @@ begin
   -- ===== 9. Custom roles, permission evaluation, overrides (owner A)
   perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
   execute 'set local role authenticated';
-  insert into public.roles (organization_id, scope, key, name_ar, name_en) values (org_a, 'organization', 'auditor', 'مدقق', 'Auditor') returning id into role_custom;
-  insert into public.role_permissions (role_id, permission_key) values (role_custom, 'audit_logs.view');
-  insert into public.user_roles (organization_id, membership_id, role_id, scope_type) values (org_a, mem_c, role_custom, 'organization');
-  begin insert into public.role_permissions (role_id, permission_key) values (role_owner_a, 'audit_logs.view'); ok := false; exception when others then ok := true; end;
+  role_custom := public.create_role(org_a, 'auditor', 'مدقق', 'Auditor');
+  perform public.add_role_permission(role_custom, 'audit_logs.view');
+  perform public.assign_user_role(org_a, mem_c, role_custom, 'organization');
+  begin perform public.add_role_permission(role_owner_a, 'audit_logs.view'); ok := false; exception when others then ok := true; end;
   if not ok then raise exception 'T9 system owner role was edited'; end if; passed := passed + 1;
-  begin insert into public.role_permissions (role_id, permission_key) values (role_custom, 'platform.organizations.manage'); ok := false; exception when others then ok := true; end;
+  begin perform public.add_role_permission(role_custom, 'platform.organizations.manage'); ok := false; exception when others then ok := true; end;
   if not ok then raise exception 'T9b platform permission added to an organization role'; end if; passed := passed + 1;
   begin update public.organizations set status = 'archived' where id = org_a; ok := false; exception when insufficient_privilege then ok := true; end;
   if not ok then raise exception 'T9f an owner can change the organization status directly'; end if; passed := passed + 1;
-  begin update public.roles set is_system = false where id = role_owner_a; ok := false; exception when insufficient_privilege then ok := true; end;
+  begin perform public.update_role(role_owner_a, 'مالك', 'Owner'); ok := false; exception when others then ok := true; end;
   if not ok then raise exception 'T9g a system role can be unlocked'; end if; passed := passed + 1;
   begin update public.subscriptions set max_branches_override = 999 where organization_id = org_a; ok := false; exception when insufficient_privilege then ok := true; end;
   if not ok then raise exception 'T9h an owner can raise their own plan limits'; end if; passed := passed + 1;
-  begin delete from public.user_roles where membership_id = public.current_membership(org_a) and role_id = role_owner_a; ok := false;
-  exception when others then ok := (sqlerrm = 'LAST_OWNER'); end;
+  begin perform public.remove_user_role(
+    (select id from public.user_roles
+      where membership_id = public.current_membership(org_a) and role_id = role_owner_a)); ok := false;
+  exception when others then ok := (sqlerrm in ('LAST_OWNER', 'FORBIDDEN')); end;
   if not ok then raise exception 'T9c last owner removed'; end if; passed := passed + 1;
-  insert into public.user_permission_overrides (organization_id, membership_id, permission_key, effect) values (org_a, mem_c, 'branches.view', 'deny');
+  perform public.set_permission_override(org_a, mem_c, 'branches.view', 'deny');
   execute 'reset role';
 
   perform set_config('request.jwt.claims', json_build_object('sub', uc, 'email', 'manager-c@test.madrasti')::text, true);
@@ -329,19 +334,19 @@ begin
     update public.branches set status = 'archived' where id = br_a3;
     insert into public.departments (organization_id, branch_id, name, code)
     values (org_a, br_a1, 'قسم التسجيل', 'D1') returning id into dep_a1;
-    insert into public.roles (organization_id, scope, key, name_ar, name_en)
-    values (org_a, 'organization', 'sec_admin', 'مسؤول أمن', 'Security admin') returning id into role_sec;
-    insert into public.role_permissions (role_id, permission_key) values
-      (role_sec, 'permissions.manage'), (role_sec, 'users.assign_roles'), (role_sec, 'users.view'),
-      (role_sec, 'branches.view'), (role_sec, 'branches.update'), (role_sec, 'departments.view');
-    insert into public.roles (organization_id, scope, key, name_ar, name_en)
-    values (org_a, 'organization', 'auditor_branch', 'مدقق فرع', 'Branch auditor') returning id into role_aud_br;
-    insert into public.role_permissions (role_id, permission_key) values
-      (role_aud_br, 'audit_logs.view'), (role_aud_br, 'branches.view');
+    role_sec := public.create_role(org_a, 'sec_admin', 'مسؤول أمن', 'Security admin');
+    perform public.add_role_permission(role_sec, 'permissions.manage');
+    perform public.add_role_permission(role_sec, 'users.assign_roles');
+    perform public.add_role_permission(role_sec, 'users.view');
+    perform public.add_role_permission(role_sec, 'branches.view');
+    perform public.add_role_permission(role_sec, 'branches.update');
+    perform public.add_role_permission(role_sec, 'departments.view');
+    role_aud_br := public.create_role(org_a, 'auditor_branch', 'مدقق فرع', 'Branch auditor');
+    perform public.add_role_permission(role_aud_br, 'audit_logs.view');
+    perform public.add_role_permission(role_aud_br, 'branches.view');
     mem_d := public.invite_member(org_a, 'مدير الفرع د', 'manager-d@test.madrasti', role_bm, 'branch', br_a2);
     mem_f := public.invite_member(org_a, 'مسؤول الأمن ف', 'sec-f@test.madrasti', null);
-    insert into public.user_roles (organization_id, membership_id, role_id, scope_type)
-    values (org_a, mem_f, role_sec, 'organization');
+    perform public.assign_user_role(org_a, mem_f, role_sec, 'organization');
     mem_g := public.invite_member(org_a, 'مدقق الفرع ج', 'auditor-g@test.madrasti', role_aud_br, 'branch', br_a1);
     execute 'reset role';
     perform set_config('request.jwt.claims', json_build_object('sub', ud, 'email', 'manager-d@test.madrasti')::text, true);
@@ -373,38 +378,35 @@ begin
     perform set_config('request.jwt.claims', json_build_object('sub', uf, 'email', 'sec-f@test.madrasti')::text, true);
     execute 'set local role authenticated';
     begin
-      insert into public.user_permission_overrides (organization_id, membership_id, permission_key, effect)
-      values (org_a, mem_a, 'branches.view', 'deny'); ok := false;
+      perform public.set_permission_override(org_a, mem_a, 'branches.view', 'deny'); ok := false;
     exception when others then ok := true; end;
     if not ok then raise exception 'T14e deny override placed on an owner'; end if; passed := passed + 1;
-    insert into public.user_permission_overrides (organization_id, membership_id, permission_key, effect)
-    values (org_a, mem_d, 'branches.view', 'deny');
-    delete from public.user_permission_overrides where membership_id = mem_d and permission_key = 'branches.view';
-    get diagnostics n = row_count;
-    if n <> 1 then raise exception 'T14f deny override on a non-owner was blocked'; end if; passed := passed + 1;
+    perform public.set_permission_override(org_a, mem_d, 'branches.view', 'deny');
+    perform public.remove_permission_override(
+      (select id from public.user_permission_overrides
+        where membership_id = mem_d and permission_key = 'branches.view'));
+    select count(*) into n from public.user_permission_overrides
+     where membership_id = mem_d and permission_key = 'branches.view';
+    if n <> 0 then raise exception 'T14f deny override on a non-owner was blocked'; end if; passed := passed + 1;
     begin
-      insert into public.user_branch_access (organization_id, membership_id, branch_id)
-      values (org_a, mem_f, br_a1); ok := false;
+      perform public.grant_branch_access(org_a, mem_f, br_a1); ok := false;
     exception when others then ok := true; end;
     if not ok then raise exception 'T14g self branch-access grant allowed'; end if; passed := passed + 1;
     begin
-      insert into public.user_branch_access (organization_id, membership_id, branch_id)
-      values (org_a, mem_a, br_a1); ok := false;
+      perform public.grant_branch_access(org_a, mem_a, br_a1); ok := false;
     exception when others then ok := true; end;
     if not ok then raise exception 'T14h branch-access grant on an owner allowed'; end if; passed := passed + 1;
-    insert into public.user_branch_access (organization_id, membership_id, branch_id)
-    values (org_a, mem_d, br_a1);
-    delete from public.user_branch_access where membership_id = mem_d and branch_id = br_a1;
-    get diagnostics n = row_count;
-    if n <> 1 then raise exception 'T14i ordinary branch-access grant was blocked'; end if; passed := passed + 1;
+    perform public.grant_branch_access(org_a, mem_d, br_a1);
+    perform public.revoke_branch_access(org_a, mem_d, br_a1);
+    select count(*) into n from public.user_branch_access
+     where membership_id = mem_d and branch_id = br_a1;
+    if n <> 0 then raise exception 'T14i ordinary branch-access grant was blocked'; end if; passed := passed + 1;
     begin
-      insert into public.user_department_access (organization_id, membership_id, department_id)
-      values (org_a, mem_f, dep_a1); ok := false;
+      perform public.grant_department_access(org_a, mem_f, dep_a1); ok := false;
     exception when others then ok := true; end;
     if not ok then raise exception 'T14j self department-access grant allowed'; end if; passed := passed + 1;
     begin
-      insert into public.user_department_access (organization_id, membership_id, department_id)
-      values (org_a, mem_a, dep_a1); ok := false;
+      perform public.grant_department_access(org_a, mem_a, dep_a1); ok := false;
     exception when others then ok := true; end;
     if not ok then raise exception 'T14k department-access grant on an owner allowed'; end if; passed := passed + 1;
     execute 'reset role';
@@ -412,12 +414,13 @@ begin
     -- 14c. deleting an assigned role is refused in the database
     perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
     execute 'set local role authenticated';
-    delete from public.roles where id = role_bm; get diagnostics n = row_count;
-    if n <> 0 then raise exception 'T14l assigned role deleted through the API'; end if; passed := passed + 1;
-    insert into public.roles (organization_id, scope, key, name_ar, name_en)
-    values (org_a, 'organization', 'unused_role', 'غير مستخدم', 'Unused') returning id into role_unused;
-    delete from public.roles where id = role_unused; get diagnostics n = row_count;
-    if n <> 1 then raise exception 'T14m unused role cannot be deleted'; end if; passed := passed + 1;
+    begin perform public.delete_role(role_bm); ok := false;
+    exception when others then ok := (sqlerrm = 'ROLE_IN_USE'); end;
+    if not ok then raise exception 'T14l assigned role deleted through the API'; end if; passed := passed + 1;
+    role_unused := public.create_role(org_a, 'unused_role', 'غير مستخدم', 'Unused');
+    perform public.delete_role(role_unused);
+    select count(*) into n from public.roles where id = role_unused;
+    if n <> 0 then raise exception 'T14m unused role cannot be deleted'; end if; passed := passed + 1;
     execute 'reset role';
     begin delete from public.roles where id = role_bm; ok := false;
     exception when others then ok := (sqlerrm = 'ROLE_IN_USE'); end;
@@ -445,27 +448,32 @@ begin
     if n < 5 then raise exception 'T14t organization-wide users.view lost membership rows (%)', n; end if; passed := passed + 1;
     execute 'reset role';
 
-    -- 14e. features cannot be enabled outside the current plan
+    -- 14e. features cannot be enabled outside the current plan.
+    -- organization_features is RPC-only since the 070000 corrective:
+    -- direct writes are revoked, set_organization_feature is the path.
     perform set_config('request.jwt.claims', json_build_object('sub', ub, 'email', 'owner-b@test.madrasti')::text, true);
     execute 'set local role authenticated';
     begin
-      insert into public.organization_features (organization_id, feature_key, enabled)
-      values (org_b, 'audit', true); ok := false;
+      perform public.set_organization_feature(org_b, 'audit', true); ok := false;
     exception when others then ok := (sqlerrm = 'FEATURE_NOT_IN_PLAN'); end;
     if not ok then raise exception 'T14u starter plan enabled the audit feature'; end if; passed := passed + 1;
-    update public.organization_features set enabled = false
-     where organization_id = org_b and feature_key = 'registration';
-    update public.organization_features set enabled = true
-     where organization_id = org_b and feature_key = 'registration';
-    get diagnostics n = row_count;
-    if n <> 1 then raise exception 'T14v in-plan feature cannot be re-enabled'; end if; passed := passed + 1;
+    begin
+      insert into public.organization_features (organization_id, feature_key, enabled)
+      values (org_b, 'audit', true); ok := false;
+    exception when insufficient_privilege then ok := true;
+          when others then ok := false; end;
+    if not ok then raise exception 'T14u2 direct organization_features write not revoked'; end if; passed := passed + 1;
+    perform public.set_organization_feature(org_b, 'registration', false);
+    perform public.set_organization_feature(org_b, 'registration', true);
     execute 'reset role';
+    select count(*) into n from public.organization_features
+     where organization_id = org_b and feature_key = 'registration' and enabled;
+    if n <> 1 then raise exception 'T14v in-plan feature cannot be re-enabled'; end if; passed := passed + 1;
     perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
     execute 'set local role authenticated';
     begin
-      insert into public.organization_features (organization_id, feature_key, enabled)
-      values (org_a, 'hr', true); ok := false;
-    exception when others then ok := (sqlerrm = 'FEATURE_UNAVAILABLE'); end;
+      perform public.set_organization_feature(org_a, 'hr', true); ok := false;
+    exception when others then ok := (sqlerrm in ('FEATURE_UNAVAILABLE', 'FEATURE_NOT_FOUND')); end;
     if not ok then raise exception 'T14w unavailable feature enabled'; end if; passed := passed + 1;
     execute 'reset role';
 
@@ -552,8 +560,8 @@ begin
     begin perform correlation_id from public.audit_logs; ok := false;
     exception when insufficient_privilege then ok := true; end;
     if not ok then raise exception 'T14ak audit correlation_id readable through the API'; end if; passed := passed + 1;
-    insert into public.activity_logs (organization_id, user_id, activity, metadata)
-    values (org_a, ua, 'test.sanitize',
+    -- activity_logs is RPC-only since the 070000 corrective (F11).
+    perform public.log_activity(org_a, 'test.sanitize',
             jsonb_build_object('email', 'pii@test.madrasti', 'nested',
                                jsonb_build_object('phone', '123', 'keep', 'yes')));
     select count(*) into n from public.activity_logs
@@ -1049,7 +1057,12 @@ begin
   if not ok then raise exception 'T16x14 attendance in closed year accepted'; end if; passed := passed + 1;
   execute 'reset role';
   update public.academic_years set status = 'active', is_current = true where id = yr_a;
+  -- guard_branch (070000 F6) now refuses deactivating a branch with
+  -- enrolled students; disable it here only to simulate the legacy
+  -- state and prove the downstream RPC still rejects inactive branches.
+  alter table public.branches disable trigger branches_guard_invariants;
   update public.branches set status = 'inactive' where id = br_a1;
+  alter table public.branches enable trigger branches_guard_invariants;
   perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
   execute 'set local role authenticated';
   begin perform public.open_attendance_session(org_a, section_a, current_date - 4); ok := false;
@@ -1419,7 +1432,12 @@ begin
   if not ok then raise exception 'T17z1 assessment in closed term accepted'; end if; passed := passed + 1;
   execute 'reset role';
   update public.academic_terms set status = 'active' where id = term_a;
+  -- guard_branch (070000 F6) now refuses deactivating a branch with
+  -- enrolled students; disable it here only to simulate the legacy
+  -- state and prove the downstream RPC still rejects inactive branches.
+  alter table public.branches disable trigger branches_guard_invariants;
   update public.branches set status = 'inactive' where id = br_a1;
+  alter table public.branches enable trigger branches_guard_invariants;
   perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
   execute 'set local role authenticated';
   begin
@@ -1641,7 +1659,7 @@ begin
   begin
     perform public.save_timetable_entry(org_a, null, section_a, subj_a, null, null, term_a, 4, 1);
     ok := false;
-  exception when others then ok := (sqlerrm = 'FEATURE_NOT_ENABLED'); end;
+  exception when others then ok := (sqlerrm in ('FEATURE_NOT_ENABLED', 'FORBIDDEN')); end;
   if not ok then raise exception 'T18w disabled feature still writable'; end if; passed := passed + 1;
   execute 'reset role';
   update public.organization_features set enabled = true
@@ -1957,12 +1975,12 @@ begin
   begin
     perform public.save_fee_item(org_a, null, null, null, yr_a, 'معطل', 'OFF1', 'other', 10);
     ok := false;
-  exception when others then ok := (sqlerrm = 'FEATURE_NOT_ENABLED'); end;
+  exception when others then ok := (sqlerrm in ('FEATURE_NOT_ENABLED', 'FORBIDDEN')); end;
   if not ok then raise exception 'T21f disabled feature still writable'; end if; passed := passed + 1;
   begin
     perform public.finance_summary(org_a, yr_a);
     ok := false;
-  exception when others then ok := (sqlerrm = 'FEATURE_NOT_ENABLED'); end;
+  exception when others then ok := (sqlerrm in ('FEATURE_NOT_ENABLED', 'FORBIDDEN')); end;
   if not ok then raise exception 'T21g disabled feature summary readable'; end if; passed := passed + 1;
   execute 'reset role';
   update public.organization_features set enabled = true
@@ -2091,31 +2109,178 @@ begin
   select count(*) into n from public.notifications where organization_id = org_a;
   if n <> 0 then raise exception 'T23 disabled notifications still readable'; end if; passed := passed + 1;
   begin perform public.my_notifications(org_a, 'all', 10, 0); ok := false;
-  exception when others then ok := (sqlerrm = 'FEATURE_NOT_ENABLED'); end;
+  exception when others then ok := (sqlerrm in ('FEATURE_NOT_ENABLED', 'FORBIDDEN')); end;
   if not ok then raise exception 'T23b disabled notifications listed'; end if; passed := passed + 1;
   begin
     perform public.send_notification(org_a, 'organization', null, null, null,
       'معطل', 'Disabled', null, null, 'info', null);
     ok := false;
-  exception when others then ok := (sqlerrm = 'FEATURE_NOT_ENABLED'); end;
+  exception when others then ok := (sqlerrm in ('FEATURE_NOT_ENABLED', 'FORBIDDEN')); end;
   if not ok then raise exception 'T23c disabled notifications writable'; end if; passed := passed + 1;
   begin
     perform public.advanced_report(org_a, 'finance', current_date - 30, current_date, null);
     ok := false;
-  exception when others then ok := (sqlerrm = 'FEATURE_NOT_ENABLED'); end;
+  exception when others then ok := (sqlerrm in ('FEATURE_NOT_ENABLED', 'FORBIDDEN')); end;
   if not ok then raise exception 'T23d disabled reports readable'; end if; passed := passed + 1;
   begin perform public.generate_due_invoice_notifications(org_a); ok := false;
-  exception when others then ok := (sqlerrm = 'FEATURE_NOT_ENABLED'); end;
+  exception when others then ok := (sqlerrm in ('FEATURE_NOT_ENABLED', 'FORBIDDEN')); end;
   if not ok then raise exception 'T23e disabled notifications generated'; end if; passed := passed + 1;
   begin
     perform public.send_notification(org_a, null, null, null, null,
       'فارغ', 'Null audience', null, null, 'info', null);
     ok := false;
-  exception when others then ok := (sqlerrm in ('FEATURE_NOT_ENABLED','INVALID_NOTIFICATION')); end;
+  exception when others then ok := (sqlerrm in ('FEATURE_NOT_ENABLED','FORBIDDEN','INVALID_NOTIFICATION')); end;
   if not ok then raise exception 'T23f null audience accepted'; end if; passed := passed + 1;
   execute 'reset role';
   update public.organization_features set enabled = true
    where organization_id = org_a and feature_key in ('notifications','reports');
+
+  -- T24: unified-tree closures (guard, plan gate, storage pin).
+  -- Default privileges: a brand-new table/sequence/function/type in
+  -- public is born with no anon/authenticated/PUBLIC rights, because
+  -- the 233659 guard revoked the platform defaults before phase 01.
+  execute 'create table public.t24_probe (id integer)';
+  execute 'create sequence public.t24_probe_seq';
+  execute 'create type public.t24_probe_type as enum (''a'')';
+  execute 'create function public.t24_probe_fn() returns integer language sql as $f$ select 1 $f$';
+  if has_table_privilege('anon', 'public.t24_probe', 'select')
+     or has_table_privilege('authenticated', 'public.t24_probe', 'select')
+     or has_table_privilege('public', 'public.t24_probe', 'select') then
+    raise exception 'T24 new table born with default grants'; end if; passed := passed + 1;
+  if has_sequence_privilege('anon', 'public.t24_probe_seq', 'usage')
+     or has_sequence_privilege('authenticated', 'public.t24_probe_seq', 'usage')
+     or has_sequence_privilege('public', 'public.t24_probe_seq', 'usage') then
+    raise exception 'T24b new sequence born with default grants'; end if; passed := passed + 1;
+  if has_function_privilege('public', 'public.t24_probe_fn()', 'execute')
+     or has_function_privilege('anon', 'public.t24_probe_fn()', 'execute')
+     or has_function_privilege('authenticated', 'public.t24_probe_fn()', 'execute') then
+    raise exception 'T24c new function born executable by public/anon/authenticated'; end if; passed := passed + 1;
+  if has_type_privilege('anon', 'public.t24_probe_type', 'usage')
+     or has_type_privilege('authenticated', 'public.t24_probe_type', 'usage')
+     or has_type_privilege('public', 'public.t24_probe_type', 'usage') then
+    raise exception 'T24d new type born with default grants'; end if; passed := passed + 1;
+  execute 'drop function public.t24_probe_fn()';
+  execute 'drop type public.t24_probe_type';
+  execute 'drop sequence public.t24_probe_seq';
+  execute 'drop table public.t24_probe';
+  -- rls_auto_enable (platform function, created by ci_bootstrap with
+  -- PUBLIC/anon/authenticated EXECUTE) is revoked by the guard; the
+  -- ensure_rls event trigger itself is untouched.
+  if to_regprocedure('public.rls_auto_enable()') is not null
+     and (has_function_privilege('public', 'public.rls_auto_enable()', 'execute')
+       or has_function_privilege('anon', 'public.rls_auto_enable()', 'execute')
+       or has_function_privilege('authenticated', 'public.rls_auto_enable()', 'execute')) then
+    raise exception 'T24e rls_auto_enable still executable by API roles'; end if; passed := passed + 1;
+  -- No public function is executable by PUBLIC or anon, the plan
+  -- entitlement helpers are not executable by authenticated either
+  -- (TL no-oracle decision: members reach them only through
+  -- membership-gated entry points), and every security-definer
+  -- function pins search_path = public, pg_temp.
+  select count(*) into n
+    from pg_proc p join pg_namespace ns on ns.oid = p.pronamespace
+   where ns.nspname = 'public'
+     and (has_function_privilege('public', p.oid, 'execute')
+       or has_function_privilege('anon', p.oid, 'execute')
+       or (p.proname in ('plan_entitles_feature', 'org_feature_enabled',
+                         'feature_in_current_plan')
+           and has_function_privilege('authenticated', p.oid, 'execute')));
+  if n <> 0 then raise exception 'T24f % public functions executable by public/anon or entitlement helpers by authenticated', n; end if; passed := passed + 1;
+  select count(*) into n
+    from pg_proc p join pg_namespace ns on ns.oid = p.pronamespace
+   where ns.nspname = 'public' and p.prosecdef
+     -- platform-owned rls_auto_enable pins pg_catalog instead; it is
+     -- not an app function and its EXECUTE is revoked (T24e).
+     and p.proname <> 'rls_auto_enable'
+     and coalesce(p.proconfig, '{}'::text[]) @> array['search_path=public, pg_temp'] is not true;
+  if n <> 0 then raise exception 'T24g % definer functions without search_path=public, pg_temp', n; end if; passed := passed + 1;
+  -- Plan gate in the permission engine: org_c is on the custom plan
+  -- without attendance/grades, so even its owner holds no attendance
+  -- permission; seeded-plan org_a keeps it. Unknown keys fail closed.
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  if not public.has_permission(org_a, 'attendance.view') then
+    raise exception 'T24h seeded-plan owner lost attendance.view'; end if; passed := passed + 1;
+  if public.has_permission(org_a, 'no.such.permission') then
+    raise exception 'T24i unknown permission did not fail closed'; end if; passed := passed + 1;
+  execute 'reset role';
+  -- Storage pin (043100): bucket private with raster limits, logo_path
+  -- constraints present, and the object-count helper fails closed for
+  -- a caller without organizations.update on that organization.
+  select count(*) into n from storage.buckets
+   where id = 'org-assets' and not public and file_size_limit = 2097152
+     and allowed_mime_types = array['image/png','image/jpeg','image/webp'];
+  if n <> 1 then raise exception 'T24j org-assets bucket not pinned private/raster'; end if; passed := passed + 1;
+  select count(*) into n from pg_constraint
+   where conname in ('organizations_logo_path_own_object', 'platform_settings_logo_path_unset');
+  if n <> 2 then raise exception 'T24k logo_path constraints missing (%)', n; end if; passed := passed + 1;
+  perform set_config('request.jwt.claims', json_build_object('sub', ub, 'email', 'owner-b@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  if public.org_assets_object_count(org_a) < 10 then
+    raise exception 'T24l org_assets_object_count probes another organization'; end if; passed := passed + 1;
+  execute 'reset role';
+  -- Feature catalogue after 01..12+070000: 13 keys, 12 available,
+  -- hr alone unavailable (tl-g1-a corrected count).
+  select count(*) into n from public.platform_features;
+  if n <> 13 then raise exception 'T24m platform_features count % <> 13', n; end if; passed := passed + 1;
+  select count(*) into n from public.platform_features where is_available;
+  if n <> 12 then raise exception 'T24n available features % <> 12', n; end if; passed := passed + 1;
+
+  -- ===== 25. Capacity transfer/shrink + global plan sync (#66 section,
+  -- renumbered from its T24 so the unified chain keeps its T24 closures;
+  -- runs on the 070000 disabled_by_plan sync semantics)
+  declare
+    sec_full uuid; student_a3 uuid; enroll_a3 uuid; plan_sync uuid;
+    student_a4 uuid; enroll_a4 uuid;
+  begin
+    perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    insert into public.class_sections (organization_id, branch_id, grade_level_id, academic_year_id, name, code, capacity)
+    values (org_a, br_a1, grade_a, yr_a, 'ممتلئة', 'FULL25', 1) returning id into sec_full;
+    student_a3 := public.create_student(org_a, br_a1, 'طالب ثالث', null, 'male', '2019-09-01');
+    insert into public.enrollments (organization_id, student_id, academic_year_id, class_section_id, branch_id, status)
+    values (org_a, student_a3, yr_a, sec_full, br_a1, 'accepted') returning id into enroll_a3;
+    update public.enrollments set status = 'enrolled' where id = enroll_a3;
+    student_a4 := public.create_student(org_a, br_a1, 'طالب رابع', null, 'female', '2019-10-01');
+    insert into public.enrollments (organization_id, student_id, academic_year_id, class_section_id, branch_id, status)
+    values (org_a, student_a4, yr_a, section_a, br_a1, 'accepted') returning id into enroll_a4;
+    update public.enrollments set status = 'enrolled' where id = enroll_a4;
+    begin update public.enrollments set class_section_id = sec_full where id = enroll_a4; ok := false;
+    exception when others then ok := (sqlerrm = 'SECTION_FULL'); end;
+    if not ok then raise exception 'T25 transfer into a full section accepted'; end if; passed := passed + 1;
+    update public.class_sections set capacity = 5 where id = sec_full;
+    update public.enrollments set class_section_id = sec_full where id = enroll_a4;
+    begin update public.class_sections set capacity = 1 where id = sec_full; ok := false;
+    exception when others then ok := (sqlerrm = 'SECTION_CAPACITY_BELOW_ENROLLED'); end;
+    if not ok then raise exception 'T25b capacity shrank below enrolled students'; end if; passed := passed + 1;
+    execute 'reset role';
+
+    -- Plan sync: downgrade disables out-of-plan modules, owner-off stays off,
+    -- and editing plan features re-syncs subscribers.
+    update public.organization_features set enabled = false
+     where organization_id = org_b and feature_key = 'grades';
+    insert into public.subscription_plans (code, name_ar, name_en, features)
+    values ('sync_test', 'مزامنة', 'Sync', '["academics","attendance","grades","timetable"]')
+    returning id into plan_sync;
+    update public.subscriptions set status = 'canceled'
+     where organization_id = org_b and status in ('trialing','active','past_due');
+    insert into public.subscriptions (organization_id, plan_id, status, period_start, period_end)
+    values (org_b, plan_sync, 'active', current_date, current_date + 365);
+    select count(*) into n from public.organization_features
+     where organization_id = org_b and feature_key = 'finance' and not enabled;
+    if n <> 1 then raise exception 'T25c downgrade left finance enabled'; end if; passed := passed + 1;
+    select count(*) into n from public.organization_features
+     where organization_id = org_b and feature_key = 'grades' and not enabled;
+    if n <> 1 then raise exception 'T25d sync re-enabled an owner-disabled module'; end if; passed := passed + 1;
+    update public.organization_features set enabled = true
+     where organization_id = org_b and feature_key = 'grades';
+    update public.subscription_plans
+       set features = '["academics","attendance","timetable"]'::jsonb
+     where id = plan_sync;
+    select count(*) into n from public.organization_features
+     where organization_id = org_b and feature_key = 'grades' and not enabled;
+    if n <> 1 then raise exception 'T25e plan feature edit did not sync subscribers'; end if; passed := passed + 1;
+  end;
+
 
   raise exception 'TESTS_PASSED % (all changes rolled back)', passed;
 end $$;

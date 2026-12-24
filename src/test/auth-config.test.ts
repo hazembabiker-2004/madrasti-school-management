@@ -3,6 +3,8 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { MIN_PASSWORD_LENGTH } from "@/lib/auth-flow";
+
 /**
  * Pins the required live Auth settings (docs/database-security.md, "Live
  * Auth settings gate"). supabase/config.toml is the canonical record; if a
@@ -38,7 +40,7 @@ describe("supabase Auth config hardening", () => {
     expect(value(email, "enable_confirmations")).toBe("true");
     expect(value(email, "double_confirm_changes")).toBe("true");
     expect(value(email, "secure_password_change")).toBe("true");
-    expect(Number(value(auth, "minimum_password_length"))).toBeGreaterThanOrEqual(10);
+    expect(Number(value(auth, "minimum_password_length"))).toBe(MIN_PASSWORD_LENGTH);
   });
 
   it("never hardcodes localhost as the site URL", () => {
@@ -49,6 +51,19 @@ describe("supabase Auth config hardening", () => {
 
   it("rotates refresh tokens and keeps JWTs short-lived", () => {
     expect(value(auth, "enable_refresh_token_rotation")).toBe("true");
+    expect(Number(value(auth, "refresh_token_reuse_interval"))).toBeLessThanOrEqual(10);
     expect(Number(value(auth, "jwt_expiry"))).toBeLessThanOrEqual(3600);
+  });
+
+  it("targets the real project and keeps redirects explicit", () => {
+    expect(value(config, "project_id")).toBe('"lprrpexfdfpfegyqnjny"');
+    const redirects = value(auth, "additional_redirect_urls");
+    expect(redirects).not.toContain("*");
+    expect(redirects).not.toContain("localhost");
+  });
+
+  it("commits no live SMTP section or secret values", () => {
+    expect(config).not.toMatch(/^\[auth\.email\.smtp\]/m);
+    expect(config).not.toMatch(/^(pass|user|host)\s*=\s*"(?!env\()/m);
   });
 });

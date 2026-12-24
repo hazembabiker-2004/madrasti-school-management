@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
-import { useMemo, useState, type FormEvent } from "react";
+import { useCallback, useMemo, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 
 import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
@@ -119,12 +119,15 @@ function Enrollments({ orgId }: { orgId: string }) {
     () => new Map((students.data ?? []).map((s) => [s.id, s])),
     [students.data],
   );
-  const studentName = (studentId: string) => {
-    const student = studentById.get(studentId);
-    return student
-      ? (personById.get(student.person_id)?.full_name ?? t("school.none"))
-      : t("school.none");
-  };
+  const studentName = useCallback(
+    (studentId: string) => {
+      const student = studentById.get(studentId);
+      return student
+        ? (personById.get(student.person_id)?.full_name ?? t("school.none"))
+        : t("school.none");
+    },
+    [studentById, personById, t],
+  );
   const yearById = useMemo(() => new Map((years.data ?? []).map((y) => [y.id, y])), [years.data]);
   const sectionById = useMemo(
     () => new Map((sections.data ?? []).map((s) => [s.id, s])),
@@ -154,8 +157,7 @@ function Enrollments({ orgId }: { orgId: string }) {
         status,
         (e) => [studentName(e.student_id)],
       ),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [enrollments.data, query, status, year, studentById, personById],
+    [enrollments.data, query, status, year, studentName],
   );
   const { pages, safePage, pageRows } = paginate(filtered, page, PAGE_SIZE);
   const searching = Boolean(query) || status !== "all" || year !== "all";

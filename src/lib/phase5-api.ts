@@ -3,6 +3,7 @@ import { queryOptions } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 import { logoPath, type Branding, type SchemeInput } from "@/lib/phase5";
+import { fetchAllRows } from "@/lib/pagination";
 import { likeTerm, PAGE_SIZE, unwrap } from "@/lib/session";
 
 export type IdentifierScheme = Tables<"identifier_schemes">;
@@ -110,14 +111,15 @@ export function registrationCodesOptions(orgId: string) {
   return queryOptions({
     queryKey: ["org", orgId, "registration-codes"],
     queryFn: async () =>
-      unwrap(
-        await supabase
+      fetchAllRows<Omit<RegistrationCode, "created_by">>((from, to) =>
+        supabase
           .from("registration_codes")
           .select(REGISTRATION_CODE_COLUMNS)
           .eq("organization_id", orgId)
           .order("created_at", { ascending: false })
-          .limit(100),
-      ) as RegistrationCode[],
+          .order("id", { ascending: false })
+          .range(from, to),
+      ),
     staleTime: 15_000,
   });
 }
@@ -127,15 +129,16 @@ export function personsOptions(orgId: string) {
   return queryOptions({
     queryKey: ["org", orgId, "persons-lite"],
     queryFn: async () =>
-      unwrap(
-        await supabase
+      fetchAllRows<{ id: string; full_name: string }>((from, to) =>
+        supabase
           .from("persons")
           .select("id, full_name")
           .eq("organization_id", orgId)
           .eq("status", "active")
           .order("full_name", { ascending: true })
-          .limit(500),
-      ) as { id: string; full_name: string }[],
+          .order("id", { ascending: true })
+          .range(from, to),
+      ),
     staleTime: 60_000,
   });
 }
@@ -311,18 +314,24 @@ export function subscriptionOptions(orgId: string) {
             .from("subscription_plans")
             .select(PLAN_COLUMNS)
             .order("sort_order", { ascending: true }),
-          supabase
-            .from("subscription_invoices")
-            .select(INVOICE_COLUMNS)
-            .eq("organization_id", orgId)
-            .order("created_at", { ascending: false })
-            .limit(100),
-          supabase
-            .from("usage_metrics")
-            .select(USAGE_COLUMNS)
-            .eq("organization_id", orgId)
-            .order("measured_on", { ascending: false })
-            .limit(200),
+          fetchAllRows<SubscriptionInvoice>((from, to) =>
+            supabase
+              .from("subscription_invoices")
+              .select(INVOICE_COLUMNS)
+              .eq("organization_id", orgId)
+              .order("created_at", { ascending: false })
+              .order("id", { ascending: false })
+              .range(from, to),
+          ),
+          fetchAllRows<UsageMetric>((from, to) =>
+            supabase
+              .from("usage_metrics")
+              .select(USAGE_COLUMNS)
+              .eq("organization_id", orgId)
+              .order("measured_on", { ascending: false })
+              .order("id", { ascending: false })
+              .range(from, to),
+          ),
           supabase
             .from("platform_features")
             .select(PLATFORM_FEATURE_COLUMNS)
@@ -348,8 +357,8 @@ export function subscriptionOptions(orgId: string) {
       return {
         subscriptions: unwrap(subs) as Subscription[],
         plans: unwrap(plans) as SubscriptionPlan[],
-        invoices: unwrap(invoices) as SubscriptionInvoice[],
-        usage: unwrap(usage) as UsageMetric[],
+        invoices,
+        usage,
         platformFeatures: unwrap(platformFeatures) as PlatformFeature[],
         organizationFeatures: unwrap(orgFeatures) as OrganizationFeature[],
         activeBranches: branches.count ?? 0,

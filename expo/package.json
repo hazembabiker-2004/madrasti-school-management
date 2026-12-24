@@ -10,7 +10,7 @@
     "ios": "expo start --ios",
     "lint": "oxlint",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.web.json",
-    "test": "bun test lib/madrasti/logic.test.ts",
+    "test": "bun test lib/madrasti/logic.test.ts lib/madrasti/secure-storage.test.ts",
     "icon": "node scripts/generate-icon.mjs",
     "eas-build-pre-install": "node scripts/generate-icon.mjs"
   },

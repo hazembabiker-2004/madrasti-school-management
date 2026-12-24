@@ -28,3 +28,6 @@ GoogleService-Info.plist
 
 coverage/
 *.tsbuildinfo
+*.p8
+*.mobileprovision
+.metro-health-check*

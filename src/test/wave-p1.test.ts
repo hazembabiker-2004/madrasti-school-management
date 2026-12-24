@@ -1,0 +1,197 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+import { errorKey } from "@/lib/errors";
+import { validateInvoiceDraft, validatePayment } from "@/lib/finance";
+import { normalizeSearchText, reportCsv, safeInternalPath } from "@/lib/notifications";
+import { fmtPercent } from "@/lib/prefs";
+import { filterRows, validateStaff, validateStudent } from "@/lib/school";
+
+describe("wave P1: CSV formula injection", () => {
+  it("neutralizes formula-leading text cells but keeps numeric signs", () => {
+    const csv = reportCsv(
+      [
+        { name: "=2+5", total: -3 },
+        { name: "+SUM(A1:A9)", total: 4 },
+        { name: "@cmd", total: 0 },
+        { name: "شعبة أ", total: 1 },
+      ],
+      ["name", "total"],
+      new Map([
+        ["name", "الاسم"],
+        ["total", "المجموع"],
+      ]),
+    );
+    expect(csv).toContain("'=2+5,-3");
+    expect(csv).toContain("'+SUM(A1:A9),4");
+    expect(csv).toContain("'@cmd,0");
+    expect(csv).toContain("شعبة أ,1");
+  });
+});
+
+describe("wave P1: Arabic search normalization", () => {
+  it("folds tatweel, hamza carriers and Eastern Arabic digits", () => {
+    expect(normalizeSearchText("مــدرسة")).toBe("مدرسه");
+    expect(normalizeSearchText("مؤمن")).toBe("مومن");
+    expect(normalizeSearchText("سائل")).toBe("سايل");
+    expect(normalizeSearchText("شعبة ٣")).toBe("شعبه 3");
+    expect(normalizeSearchText("  أحمد   علي ")).toBe("احمد علي");
+  });
+
+  it("filterRows matches across Arabic variants", () => {
+    const rows = [{ status: "active", name: "مدرسة النور" }];
+    expect(filterRows(rows, "مدرسه", "all", (r) => [r.name])).toHaveLength(1);
+    expect(filterRows(rows, "مــدرسة", "all", (r) => [r.name])).toHaveLength(1);
+  });
+});
+
+describe("wave P1: safe internal paths", () => {
+  it("accepts known in-app routes only", () => {
+    expect(safeInternalPath("/org/fees")).toBe("/org/fees");
+    expect(safeInternalPath("/dashboard")).toBe("/dashboard");
+    expect(safeInternalPath("/platform/organizations")).toBe("/platform/organizations");
+    expect(safeInternalPath("//evil.example/org")).toBeNull();
+    expect(safeInternalPath("https://evil.example")).toBeNull();
+    expect(safeInternalPath("/org/../platform")).toBeNull();
+    expect(safeInternalPath("/login")).toBeNull();
+    expect(safeInternalPath(null)).toBeNull();
+  });
+});
+
+describe("wave P1: Postgres/PostgREST error codes", () => {
+  it("maps codes that used to fall through to generic", () => {
+    expect(errorKey({ code: "23503", message: "fk" })).toBe("errors.referenced");
+    expect(errorKey({ code: "22P02", message: "uuid" })).toBe("errors.invalid");
+    expect(errorKey({ code: "PGRST116", message: "no rows" })).toBe("errors.NOT_FOUND");
+    expect(errorKey({ code: "PGRST301", message: "jwt expired" })).toBe("errors.sessionExpired");
+    expect(errorKey({ code: "40P01", message: "deadlock" })).toBe("errors.conflictRetry");
+  });
+});
+
+describe("wave P1: finance draft/payment contracts", () => {
+  const line = { feeItemId: "", description: "رسوم", quantity: "1", unitAmount: "100" };
+  it("mirrors create_student_invoice bounds instead of clamping", () => {
+    expect(
+      validateInvoiceDraft({
+        lines: [line],
+        installments: "3",
+        intervalMonths: "1",
+        firstDue: "2027-01-01",
+        notes: "",
+      }),
+    ).toEqual({});
+    expect(
+      validateInvoiceDraft({
+        lines: Array.from({ length: 51 }, () => line),
+        installments: "61",
+        intervalMonths: "13",
+        firstDue: "9999-01-01",
+        notes: "x".repeat(501),
+      }),
+    ).toMatchObject({
+      lines: "linesCount",
+      installments: "installmentsRange",
+      intervalMonths: "intervalRange",
+      firstDue: "firstDueInvalid",
+      notes: "notesTooLong",
+    });
+    expect(
+      validateInvoiceDraft({
+        lines: [{ ...line, quantity: "-1" }],
+        installments: "1",
+        intervalMonths: "1",
+        firstDue: "2027-01-01",
+        notes: "",
+      })["lines"],
+    ).toBe("lineQuantity");
+  });
+
+  it("requires a reference for bank/card/cheque and a post-issue date", () => {
+    expect(
+      validatePayment({
+        amount: "10",
+        balance: 100,
+        method: "bank_transfer",
+        receivedOn: "2026-01-02",
+        today: "2026-01-03",
+        reference: "",
+        issuedOn: "2026-01-01",
+      })["reference"],
+    ).toBe("referenceRequired");
+    expect(
+      validatePayment({
+        amount: "10",
+        balance: 100,
+        method: "cash",
+        receivedOn: "2025-12-31",
+        today: "2026-01-03",
+        issuedOn: "2026-01-01",
+      })["receivedOn"],
+    ).toBe("beforeIssue");
+  });
+});
+
+describe("wave P1: student/staff validation", () => {
+  const student = {
+    fullName: "طالب جديد",
+    fullNameEn: "",
+    branchId: "b1",
+    gender: "",
+    dateOfBirth: "",
+    nationalId: "",
+    phone: "",
+    previousSchool: "",
+    guardianName: "",
+    guardianPhone: "",
+    guardianEmail: "",
+    relationship: "father",
+    schemeId: "",
+  };
+  it("refuses guardian contact that would be silently dropped", () => {
+    expect(
+      validateStudent({ ...student, guardianPhone: "0912345678" }, "2026-12-24")["guardianName"],
+    ).toBe("guardianNameRequired");
+    expect(validateStudent({ ...student, phone: "abc" }, "2026-12-24")["phone"]).toBe("phone");
+    expect(
+      validateStudent({ ...student, dateOfBirth: "1900-01-01" }, "2026-12-24")["dateOfBirth"],
+    ).toBe("birthDate");
+  });
+
+  it("mirrors create_staff_member hire-date bounds", () => {
+    const staff = {
+      fullName: "معلم جديد",
+      fullNameEn: "",
+      branchId: "",
+      departmentId: "",
+      staffType: "teacher",
+      gender: "",
+      phone: "",
+      email: "",
+      hireDate: "2027-06-01",
+      qualification: "",
+      specialization: "",
+      schemeId: "",
+    };
+    expect(validateStaff(staff, "2026-12-24")["hireDate"]).toBe("hireDate");
+    expect(validateStaff({ ...staff, hireDate: "2026-12-24" }, "2026-12-24")).toEqual({});
+  });
+});
+
+describe("wave P1: percent formatting and explicit columns", () => {
+  it("formats percent through Intl, not a raw suffix", () => {
+    expect(fmtPercent(50, "en", 0)).toBe("50%");
+    expect(fmtPercent(12.345, "en")).toBe("12.35%");
+  });
+
+  it("timetable never double-prefixes error keys", () => {
+    const source = readFileSync("src/routes/org/timetable.tsx", "utf8");
+    expect(source).not.toContain("errors.${actionError}");
+    expect(source).toContain("noteFailed");
+  });
+
+  it("school-api ships no star select", () => {
+    const source = readFileSync("src/lib/school-api.ts", "utf8");
+    expect(source).not.toContain('.select("*")');
+    expect(source).toContain("SCHOOL_COLUMNS");
+  });
+});

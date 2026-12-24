@@ -1,17 +1,17 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { LoadingState } from "@/components/app/states";
 import { supabase } from "@/integrations/supabase/client";
-import { createSessionIdentityTracker } from "@/lib/auth-flow";
+import { createGenerationGuard, sessionIdentityTracker } from "@/lib/auth-flow";
 
-/**
- * Last session identity seen by any gate mount, kept at module level so a
- * remount still detects an account switch that happened while the gate was
- * unmounted (e.g. sign-in from another tab while sitting on /login).
- */
-const sessionIdentity = createSessionIdentityTracker();
+function cacheHasData(queryClient: QueryClient): boolean {
+  return (
+    queryClient.getQueryCache().getAll().length > 0 ||
+    queryClient.getMutationCache().getAll().length > 0
+  );
+}
 
 /** Client-side session gate. The database (RLS/RPC) remains the real authority. */
 export function RequireAuth({ children }: { children: ReactNode }) {
@@ -20,30 +20,33 @@ export function RequireAuth({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    let cancelled = false;
-    // Sequence guard: each session source claims a generation when it
-    // starts, so a slow getSession() result that resolves after a newer
-    // auth event (sign-out, account switch) is ignored instead of
-    // reviving the gate or kicking out a valid session.
-    let latestGeneration = 0;
+    // Observations race: the initial getSession() snapshot may resolve
+    // after a newer auth event. Each observation takes a generation token
+    // when it starts; only the newest may touch the tracker, the cache,
+    // visibility, or navigation.
+    const guard = createGenerationGuard();
 
-    // Cached data is not keyed by user: drop it on sign-out, expiry, or a
-    // different person signing in, so one account never sees another's rows.
-    const applySession = async (userId: string | null, generation: number) => {
-      if (cancelled || generation !== latestGeneration) return;
-      const identityChanged = sessionIdentity.observe(userId);
-      if (!userId || identityChanged) {
-        // Hide children immediately, before the async cache drop, so the
-        // previous account's content never lingers on screen.
+    const applySession = async (generation: number, userId: string | null) => {
+      if (!guard.isCurrent(generation)) return;
+      // The tracker lives outside this component, so a first mount after
+      // an identity swap in another tab still compares against account A.
+      const clear = sessionIdentityTracker.observe(userId, cacheHasData(queryClient));
+      if (!userId || clear) {
+        // Hide the previous account's screens immediately, before the
+        // async cancellation below gives them another frame on screen.
         setReady(false);
       }
-      if (identityChanged) {
+      if (clear) {
         await queryClient.cancelQueries();
-        // Clear even if a newer event superseded this one meanwhile:
-        // dropping the cache is always safe, leaving it is the leak.
+        // Clear even if a newer observation superseded this one (or the
+        // component unmounted) while cancelling: dropping the cache is
+        // always safe - it refetches under the current session - whereas
+        // skipping it could leave the previous account's rows behind.
+        // Only visibility and navigation below obey the generation guard.
         queryClient.clear();
+        sessionIdentityTracker.confirmCleared();
       }
-      if (cancelled || generation !== latestGeneration) return;
+      if (!guard.isCurrent(generation)) return;
       if (!userId) {
         await navigate({ to: "/login", replace: true });
         return;
@@ -52,21 +55,20 @@ export function RequireAuth({ children }: { children: ReactNode }) {
     };
 
     const check = async () => {
-      const generation = ++latestGeneration;
+      const generation = guard.next();
       try {
         const { data } = await supabase.auth.getSession();
-        await applySession(data.session?.user.id ?? null, generation);
+        await applySession(generation, data.session?.user.id ?? null);
       } catch {
-        await applySession(null, generation);
+        await applySession(generation, null);
       }
     };
     void check();
     const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
-      const generation = ++latestGeneration;
-      void applySession(session?.user.id ?? null, generation);
+      void applySession(guard.next(), session?.user.id ?? null);
     });
     return () => {
-      cancelled = true;
+      guard.invalidate();
       sub.subscription.unsubscribe();
     };
   }, [navigate, queryClient]);

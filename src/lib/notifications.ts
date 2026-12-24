@@ -232,11 +232,29 @@ export const SEARCH_PAGES: readonly PageEntry[] = [
 export function normalizeSearchText(value: string): string {
   return value
     .toLowerCase()
-    .replace(/[ً-ٰٟ]/g, "")
-    .replace(/[إأآ]/g, "ا")
+    .replace(/[ً-ٰٟـ]/g, "")
+    .replace(/[إأآٱ]/g, "ا")
     .replace(/ة/g, "ه")
     .replace(/ى/g, "ي")
+    .replace(/ؤ/g, "و")
+    .replace(/ئ/g, "ي")
+    .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
+    .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))
+    .replace(/\s+/g, " ")
     .trim();
+}
+
+/**
+ * Internal navigation targets carried by search hits and notifications
+ * come from the database; only known in-app route prefixes may be
+ * followed, never an absolute/protocol-relative/backslash path that a
+ * poisoned link_path could smuggle into the router.
+ */
+export function safeInternalPath(path: string | null | undefined): string | null {
+  if (!path) return null;
+  if (!/^\/(org|platform|dashboard)(\/[A-Za-z0-9._~-]+)*$/.test(path)) return null;
+  if (path.includes("..")) return null;
+  return path;
 }
 
 export function matchPages(
@@ -258,7 +276,7 @@ export function matchPages(
     organization_id: "",
     branch_id: null,
     title: labels.get(page.to) ?? page.to,
-    subtitle: page.to,
+    subtitle: "",
     link_path: page.to,
   }));
 }
@@ -372,7 +390,11 @@ export function reportTotals(
 }
 
 function csvCell(value: string | number | null | undefined): string {
-  const text = value === null || value === undefined ? "" : String(value);
+  const raw = value === null || value === undefined ? "" : String(value);
+  // Spreadsheet formula injection: a name/description starting with a
+  // formula trigger (=, +, -, @, tab, CR) must open as text, not run.
+  // Numeric cells keep their sign so totals stay numbers.
+  const text = typeof value === "string" && /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
   return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 

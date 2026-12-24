@@ -63,6 +63,7 @@ import {
   studentBalances,
   validateDiscount,
   validateFeeItem,
+  validateInvoiceDraft,
   validatePayment,
   type FeeItem,
   type InvoiceInstallment,
@@ -81,6 +82,7 @@ import {
   invoiceLinesOptions,
   invoicesOptions,
   issueInvoice,
+  paymentReceiptNumber,
   paymentsOptions,
   recordPayment,
   saveDiscount,
@@ -98,6 +100,7 @@ import {
   termsOptions,
   yearsOptions,
 } from "@/lib/school-api";
+import { fmtPercent } from "@/lib/prefs";
 import { useOrgPerms } from "@/lib/session";
 
 export const Route = createFileRoute("/org/fees")({
@@ -134,6 +137,10 @@ type Ctx = {
 
 function money(ctx: Ctx, amount: number): string {
   return formatMoney(amount, ctx.currency, ctx.locale);
+}
+
+function percent(ctx: Ctx, value: number): string {
+  return fmtPercent(value, ctx.locale === "ar" ? "ar" : "en", 1);
 }
 
 function statusVariant(status: string): "default" | "secondary" | "destructive" | "outline" {
@@ -234,9 +241,33 @@ function Fees({ orgId }: { orgId: string }) {
     queryClient,
   ]);
 
-  if (years.isPending || summary.isPending || invoices.isPending) return <LoadingState />;
-  if (years.isError || summary.isError || invoices.isError)
-    return <ErrorState title={t("finance.title")} onRetry={() => void summary.refetch()} />;
+  const dependencies = [
+    years,
+    summary,
+    invoices,
+    installments,
+    payments,
+    feeItems,
+    discounts,
+    students,
+    persons,
+    branches,
+    terms,
+    gradeLevels,
+  ];
+  if (dependencies.some((q) => q.isPending)) return <LoadingState />;
+  // A failed dependency must never render as "no payments / no
+  // discounts / zero overdue": the whole screen waits for all of it,
+  // and retry refetches exactly the queries that failed.
+  if (dependencies.some((q) => q.isError))
+    return (
+      <ErrorState
+        title={t("finance.title")}
+        onRetry={() => {
+          for (const q of dependencies) if (q.isError) void q.refetch();
+        }}
+      />
+    );
 
   const yearInvoices = invoices.data ?? [];
   const yearPayments = (payments.data ?? []).filter((p) =>
@@ -381,16 +412,19 @@ function Dashboard({
     },
     {
       label: t("finance.kpi.collectionRate"),
-      value: rate === null ? "—" : `${rate}%`,
+      value: rate === null ? "—" : percent(ctx, rate),
       icon: TrendingUp,
       sub: "",
     },
   ];
   return (
     <div className="space-y-5">
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="notebook-surface ledger-margin grid sm:grid-cols-2 xl:grid-cols-3">
         {kpis.map((kpi) => (
-          <Card key={kpi.label} className="rounded-3xl">
+          <div
+            key={kpi.label}
+            className="border-t border-border px-5 py-4 first:border-t-0 sm:[&:nth-child(-n+2)]:border-t-0 sm:even:border-s xl:[&:nth-child(-n+3)]:border-t-0 xl:border-s xl:[&:nth-child(3n+1)]:border-s-0"
+          >
             <CardHeader className="flex flex-row items-center justify-between pb-2">
               <CardTitle className="text-sm font-medium text-muted-foreground">
                 {kpi.label}
@@ -401,22 +435,22 @@ function Dashboard({
               <p className="text-2xl font-bold tabular-nums">{kpi.value}</p>
               {kpi.sub ? <p className="text-xs text-muted-foreground">{kpi.sub}</p> : null}
             </CardContent>
-          </Card>
+          </div>
         ))}
       </div>
       {rate !== null ? (
-        <Card className="rounded-3xl">
+        <Card>
           <CardContent className="space-y-2 pt-6">
             <div className="flex justify-between text-sm">
               <span>{t("finance.kpi.collectionRate")}</span>
-              <span className="font-semibold tabular-nums">{rate}%</span>
+              <span className="font-semibold tabular-nums">{percent(ctx, rate)}</span>
             </div>
             <Progress value={rate} aria-label={t("finance.kpi.collectionRate")} />
           </CardContent>
         </Card>
       ) : null}
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card className="rounded-3xl">
+        <Card>
           <CardHeader>
             <CardTitle>{t("finance.recentInvoices")}</CardTitle>
           </CardHeader>
@@ -431,7 +465,7 @@ function Dashboard({
             ))}
           </CardContent>
         </Card>
-        <Card className="rounded-3xl">
+        <Card>
           <CardHeader>
             <CardTitle>{t("finance.recentPayments")}</CardTitle>
           </CardHeader>
@@ -693,8 +727,29 @@ function InvoiceDialog({
   );
   const discount = discountTotal(subtotal, studentDiscounts);
   const total = subtotal - discount;
-  const count = Math.min(60, Math.max(1, Number(installments) || 1));
+  const draftErrors = validateInvoiceDraft({
+    lines,
+    installments,
+    intervalMonths: interval,
+    firstDue,
+    notes,
+  });
+  const count =
+    Number.isInteger(Number(installments)) &&
+    Number(installments) >= 1 &&
+    Number(installments) <= 60
+      ? Number(installments)
+      : 1;
   const preview = splitInstallments(total, count);
+  const studentBranch = students.find((st) => st.id === studentId)?.branch_id;
+  // Only fee items the RPC would accept for this student/year:
+  // active, org-wide or this branch, any year or this year.
+  const eligibleFeeItems = feeItems.filter(
+    (item) =>
+      item.status === "active" &&
+      (item.branch_id === null || item.branch_id === studentBranch) &&
+      (item.academic_year_id === null || item.academic_year_id === yearId),
+  );
 
   const dirty = isFinanceDraftDirty(
     { studentId, termId, lines, installments, firstDue, interval, issueNow, notes },
@@ -718,7 +773,7 @@ function InvoiceDialog({
         lines,
         installments: count,
         firstDue,
-        intervalMonths: Math.min(12, Math.max(1, Number(interval) || 1)),
+        intervalMonths: Number(interval),
         issue: issueNow,
         notes,
         idempotencyKey,
@@ -769,7 +824,7 @@ function InvoiceDialog({
             <div className="space-y-3">
               <Label>{t("finance.lines")}</Label>
               {lines.map((line, index) => (
-                <div key={index} className="grid gap-2 rounded-2xl border p-3 sm:grid-cols-4">
+                <div key={index} className="grid gap-2 rounded-xl border p-3 sm:grid-cols-4">
                   <SelectField
                     id={`line-item-${index}`}
                     label={t("finance.feeItem")}
@@ -784,7 +839,7 @@ function InvoiceDialog({
                     }}
                     options={[
                       { value: "", label: t("finance.customLine") },
-                      ...feeItems.map((i) => ({
+                      ...eligibleFeeItems.map((i) => ({
                         value: i.id,
                         label: `${i.name} (${money(ctx, i.amount)})`,
                       })),
@@ -815,11 +870,16 @@ function InvoiceDialog({
               <Button
                 variant="outline"
                 size="sm"
+                disabled={lines.length >= 50}
                 onClick={() =>
-                  setLines((prev) => [
-                    ...prev,
-                    { feeItemId: "", description: "", quantity: "1", unitAmount: "" },
-                  ])
+                  setLines((prev) =>
+                    prev.length >= 50
+                      ? prev
+                      : [
+                          ...prev,
+                          { feeItemId: "", description: "", quantity: "1", unitAmount: "" },
+                        ],
+                  )
                 }
               >
                 <Plus className="me-2 size-4" />
@@ -849,7 +909,7 @@ function InvoiceDialog({
                 onChange={setIntervalMonths}
               />
             </div>
-            <div className="flex items-center justify-between rounded-2xl border p-3">
+            <div className="flex items-center justify-between rounded-xl border p-3">
               <Label htmlFor="inv-issue">{t("finance.issueNow")}</Label>
               <Switch id="inv-issue" checked={issueNow} onCheckedChange={setIssueNow} />
             </div>
@@ -859,7 +919,7 @@ function InvoiceDialog({
               value={notes}
               onChange={setNotes}
             />
-            <div className="space-y-1 rounded-2xl bg-muted/50 p-4 text-sm">
+            <div className="space-y-1 rounded-xl bg-muted/50 p-4 text-sm">
               <p className="flex justify-between">
                 <span>{t("finance.subtotal")}</span>
                 <span className="tabular-nums">{money(ctx, subtotal)}</span>
@@ -877,9 +937,11 @@ function InvoiceDialog({
                 {preview.map((amount) => money(ctx, amount)).join(" · ")}
               </p>
             </div>
-            {error ? (
+            {error || Object.keys(draftErrors).length > 0 ? (
               <Alert variant="destructive">
-                <AlertDescription>{error}</AlertDescription>
+                <AlertDescription>
+                  {error || t(`finance.validation.${Object.values(draftErrors)[0] ?? "invalid"}`)}
+                </AlertDescription>
               </Alert>
             ) : null}
           </fieldset>
@@ -888,9 +950,10 @@ function InvoiceDialog({
               {t("finance.close")}
             </Button>
             <Button
-              disabled={save.isPending || !studentId || subtotal <= 0}
+              disabled={save.isPending || !studentId || Object.keys(draftErrors).length > 0}
               onClick={() => {
-                if (subtotal <= 0) setError(t("finance.validation.linesRequired"));
+                const first = Object.values(draftErrors)[0];
+                if (first) setError(t(`finance.validation.${first}`));
                 else save.mutate();
               }}
             >
@@ -919,6 +982,7 @@ function CollectDialog({
   const [reference, setReference] = useState("");
   const [receivedOn, setReceivedOn] = useState(ctx.today);
   const [error, setError] = useState("");
+  const [receipt, setReceipt] = useState<string | null>(null);
   // Stable for this dialog: retrying after a network failure returns
   // the first receipt instead of collecting twice.
   const [idempotencyKey] = useState(() => crypto.randomUUID());
@@ -928,17 +992,23 @@ function CollectDialog({
     method,
     receivedOn,
     today: ctx.today,
+    reference,
+    issuedOn: invoice.issued_on,
   });
-  const dirty = isFinanceDraftDirty(
-    { amount, method, reference, receivedOn },
-    { amount: String(invoice.balance), method: "cash", reference: "", receivedOn: ctx.today },
-  );
+  const dirty =
+    receipt === null &&
+    isFinanceDraftDirty(
+      { amount, method, reference, receivedOn },
+      { amount: String(invoice.balance), method: "cash", reference: "", receivedOn: ctx.today },
+    );
   const save = useMutation({
     mutationFn: () =>
       recordPayment(invoice.id, { amount, method, reference, receivedOn, idempotencyKey }),
-    onSuccess: () => {
+    onSuccess: async (paymentId) => {
       ctx.invalidate();
-      onClose();
+      // Show the issued receipt instead of closing silently; a
+      // retried submit returns the same payment and receipt.
+      setReceipt((await paymentReceiptNumber(paymentId)) ?? "");
     },
     onError: (e) => setError(t(errorKey(e))),
   });
@@ -957,7 +1027,14 @@ function CollectDialog({
             </DialogDescription>
             {guard.unsavedBadge}
           </DialogHeader>
-          <fieldset disabled={save.isPending} className="space-y-4">
+          <fieldset disabled={save.isPending || receipt !== null} className="space-y-4">
+            {receipt !== null ? (
+              <Alert>
+                <AlertDescription>
+                  {receipt ? t("finance.receiptIssued", { receipt }) : t("finance.paymentSaved")}
+                </AlertDescription>
+              </Alert>
+            ) : null}
             <TextField
               id="pay-amount"
               label={t("finance.columns.amount")}
@@ -984,6 +1061,9 @@ function CollectDialog({
               label={t("finance.reference")}
               value={reference}
               onChange={setReference}
+              error={
+                errors["reference"] ? t(`finance.validation.${errors["reference"]}`) : undefined
+              }
             />
             <TextField
               id="pay-date"
@@ -991,7 +1071,15 @@ function CollectDialog({
               type="date"
               value={receivedOn}
               onChange={setReceivedOn}
-              error={errors["receivedOn"] ? t("finance.validation.futureDate") : undefined}
+              error={
+                errors["receivedOn"]
+                  ? t(
+                      errors["receivedOn"] === "beforeIssue"
+                        ? "finance.validation.beforeIssue"
+                        : "finance.validation.futureDate",
+                    )
+                  : undefined
+              }
             />
             {error ? (
               <Alert variant="destructive">
@@ -1003,13 +1091,15 @@ function CollectDialog({
             <Button variant="outline" disabled={save.isPending} onClick={guard.requestClose}>
               {t("finance.close")}
             </Button>
-            <Button
-              disabled={save.isPending || Object.keys(errors).length > 0}
-              onClick={() => save.mutate()}
-            >
-              <Receipt className="me-2 size-4" />
-              {t("finance.savePayment")}
-            </Button>
+            {receipt === null ? (
+              <Button
+                disabled={save.isPending || Object.keys(errors).length > 0}
+                onClick={() => save.mutate()}
+              >
+                <Receipt className="me-2 size-4" />
+                {t("finance.savePayment")}
+              </Button>
+            ) : null}
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -1164,7 +1254,7 @@ function PaymentsTab({
               </DialogTitle>
               <DialogDescription>{ctx.studentName.get(receipt.student_id) ?? ""}</DialogDescription>
             </DialogHeader>
-            <div className="space-y-2 rounded-2xl border p-4 text-sm">
+            <div className="receipt-slip space-y-2 p-4 text-sm">
               <p className="flex justify-between">
                 <span>{t("finance.columns.amount")}</span>
                 <strong className="tabular-nums">{money(ctx, receipt.amount)}</strong>
@@ -1539,7 +1629,7 @@ function DiscountsTab({
                   <TableCell>{t(`finance.discountKind.${discount.kind}`)}</TableCell>
                   <TableCell className="tabular-nums">
                     {discount.kind === "percent"
-                      ? `${discount.value}%`
+                      ? percent(ctx, discount.value)
                       : money(ctx, discount.value)}
                   </TableCell>
                   <TableCell>{discount.reason}</TableCell>
@@ -1844,7 +1934,7 @@ function StatementDialog({
                   key={invoice.id}
                   type="button"
                   onClick={() => setSelected(invoice.id)}
-                  className={`flex w-full items-center justify-between rounded-2xl border p-3 text-start text-sm ${selected === invoice.id ? "border-primary bg-primary/5" : ""}`}
+                  className={`flex w-full items-center justify-between rounded-xl border p-3 text-start text-sm ${selected === invoice.id ? "border-primary bg-primary/5" : ""}`}
                 >
                   <span>
                     {invoice.invoice_number} · {t(`finance.invoiceStatus.${invoice.status}`)}
@@ -1856,7 +1946,7 @@ function StatementDialog({
               ))}
             </div>
             {lines.data && lines.data.length > 0 ? (
-              <div className="mt-3 space-y-1 rounded-2xl bg-muted/50 p-3 text-sm">
+              <div className="mt-3 space-y-1 rounded-xl bg-muted/50 p-3 text-sm">
                 {lines.data.map((line) => (
                   <p key={line.id} className="flex justify-between">
                     <span>
@@ -1874,7 +1964,7 @@ function StatementDialog({
               {payments.map((payment) => (
                 <div
                   key={payment.id}
-                  className="flex items-center justify-between rounded-2xl border p-3 text-sm"
+                  className="flex items-center justify-between rounded-xl border p-3 text-sm"
                 >
                   <span>
                     {payment.receipt_number} · {payment.received_on} ·{" "}

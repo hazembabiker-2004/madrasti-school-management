@@ -159,6 +159,10 @@ function Branding({ orgId }: { orgId: string }) {
               <img
                 src={logo.data}
                 alt={t("branding.logo")}
+                width={112}
+                height={112}
+                loading="lazy"
+                decoding="async"
                 className="size-full object-contain p-2"
               />
             ) : (

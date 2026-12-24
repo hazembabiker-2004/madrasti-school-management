@@ -264,7 +264,7 @@ function Users({ orgId, membership }: { orgId: string; membership: Membership })
           <p className="text-sm text-muted-foreground">
             {t("users.resultsCount", { count: filtered.length })}
           </p>
-          <div className="overflow-x-auto rounded-3xl border bg-card shadow-[var(--shadow-card)]">
+          <div className="overflow-x-auto notebook-surface">
             <Table>
               <TableHeader>
                 <TableRow>

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { Archive, Lock, Plus, Printer, RotateCcw, Save, Send, ShieldCheck } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { errorKey } from "@/lib/errors";
+import { fmtPercent, usePrefs } from "@/lib/prefs";
 import {
   ASSESSMENT_KINDS,
   assessmentActions,
@@ -186,14 +187,20 @@ function useSchoolNames(orgId: string) {
     () => new Map((subjects.data ?? []).map((s) => [s.id, s])),
     [subjects.data],
   );
-  const studentName = (studentId: string) => {
-    const student = studentById.get(studentId);
-    return student ? (personById.get(student.person_id)?.full_name ?? "—") : "—";
-  };
-  const studentNumber = (studentId: string) => {
-    const student = studentById.get(studentId);
-    return student ? (identifiers.data?.get(student.person_id) ?? "—") : "—";
-  };
+  const studentName = useCallback(
+    (studentId: string) => {
+      const student = studentById.get(studentId);
+      return student ? (personById.get(student.person_id)?.full_name ?? "—") : "—";
+    },
+    [studentById, personById],
+  );
+  const studentNumber = useCallback(
+    (studentId: string) => {
+      const student = studentById.get(studentId);
+      return student ? (identifiers.data?.get(student.person_id) ?? "—") : "—";
+    },
+    [studentById, identifiers.data],
+  );
   const sectionLabel = (sectionId: string) => {
     const section = sectionById.get(sectionId);
     if (!section) return "—";
@@ -282,9 +289,11 @@ function Entry({
   onDirtyChange,
 }: PickerProps & { onDirtyChange: (dirty: boolean) => void }) {
   const { t } = useTranslation();
+  const { lang } = usePrefs();
   const perms = useOrgPerms(orgId);
   const queryClient = useQueryClient();
   const names = useSchoolNames(orgId);
+  const { studentName } = names;
   const enrollments = useQuery(enrollmentsOptions(orgId));
   const [subjectFilter, setSubjectFilter] = useState("");
   const [assessmentId, setAssessmentId] = useState("");
@@ -325,9 +334,8 @@ function Entry({
         record: scoreByStudent.get(studentId) ?? null,
         enrolled: enrolledIds.has(studentId),
       }))
-      .sort((a, b) => names.studentName(a.studentId).localeCompare(names.studentName(b.studentId)));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sectionId, assessment?.id, enrollments.data, scores.data, names.sections.data]);
+      .sort((a, b) => studentName(a.studentId).localeCompare(studentName(b.studentId)));
+  }, [sectionId, assessment, enrollments.data, scores.data, names.sections.data, studentName]);
 
   const dirtyIds = dirtyScoreStudentIds(drafts, roster);
   const isDirty = dirtyIds.size > 0;
@@ -441,7 +449,7 @@ function Entry({
         </Alert>
       ) : null}
 
-      <div className="grid gap-3 rounded-3xl border bg-card p-4 shadow-[var(--shadow-card)] sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3 notebook-surface p-4 sm:grid-cols-2 lg:grid-cols-4">
         <SectionTermPicker
           orgId={orgId}
           names={names}
@@ -611,17 +619,16 @@ function Entry({
                     ["passing", totals.passing],
                   ] as const
                 ).map(([key, value]) => (
-                  <div
-                    key={key}
-                    className="rounded-2xl border bg-card px-3 py-2 text-center shadow-[var(--shadow-card)]"
-                  >
+                  <div key={key} className="px-3 py-2 text-center">
                     <p className="text-xl font-bold tabular-nums">{value}</p>
                     <p className="text-xs text-muted-foreground">{t(`grades.totals.${key}`)}</p>
                   </div>
                 ))}
-                <div className="rounded-2xl border bg-card px-3 py-2 text-center shadow-[var(--shadow-card)]">
+                <div className="px-3 py-2 text-center">
                   <p className="text-xl font-bold tabular-nums">
-                    {totals.averagePercent === null ? "—" : `${totals.averagePercent}%`}
+                    {totals.averagePercent === null
+                      ? "—"
+                      : fmtPercent(totals.averagePercent, lang, 1)}
                   </p>
                   <p className="text-xs text-muted-foreground">{t("grades.average")}</p>
                 </div>
@@ -667,7 +674,7 @@ function Entry({
                             {index + 1}
                           </TableCell>
                           <TableCell>
-                            <p className="font-medium">{names.studentName(draft.studentId)}</p>
+                            <p className="font-medium">{studentName(draft.studentId)}</p>
                             {roster[index] && !roster[index].enrolled ? (
                               <Badge variant="outline">{t("grades.notEnrolled")}</Badge>
                             ) : null}
@@ -689,7 +696,7 @@ function Entry({
                               disabled={
                                 !editable || saveMutation.isPending || transitionMutation.isPending
                               }
-                              aria-label={`${t("grades.score")} — ${names.studentName(draft.studentId)}`}
+                              aria-label={`${t("grades.score")} — ${studentName(draft.studentId)}`}
                               aria-invalid={Boolean(rowError)}
                               className="h-8 w-28 tabular-nums"
                               onChange={(event) =>
@@ -717,7 +724,7 @@ function Entry({
                             ) : null}
                           </TableCell>
                           <TableCell className="tabular-nums">
-                            {percent === null ? "—" : `${percent}%`}
+                            {percent === null ? "—" : fmtPercent(percent, lang)}
                           </TableCell>
                           <TableCell>
                             <div className="flex flex-wrap items-center gap-1">
@@ -886,7 +893,7 @@ function Entry({
         <CorrectionDialog
           record={correcting}
           maxScore={assessment.max_score}
-          studentName={names.studentName(correcting.student_id)}
+          studentName={studentName(correcting.student_id)}
           onClose={() => setCorrecting(null)}
           onDone={async () => {
             setCorrecting(null);
@@ -1133,7 +1140,9 @@ function CorrectionDialog({
 
 function Results({ orgId, sectionId, setSectionId, termId, setTermId }: PickerProps) {
   const { t } = useTranslation();
+  const { lang } = usePrefs();
   const names = useSchoolNames(orgId);
+  const { studentName } = names;
   const [studentId, setStudentId] = useState("");
   const results = useQuery(resultsOptions(orgId, sectionId, termId));
   const ranked = useMemo(() => studentResults(results.data ?? []), [results.data]);
@@ -1145,7 +1154,7 @@ function Results({ orgId, sectionId, setSectionId, termId, setTermId }: PickerPr
 
   return (
     <div className="space-y-5">
-      <div className="grid gap-3 rounded-3xl border bg-card p-4 shadow-[var(--shadow-card)] sm:grid-cols-2 lg:grid-cols-4 print:hidden">
+      <div className="grid gap-3 notebook-surface p-4 sm:grid-cols-2 lg:grid-cols-4 print:hidden">
         <SectionTermPicker
           orgId={orgId}
           names={names}
@@ -1162,7 +1171,7 @@ function Results({ orgId, sectionId, setSectionId, termId, setTermId }: PickerPr
           onChange={setStudentId}
           options={[
             { value: "", label: t("grades.pickStudent") },
-            ...ranked.map((r) => ({ value: r.studentId, label: names.studentName(r.studentId) })),
+            ...ranked.map((r) => ({ value: r.studentId, label: studentName(r.studentId) })),
           ]}
         />
         <div className="flex items-end gap-2">
@@ -1182,11 +1191,11 @@ function Results({ orgId, sectionId, setSectionId, termId, setTermId }: PickerPr
       ) : ranked.length === 0 ? (
         <EmptyState title={t("grades.emptyResults")} hint={t("grades.emptyResultsHint")} />
       ) : selected ? (
-        <div className="space-y-4 rounded-3xl border bg-card p-6 shadow-[var(--shadow-card)]">
+        <div className="space-y-4 notebook-surface p-6">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-4">
             <div>
               <h2 className="text-xl font-bold">{t("grades.reportCard")}</h2>
-              <p className="mt-1 font-medium">{names.studentName(selected.studentId)}</p>
+              <p className="mt-1 font-medium">{studentName(selected.studentId)}</p>
               <p className="text-sm tabular-nums text-muted-foreground" dir="ltr">
                 {names.studentNumber(selected.studentId)}
               </p>
@@ -1217,7 +1226,7 @@ function Results({ orgId, sectionId, setSectionId, termId, setTermId }: PickerPr
                       {names.subjectById.get(subject.subject_id)?.name ?? "—"}
                     </TableCell>
                     <TableCell className="tabular-nums">
-                      {subject.percent === null ? "—" : `${subject.percent}%`}
+                      {subject.percent === null ? "—" : fmtPercent(subject.percent, lang)}
                     </TableCell>
                     <TableCell>
                       {band ? (
@@ -1232,7 +1241,7 @@ function Results({ orgId, sectionId, setSectionId, termId, setTermId }: PickerPr
               <TableRow>
                 <TableCell className="font-bold">{t("grades.averagePercent")}</TableCell>
                 <TableCell className="font-bold tabular-nums">
-                  {selected.average === null ? "—" : `${selected.average}%`}
+                  {selected.average === null ? "—" : fmtPercent(selected.average, lang)}
                 </TableCell>
                 <TableCell>
                   {selected.band ? (
@@ -1268,14 +1277,14 @@ function Results({ orgId, sectionId, setSectionId, termId, setTermId }: PickerPr
                   <TableRow key={result.studentId}>
                     <TableCell className="font-bold tabular-nums">{result.rank ?? "—"}</TableCell>
                     <TableCell>
-                      <p className="font-medium">{names.studentName(result.studentId)}</p>
+                      <p className="font-medium">{studentName(result.studentId)}</p>
                       <p className="text-xs tabular-nums text-muted-foreground" dir="ltr">
                         {names.studentNumber(result.studentId)}
                       </p>
                     </TableCell>
                     <TableCell className="tabular-nums">{result.subjects.length}</TableCell>
                     <TableCell className="font-semibold tabular-nums">
-                      {result.average === null ? "—" : `${result.average}%`}
+                      {result.average === null ? "—" : fmtPercent(result.average, lang)}
                     </TableCell>
                     <TableCell>
                       {result.band ? (

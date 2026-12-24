@@ -1,0 +1,81 @@
+/**
+ * Single non-secret source of truth for the Madrasti Supabase project ref.
+ *
+ * The ref is a public identifier (it appears in every API URL), not a secret.
+ * Every client (web browser, web server, Expo) must fail fast at startup if
+ * its configured URL points at any other hosted Supabase project, so a stale
+ * or copied environment can never silently talk to the wrong backend
+ * (g4-02/g4-10). Local development hosts (localhost / 127.0.0.1, e.g. a local
+ * PostgREST stack) are allowed so local testing keeps working; any other
+ * non-Supabase host is rejected.
+ *
+ * This is the Expo copy of src/integrations/supabase/project-guard.ts:
+ * Metro cannot import from src/, so the guard is duplicated by design and the
+ * two files must change together.
+ */
+export const EXPECTED_PROJECT_REF = "lprrpexfdfpfegyqnjny";
+
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
+
+/** Extract the project ref from a hosted Supabase URL, or null if not hosted. */
+export function projectRefFromUrl(url: string): string | null {
+  let host: string;
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+  const match = /^([a-z0-9]{20})\.supabase\.co$/.exec(host);
+  return match?.[1] ?? null;
+}
+
+export interface SupabaseClientConfig {
+  url: string;
+  key: string;
+  /** True only for the server-side service-role client. */
+  allowSecretKey?: boolean;
+}
+
+/**
+ * Validate a Supabase client configuration before createClient. Throws with a
+ * clear, secret-free message on any mismatch; never logs the key.
+ */
+export function assertSupabaseProject({
+  url,
+  key,
+  allowSecretKey = false,
+}: SupabaseClientConfig): void {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error(
+      "Supabase URL is not a valid URL. Check the Supabase environment configuration.",
+    );
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (!LOCAL_HOSTS.has(host)) {
+    const ref = projectRefFromUrl(url);
+    if (ref !== EXPECTED_PROJECT_REF) {
+      throw new Error(
+        `Supabase URL points at project "${ref ?? host}", expected "${EXPECTED_PROJECT_REF}". ` +
+          "Refusing to start against the wrong project; fix the Supabase environment configuration.",
+      );
+    }
+    if (parsed.protocol !== "https:") {
+      throw new Error("Supabase URL must use https for the hosted project.");
+    }
+  }
+  if (!allowSecretKey && key.startsWith("sb_secret_")) {
+    throw new Error(
+      "A secret Supabase key (sb_secret_…) was configured for a public client. " +
+        "Use the publishable key in browser/mobile builds; secret keys are server-only.",
+    );
+  }
+  if (allowSecretKey && key.startsWith("sb_publishable_")) {
+    throw new Error(
+      "The server Supabase client was configured with a publishable key. " +
+        "Set the server-only secret/service-role key in the server environment.",
+    );
+  }
+}

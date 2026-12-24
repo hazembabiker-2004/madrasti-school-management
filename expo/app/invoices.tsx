@@ -1,6 +1,13 @@
 import { Text, View } from "react-native";
 
-import { Card, colors, rtl, Screen, StateView, styles } from "@/components/madrasti/ui";
+import {
+  Card,
+  rtl,
+  Screen,
+  StateView,
+  useMadrastiColors,
+  useMadrastiStyles,
+} from "@/components/madrasti/ui";
 import { fetchInvoices, fetchStudentNames } from "@/lib/madrasti/api";
 import { t, type MessageKey } from "@/lib/madrasti/i18n";
 import { formatMoney, invoiceTotals, isOverdue, todayIso } from "@/lib/madrasti/logic";
@@ -18,6 +25,8 @@ const STATUS_KEYS: Record<string, MessageKey> = {
 export default function InvoicesScreen() {
   const { org, locale, can } = useSession();
   const dir = rtl(locale);
+  const colors = useMadrastiColors();
+  const styles = useMadrastiStyles();
   const orgId = org?.organization_id ?? "";
   const today = todayIso();
 

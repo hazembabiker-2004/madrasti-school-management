@@ -181,18 +181,16 @@ function Reports({ orgId }: { orgId: string }) {
         <EmptyState title={t("reports.empty")} hint={t("reports.emptyHint")} />
       ) : (
         <>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="notebook-surface ledger-margin grid sm:grid-cols-2 lg:grid-cols-4 lg:[&>*]:border-s lg:[&>*:first-child]:border-s-0">
             {NUMERIC_TOTALS[kind].map((column) => (
-              <Card key={column}>
-                <CardContent className="space-y-1 p-5">
-                  <p className="text-xs font-medium text-muted-foreground">
-                    {t(`reports.columns.${column}`)}
-                  </p>
-                  <p className="text-2xl font-bold tabular-nums">
-                    {numberFormat.format(totals.get(column) ?? 0)}
-                  </p>
-                </CardContent>
-              </Card>
+              <div key={column} className="space-y-1 border-border p-5">
+                <p className="text-xs font-medium text-muted-foreground">
+                  {t(`reports.columns.${column}`)}
+                </p>
+                <p className="text-2xl font-bold tabular-nums">
+                  {numberFormat.format(totals.get(column) ?? 0)}
+                </p>
+              </div>
             ))}
           </div>
 

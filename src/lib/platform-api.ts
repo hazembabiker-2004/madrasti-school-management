@@ -8,6 +8,7 @@ import {
   type CreateOrgInput,
   type OrgStatus,
 } from "@/lib/platform";
+import { fetchAllRows } from "@/lib/pagination";
 import { unwrap } from "@/lib/session";
 
 // Narrow row types: only the columns the interface actually displays are
@@ -58,13 +59,15 @@ export const platformStatsOptions = queryOptions({
 export const plansOptions = queryOptions({
   queryKey: ["platform", "plans"],
   queryFn: async () =>
-    unwrap(
-      await supabase
+    fetchAllRows<SubscriptionPlan>((from, to) =>
+      supabase
         .from("subscription_plans")
         .select(PLAN_COLUMNS)
         .eq("is_active", true)
-        .order("sort_order", { ascending: true }),
-    ) as SubscriptionPlan[],
+        .order("sort_order", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to),
+    ),
   staleTime: 60_000,
 });
 
@@ -76,21 +79,36 @@ export const organizationsOptions = queryOptions({
   queryKey: ["platform", "organizations"],
   queryFn: async (): Promise<OrgWithSubscription[]> => {
     const [orgs, subs, plans] = await Promise.all([
-      supabase.from("organizations").select(ORG_COLUMNS).order("created_at", { ascending: false }),
-      supabase
-        .from("subscriptions")
-        .select(SUBSCRIPTION_COLUMNS)
-        .in("status", CURRENT_SUB_STATUSES),
-      supabase.from("subscription_plans").select(PLAN_NAME_COLUMNS).eq("is_active", true),
+      fetchAllRows<Organization>((from, to) =>
+        supabase
+          .from("organizations")
+          .select(ORG_COLUMNS)
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(from, to),
+      ),
+      fetchAllRows<Subscription>((from, to) =>
+        supabase
+          .from("subscriptions")
+          .select(SUBSCRIPTION_COLUMNS)
+          .in("status", CURRENT_SUB_STATUSES)
+          .order("id", { ascending: true })
+          .range(from, to),
+      ),
+      fetchAllRows<PlanName>((from, to) =>
+        supabase
+          .from("subscription_plans")
+          .select(PLAN_NAME_COLUMNS)
+          .eq("is_active", true)
+          .order("id", { ascending: true })
+          .range(from, to),
+      ),
     ]);
-    const planById = new Map((unwrap(plans) as PlanName[]).map((p) => [p.id, p]));
+    const planById = new Map(plans.map((p) => [p.id, p]));
     const subByOrg = new Map(
-      (unwrap(subs) as Subscription[]).map((s) => [
-        s.organization_id,
-        { ...s, plan: planById.get(s.plan_id) ?? null },
-      ]),
+      subs.map((s) => [s.organization_id, { ...s, plan: planById.get(s.plan_id) ?? null }]),
     );
-    return (unwrap(orgs) as Organization[]).map((o) => ({
+    return orgs.map((o) => ({
       ...o,
       currentSubscription: subByOrg.get(o.id) ?? null,
     }));
@@ -105,18 +123,29 @@ export function organizationOptions(orgId: string) {
       const [org, summary, subs, plans] = await Promise.all([
         supabase.from("organizations").select(ORG_COLUMNS).eq("id", orgId).maybeSingle(),
         supabase.rpc("platform_organization_summary", { _org: orgId }),
-        supabase
-          .from("subscriptions")
-          .select(SUBSCRIPTION_COLUMNS)
-          .eq("organization_id", orgId)
-          .order("created_at", { ascending: false }),
-        supabase.from("subscription_plans").select(PLAN_NAME_COLUMNS).eq("is_active", true),
+        fetchAllRows<Subscription>((from, to) =>
+          supabase
+            .from("subscriptions")
+            .select(SUBSCRIPTION_COLUMNS)
+            .eq("organization_id", orgId)
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: false })
+            .range(from, to),
+        ),
+        fetchAllRows<PlanName>((from, to) =>
+          supabase
+            .from("subscription_plans")
+            .select(PLAN_NAME_COLUMNS)
+            .eq("is_active", true)
+            .order("id", { ascending: true })
+            .range(from, to),
+        ),
       ]);
-      const planById = new Map((unwrap(plans) as PlanName[]).map((p) => [p.id, p]));
+      const planById = new Map(plans.map((p) => [p.id, p]));
       return {
         organization: unwrap(org) as Organization | null,
         summary: parseOrgSummary(unwrap(summary)),
-        subscriptions: (unwrap(subs) as Subscription[]).map((s) => ({
+        subscriptions: subs.map((s) => ({
           ...s,
           plan: planById.get(s.plan_id) ?? null,
         })),

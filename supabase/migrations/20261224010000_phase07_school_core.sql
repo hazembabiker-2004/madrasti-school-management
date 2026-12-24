@@ -21,11 +21,28 @@ insert into public.permissions (key, module, scope, name_ar, name_en, sort_order
   ('enrollments.manage','enrollments','organization','إدارة التسجيل والقبول','Manage enrollment and admission',141)
 on conflict (key) do nothing;
 
--- The academics module becomes available; existing tenants get it enabled
--- (owners can toggle it off in subscription/module settings).
+-- The academics module becomes available. Package gate first (the
+-- phase-08 A1 pattern): the seeded plans carry academics BEFORE any
+-- tenant row is seeded, and existing tenants are seeded conditionally
+-- on their current plan. The previous form enabled academics for every
+-- organization before any plan carried it, which the phase-06 guard
+-- (FEATURE_NOT_IN_PLAN) rejects on any non-empty database; it only
+-- passed on an empty one. Custom plans are untouched: their tenants
+-- get a disabled row they can enable after upgrading.
 update public.platform_features set is_available = true where key = 'academics';
+update public.subscription_plans
+   set features = features || '["academics"]'::jsonb
+ where code in ('starter', 'growth', 'enterprise')
+   and not (features ? 'academics');
 insert into public.organization_features (organization_id, feature_key, enabled)
-select o.id, 'academics', true from public.organizations o
+select o.id, 'academics', exists (
+    select 1 from public.subscriptions sub
+    join public.subscription_plans p on p.id = sub.plan_id
+    where sub.organization_id = o.id
+      and sub.status in ('trialing', 'active', 'past_due')
+      and sub.period_end >= current_date
+      and p.features ? 'academics')
+  from public.organizations o
 on conflict (organization_id, feature_key) do nothing;
 
 -- ---------------------------------------------------------------- academic calendar
@@ -75,7 +92,7 @@ create index academic_terms_org_year_idx
 
 -- A term must sit inside its academic year.
 create or replace function public.guard_term_dates() returns trigger
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _y public.academic_years;
 begin
   select * into _y from public.academic_years
@@ -309,7 +326,7 @@ create index enrollments_section_idx
 -- transitions follow the admission lifecycle, section capacity and the
 -- plan student limit are enforced by the database, not the interface.
 create or replace function public.guard_enrollment() returns trigger
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   _section public.class_sections;
   _student_branch uuid;
@@ -384,7 +401,7 @@ create trigger enrollments_guard
 
 -- Keep the student status in step with a confirmed enrollment.
 create or replace function public.sync_student_status() returns trigger
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 begin
   if new.status = 'enrolled' then
     update public.students set status = 'enrolled', admission_date = coalesce(admission_date, current_date)
@@ -411,7 +428,7 @@ create trigger enrollments_sync_student
 -- guardians and staff without holding the general users.* permissions.
 -- Security-definer helpers keep the persons policies free of RLS recursion.
 create or replace function public.can_view_school_person(_person uuid) returns boolean
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select exists (
     select 1 from public.students s
      where s.person_id = _person
@@ -429,7 +446,7 @@ language sql stable security definer set search_path = public as $$
 $$;
 
 create or replace function public.can_manage_school_person(_person uuid) returns boolean
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select exists (
     select 1 from public.students s
      where s.person_id = _person
@@ -483,7 +500,7 @@ create or replace function public.create_student(
   _guardian_email text default null, _relationship text default 'father',
   _scheme uuid default null
 ) returns uuid
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _person uuid; _student uuid; _gperson uuid; _guardian uuid;
 begin
   if not public.has_permission(_org, 'students.manage', _branch) then
@@ -535,7 +552,7 @@ create or replace function public.create_staff_member(
   _hire_date date default null, _qualification text default null, _specialization text default null,
   _scheme uuid default null
 ) returns uuid
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _person uuid; _staff uuid;
 begin
   if not public.has_permission(_org, 'staff.manage', _branch) then
@@ -796,7 +813,7 @@ create or replace function public.create_organization(
   _name text, _name_en text, _slug text, _country text, _currency text, _locale text, _timezone text,
   _owner_name text, _owner_email text, _plan_id uuid, _period_months integer default 12
 ) returns uuid
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _org uuid; _person uuid; _membership uuid; _owner_role uuid; _r record; _rid uuid;
 begin
   if not public.has_platform_permission('platform.organizations.manage')

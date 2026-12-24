@@ -20,6 +20,7 @@ import { errorKey } from "@/lib/errors";
 import {
   EMPTY_BROADCAST,
   isBroadcastDirty,
+  safeInternalPath,
   validateBroadcast,
   type AppNotification,
   type BroadcastInput,
@@ -89,6 +90,7 @@ function Notifications({ orgId }: { orgId: string }) {
     mutationFn: (input: { id: string; read: boolean | null; archived: boolean | null }) =>
       setNotificationState(input.id, input.read, input.archived),
     onSuccess: invalidate,
+    onError: (error) => setFormError(t(errorKey(error))),
   });
   const markAll = useMutation({
     mutationFn: () => markAllNotificationsRead(orgId),
@@ -96,6 +98,7 @@ function Notifications({ orgId }: { orgId: string }) {
       setNotice(t("notifications.allRead"));
       invalidate();
     },
+    onError: (error) => setFormError(t(errorKey(error))),
   });
   const broadcast = useMutation({
     mutationFn: () => sendBroadcast(orgId, form),
@@ -109,7 +112,8 @@ function Notifications({ orgId }: { orgId: string }) {
 
   const openNotification = (n: AppNotification) => {
     state.mutate({ id: n.id, read: true, archived: null });
-    if (n.link_path) void navigate({ to: n.link_path });
+    const path = safeInternalPath(n.link_path);
+    if (path) void navigate({ to: path });
   };
 
   const submitBroadcast = () => {
@@ -130,6 +134,11 @@ function Notifications({ orgId }: { orgId: string }) {
         <Alert>
           <BellRing className="size-4" aria-hidden />
           <AlertDescription>{notice}</AlertDescription>
+        </Alert>
+      ) : null}
+      {formError && !canSend ? (
+        <Alert variant="destructive">
+          <AlertDescription>{formError}</AlertDescription>
         </Alert>
       ) : null}
 

@@ -10,7 +10,7 @@ import {
   Info,
   TriangleAlert,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
@@ -25,6 +25,7 @@ import { useCurrentOrg } from "@/lib/current-org";
 import {
   badgeLabel,
   isUnread,
+  safeInternalPath,
   notificationBody,
   notificationTitle,
   SEVERITY_CLASSES,
@@ -108,7 +109,7 @@ export function NotificationRow({
           type="button"
           variant="ghost"
           size="icon"
-          className="size-8 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+          className="size-11 shrink-0 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100"
           aria-label={t("notifications.archive")}
           onClick={() => onArchive(notification)}
         >
@@ -142,15 +143,26 @@ export function NotificationCenter() {
     enabled: open && Boolean(orgId),
   });
 
-  const invalidate = () =>
-    void queryClient.invalidateQueries({ queryKey: ["org", orgId, "notifications"] });
+  const invalidate = useCallback(
+    () => void queryClient.invalidateQueries({ queryKey: ["org", orgId, "notifications"] }),
+    [queryClient, orgId],
+  );
+  const [actionError, setActionError] = useState(false);
   const markAll = useMutation({
     mutationFn: () => markAllNotificationsRead(orgId),
-    onSuccess: invalidate,
+    onSuccess: () => {
+      setActionError(false);
+      invalidate();
+    },
+    onError: () => setActionError(true),
   });
   const archive = useMutation({
     mutationFn: (id: string) => setNotificationState(id, null, true),
-    onSuccess: invalidate,
+    onSuccess: () => {
+      setActionError(false);
+      invalidate();
+    },
+    onError: () => setActionError(true),
   });
 
   useEffect(() => {
@@ -161,9 +173,7 @@ export function NotificationCenter() {
         if (created > 0) invalidate();
       })
       .catch(() => undefined);
-    // invalidate is stable enough for this one-shot generation.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, orgId]);
+  }, [open, orgId, invalidate]);
 
   if (!orgId) {
     return (
@@ -175,9 +185,12 @@ export function NotificationCenter() {
 
   const count = unread.data ?? 0;
   const openNotification = (n: AppNotification) => {
-    void setNotificationState(n.id, true, null).then(invalidate);
+    void setNotificationState(n.id, true, null)
+      .then(invalidate)
+      .catch(() => setActionError(true));
     setOpen(false);
-    if (n.link_path) void navigate({ to: n.link_path });
+    const path = safeInternalPath(n.link_path);
+    if (path) void navigate({ to: path });
   };
 
   return (
@@ -218,6 +231,11 @@ export function NotificationCenter() {
           </Button>
         </div>
         <DropdownMenuSeparator />
+        {actionError ? (
+          <p className="px-3 py-2 text-xs text-destructive" role="alert">
+            {t("notifications.actionError")}
+          </p>
+        ) : null}
         <div className="max-h-[60dvh] overflow-y-auto">
           {latest.isLoading ? (
             <p className="px-3 py-8 text-center text-sm text-muted-foreground">

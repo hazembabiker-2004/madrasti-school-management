@@ -14,7 +14,7 @@ export const optShortCode = z
   .string()
   .trim()
   .regex(/^[A-Za-z0-9]{0,10}$/, "v.code");
-export const password = z.string().min(8, "v.password").max(72, "v.tooLong");
+export const password = z.string().min(10, "v.password").max(72, "v.tooLong");
 export const int = (min: number, max: number) =>
   z.coerce.number({ error: "v.number" }).int("v.number").min(min, "v.range").max(max, "v.range");
 export const optInt = z.preprocess(

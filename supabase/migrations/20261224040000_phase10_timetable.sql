@@ -131,7 +131,7 @@ create index timetable_entries_term_branch_idx
 -- The timetable module must be enabled for the tenant; disabling it in
 -- organization settings stops reads and every RPC below (phase-09 G6).
 create or replace function public.timetable_feature_enabled(_org uuid) returns boolean
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select exists (select 1 from public.organization_features f
                   where f.organization_id = _org
                     and f.feature_key = 'timetable' and f.enabled)
@@ -139,7 +139,7 @@ $$;
 
 -- The caller is the teacher of this entry.
 create or replace function public.is_timetable_teacher(_org uuid, _entry uuid) returns boolean
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select exists (
     select 1
       from public.timetable_entries e
@@ -163,7 +163,7 @@ $$;
 create or replace function public.can_timetable(
   _org uuid, _branch uuid, _entry uuid, _perm text
 ) returns boolean
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select public.timetable_feature_enabled(_org)
      and (public.has_permission(_org, _perm, _branch)
       or (_perm = 'timetable.view'
@@ -185,7 +185,7 @@ $$;
 create or replace function public.save_timetable_room(
   _org uuid, _id uuid, _branch uuid, _name text, _code text, _capacity integer
 ) returns uuid
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _room uuid; _existing public.timetable_rooms%rowtype;
   _membership uuid := public.current_membership(_org);
 begin
@@ -245,7 +245,7 @@ end $$;
 
 create or replace function public.set_timetable_room_status(_room uuid, _status text)
 returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _r public.timetable_rooms%rowtype;
 begin
   select * into _r from public.timetable_rooms where id = _room for update;
@@ -276,7 +276,7 @@ create or replace function public.save_timetable_entry(
   _term uuid, _day integer, _period integer,
   _starts time default null, _ends time default null, _note text default null
 ) returns uuid
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   _sec public.class_sections%rowtype;
   _existing public.timetable_entries%rowtype;
@@ -437,7 +437,7 @@ end $$;
 -- Drag-and-drop move: same entry, new day/period, same conflict rules.
 create or replace function public.move_timetable_entry(_entry uuid, _day integer, _period integer)
 returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _e public.timetable_entries%rowtype;
 begin
   select * into _e from public.timetable_entries where id = _entry for update;
@@ -452,7 +452,7 @@ begin
 end $$;
 
 create or replace function public.remove_timetable_entry(_entry uuid) returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _e public.timetable_entries%rowtype;
 begin
   select * into _e from public.timetable_entries where id = _entry for update;
@@ -471,7 +471,7 @@ end $$;
 -- entry's own teacher fetch it here; everyone else, and missing or
 -- archived entries, answer FORBIDDEN identically.
 create or replace function public.timetable_entry_note(_entry uuid) returns text
-language plpgsql stable security definer set search_path = public as $$
+language plpgsql stable security definer set search_path = public, pg_temp as $$
 declare _e public.timetable_entries%rowtype;
 begin
   select * into _e from public.timetable_entries where id = _entry;
@@ -512,7 +512,7 @@ grant execute on function public.remove_timetable_entry(uuid) to authenticated, 
 -- the section. Status is deliberately not checked here so historical
 -- rows referencing since-deactivated entities remain writable.
 create or replace function public.timetable_entry_invariants() returns trigger
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _sec public.class_sections%rowtype;
 begin
   select * into _sec from public.class_sections
@@ -552,7 +552,7 @@ create trigger timetable_entries_invariants
 
 -- A room in use cannot change branch under its lessons, any writer.
 create or replace function public.timetable_room_invariants() returns trigger
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 begin
   if new.branch_id <> old.branch_id and exists (
       select 1 from public.timetable_entries e
@@ -633,7 +633,7 @@ create or replace function public.create_organization(
   _name text, _name_en text, _slug text, _country text, _currency text, _locale text, _timezone text,
   _owner_name text, _owner_email text, _plan_id uuid, _period_months integer default 12
 ) returns uuid
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _org uuid; _person uuid; _membership uuid; _owner_role uuid; _r record; _rid uuid;
 begin
   if not public.has_platform_permission('platform.organizations.manage')

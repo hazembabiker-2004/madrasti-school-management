@@ -16,6 +16,7 @@ export const en = {
     help: "Help",
     account: "Account",
     soon: "Soon",
+    close: "Close",
   },
   nav: {
     overview: "Overview",
@@ -1027,7 +1028,12 @@ export const en = {
       sortOrder: "Order from 0 to 100.",
       weeklyPeriods: "Weekly periods from 1 to 40.",
       capacity: "Capacity from 1 to 500.",
-      birthDate: "Date of birth cannot be in the future.",
+      birthDate: "Date of birth cannot be in the future or over 100 years ago.",
+      phone: "Enter a valid phone number.",
+      tooLong: "That text is too long.",
+      guardianNameRequired:
+        "Enter the guardian name so their contact details are not lost, or clear the phone and email.",
+      hireDate: "Hire date is at most 30 days ahead and within the last 60 years.",
       sectionMismatch: "The section does not belong to the chosen academic year.",
     },
   },
@@ -1062,7 +1068,6 @@ export const en = {
     deleteEmpty: "Delete empty session",
     markAllConfirm:
       "Current absent/late/excused marks will be replaced with present for everyone. Continue?",
-    truncated: "Results are truncated at the cap; narrow the period or filters to see all.",
     draftsExcluded: "Reports include closed and approved sessions only.",
     noSession: "No attendance session yet",
     noSessionHint: "Open the sheet to create the session and roster of enrolled students.",
@@ -1087,7 +1092,9 @@ export const en = {
     close: "Close day",
     approve: "Approve",
     reopen: "Reopen",
+    archive: "Archive",
     reopenReason: "Reason for reopening",
+    archiveReason: "Archive reason",
     correct: "Correct",
     student: "Student",
     mark: "Mark",
@@ -1295,11 +1302,11 @@ export const en = {
       "This section is inactive; its grid is for viewing and editing existing lessons only.",
     weekendHidden: "Weekend lessons: {{count}}",
     hideWeekend: "Hide Friday and Saturday",
-    truncated:
-      "The list hit its fetch limit and may be incomplete; instant conflict detection may miss lessons, and the database still blocks conflicts on save.",
     noteHint:
       "Private note: only the timetable manager and the lesson teacher can read it; avoid sensitive details unless needed.",
     noteLoading: "Loading note…",
+    noteLoadFailed:
+      "The current note could not be loaded, so saving is disabled to avoid erasing it. Close and try again.",
     deactivateConfirm:
       "The room will be deactivated and hidden from new assignments. Are you sure?",
     roomUsageLabel: "{{count}} active lessons",
@@ -1444,6 +1451,8 @@ export const en = {
     newInvoice: "New invoice",
     issue: "Issue",
     collect: "Collect payment",
+    receiptIssued: "Receipt {{receipt}} issued and the payment saved.",
+    paymentSaved: "Payment saved and its receipt issued.",
     cancel: "Cancel invoice",
     cancelConfirm:
       "The invoice and its installments will be cancelled. An invoice with payments cannot be cancelled. Enter the reason:",
@@ -1511,6 +1520,17 @@ export const en = {
       futureDate: "Date cannot be in the future.",
       reasonRequired: "Reason is required.",
       linesRequired: "Add at least one line with a positive amount.",
+      linesCount: "An invoice has between 1 and 50 lines.",
+      lineDescription: "Every line needs a description of at most 200 characters.",
+      lineQuantity: "Every line quantity is above zero and at most 10000.",
+      lineAmount: "Every line amount is between zero and 100 million.",
+      installmentsRange: "Installments is a whole number between 1 and 60.",
+      intervalRange: "The interval is a whole number of months between 1 and 12.",
+      firstDueInvalid: "Choose a valid first due date.",
+      notesTooLong: "Invoice notes are at most 500 characters.",
+      referenceRequired: "A transfer/card/cheque reference is required for reconciliation.",
+      referenceTooLong: "The reference is at most 120 characters.",
+      beforeIssue: "The received date cannot precede the invoice issue date.",
     },
   },
   search: {
@@ -1543,6 +1563,7 @@ export const en = {
     emptyHint:
       "Absence alerts when attendance closes, due and overdue invoices, published results and invitations will appear here.",
     loadError: "Could not load notifications. Please try again.",
+    actionError: "That notification action failed. Please try again.",
     archive: "Archive notification",
     unarchive: "Unarchive",
     markUnread: "Mark as unread",
@@ -1666,6 +1687,8 @@ export const en = {
     LIMIT_STUDENTS_REACHED:
       "You reached your plan student limit. Upgrade or end another enrollment first.",
     SECTION_FULL: "The section is full; pick another section or raise its capacity.",
+    SECTION_CAPACITY_BELOW_ENROLLED:
+      "Section capacity cannot drop below the students already enrolled.",
     SECTION_INACTIVE: "The section is inactive; activate it or pick another.",
     SECTION_NOT_FOUND: "Section not found.",
     SECTION_MISMATCH: "The section does not belong to the chosen year or branch.",
@@ -1766,6 +1789,51 @@ export const en = {
     INVALID_NOTIFICATION_FILTER: "The notification filter is invalid.",
     INVALID_REPORT: "The report type is invalid.",
     INVALID_REPORT_RANGE: "The report date range is invalid or wider than five years.",
+    ACADEMIC_TERM_CLOSED: "The academic term is closed; this change cannot be made in it.",
+    ACCOUNT_SUSPENDED: "Your account is suspended. Contact your organization or platform admin.",
+    BRANCH_HAS_ENROLLMENTS:
+      "A branch with existing enrollments cannot be deactivated; move or end them first.",
+    BRANCH_INACTIVE: "The branch is inactive; activate it first.",
+    DEPARTMENT_HAS_STAFF: "A department with staff cannot be deleted; move them first.",
+    FEATURE_CORE: "This is a core feature and cannot be disabled.",
+    FEATURE_NOT_FOUND: "That feature does not exist or is not available.",
+    HOMEROOM_BRANCH_MISMATCH: "The homeroom teacher does not belong to the section's branch.",
+    INVALID_ACTIVITY: "The audit activity details are invalid.",
+    INVALID_CONTACT: "The contact details are invalid.",
+    INVALID_COUNTRY: "That country code is not valid.",
+    INVALID_CURRENCY: "That currency code is not valid.",
+    INVALID_HIRE_DATE: "That hire date is not valid.",
+    INVALID_TIMEZONE: "That timezone is not valid.",
+    INVALID_VALUE: "The value entered is not valid.",
+    LIMIT_APPLICANTS_REACHED:
+      "You have reached your plan's applicant limit. Upgrade your subscription first.",
+    NATIONAL_ID_TAKEN: "That national ID is already used in this organization.",
+    POSITION_HAS_STAFF: "A position with staff cannot be deleted; move them first.",
+    POSITION_NOT_FOUND: "That position does not exist.",
+    ROLE_SCOPE_MISMATCH: "The role's scope does not match the assignment scope.",
+    ROLE_TENANT_MISMATCH: "That role does not belong to this organization.",
+    SCHEME_TYPE_MISMATCH: "That numbering scheme does not match the record type.",
+    SECTION_HAS_ENROLLMENTS:
+      "A section with enrollments cannot be deleted; move the students first.",
+    STAFF_DEPARTMENT_BRANCH_MISMATCH:
+      "The staff member's department does not belong to their branch.",
+    STAFF_INACTIVE: "That staff member is inactive; activate them first.",
+    STAFF_IS_HOMEROOM: "That staff member is a homeroom teacher; assign a replacement first.",
+    STAFF_NOT_FOUND: "That staff member does not exist in this organization.",
+    STAFF_POSITION_DEPARTMENT_MISMATCH:
+      "That position does not belong to the staff member's department.",
+    STUDENT_HAS_ENROLLMENTS:
+      "A student with existing enrollments cannot be deleted; end them first.",
+    STUDENT_NOT_ENROLLABLE: "The student's current status does not allow enrollment.",
+    STUDENT_STATUS_VIA_ENROLLMENT:
+      "A student's status changes through enrollment only, not directly.",
+    SUPPORT_ACCESS_ALREADY_REVOKED: "That support access has already been revoked.",
+    SUPPORT_ACCESS_GRANTEE_NOT_PLATFORM:
+      "Support access can only be granted to an active platform admin.",
+    SUPPORT_ACCESS_IMMUTABLE:
+      "A support-access grant cannot be edited; revoke it and grant a new one.",
+    SUPPORT_ACCESS_SELF_GRANT: "You cannot grant support access to yourself.",
+    TIMETABLE_INVARIANT: "The timetable lesson does not match its section or room.",
     generic: "Something went wrong. Please try again.",
     FORBIDDEN: "You do not have permission to do this.",
     ALREADY_CLAIMED: "A platform admin has already been assigned.",
@@ -1783,6 +1851,9 @@ export const en = {
     REGISTRATION_CODE_EXPIRED: "That registration code has expired.",
     REGISTRATION_CODE_INVALID: "That registration code is not valid.",
     NOT_AUTHENTICATED: "Your session ended. Sign in again.",
+    referenced: "This cannot be completed because other records are linked to it.",
+    sessionExpired: "Your session ended. Sign in again.",
+    conflictRetry: "This clashed with a simultaneous change. Try again.",
     duplicate: "This value is already in use.",
     invalid: "The information entered is not valid.",
     badLogin: "Email or password is incorrect.",

@@ -1,0 +1,173 @@
+// Wave-2 offline coverage measurement (no network, no extra dependency).
+//
+// The standard Vitest path (`vitest run --coverage`, provider "v8", wired in
+// vitest.config.ts) needs @vitest/coverage-v8, which is not in
+// devDependencies; installing it needs network access this run must not
+// use. Until the FE team adds that dependency, this script measures real
+// execution coverage with Node's built-in V8 coverage:
+//
+//   node src/test/wave2/coverage-report.mjs
+//
+// It runs the whole suite in the threads pool (the forks pool does not
+// flush worker coverage), collects NODE_V8_COVERAGE output, and reports,
+// per src/ directory and in total:
+//   - file coverage:     product files executed at least once / all files
+//   - function coverage: V8 functions with count > 0 / all V8 functions
+//   - block coverage:    V8 block ranges with count > 0 / all block ranges
+// These are V8 counts over Vite-transformed modules, not Istanbul line
+// coverage; they are comparable run-to-run and honest about untouched
+// areas (routes, server modules). Output: coverage/summary.{json,md}
+// (coverage/ is gitignored). Exit code is the test run's exit code.
+import { spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = join(fileURLToPath(new URL(".", import.meta.url)), "..", "..", "..");
+const rawDir = join(root, "coverage", "v8-raw");
+const outDir = join(root, "coverage");
+
+rmSync(rawDir, { recursive: true, force: true });
+mkdirSync(rawDir, { recursive: true });
+
+const vitestBin = join(root, "node_modules", ".bin", "vitest");
+const run = spawnSync(vitestBin, ["run", "--pool=threads"], {
+  cwd: root,
+  stdio: "inherit",
+  env: { ...process.env, NODE_V8_COVERAGE: rawDir },
+});
+
+// Denominator: every product source file the web suite could execute.
+function walk(dir) {
+  return readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) return name === "test" ? [] : walk(path);
+    return /\.tsx?$/.test(name) ? [path] : [];
+  });
+}
+const generated = new Set(["src/routeTree.gen.ts", "src/integrations/supabase/types.ts"]);
+const productFiles = walk(join(root, "src"))
+  .map((path) => relative(root, path))
+  .filter((path) => !generated.has(path))
+  .sort();
+
+// Merge V8 entries across worker processes.
+const byFile = new Map(); // relPath -> Map(fnKey -> {hit, ranges: Map})
+for (const name of existsSync(rawDir) ? readdirSync(rawDir) : []) {
+  if (!name.endsWith(".json")) continue;
+  const data = JSON.parse(readFileSync(join(rawDir, name), "utf8"));
+  for (const entry of data.result ?? []) {
+    if (!entry.url.startsWith("file://")) continue;
+    const rel = relative(root, fileURLToPath(entry.url));
+    if (!rel.startsWith("src/") || rel.startsWith("src/test/") || generated.has(rel)) continue;
+    const fns = byFile.get(rel) ?? new Map();
+    for (const fn of entry.functions ?? []) {
+      const first = fn.ranges?.[0];
+      if (!first) continue;
+      const key = `${fn.functionName}@${first.startOffset}-${first.endOffset}`;
+      const merged = fns.get(key) ?? { hit: false, ranges: new Map() };
+      if (first.count > 0) merged.hit = true;
+      for (const range of fn.ranges) {
+        const rangeKey = `${range.startOffset}-${range.endOffset}`;
+        merged.ranges.set(rangeKey, (merged.ranges.get(rangeKey) ?? false) || range.count > 0);
+      }
+      fns.set(key, merged);
+    }
+    byFile.set(rel, fns);
+  }
+}
+
+function groupOf(rel) {
+  const parts = rel.split("/");
+  return parts.length > 2 ? `${parts[0]}/${parts[1]}` : parts[0];
+}
+
+const perFile = productFiles.map((rel) => {
+  const fns = byFile.get(rel);
+  let functions = 0;
+  let functionsHit = 0;
+  let blocks = 0;
+  let blocksHit = 0;
+  if (fns) {
+    for (const fn of fns.values()) {
+      functions += 1;
+      if (fn.hit) functionsHit += 1;
+      for (const hit of fn.ranges.values()) {
+        blocks += 1;
+        if (hit) blocksHit += 1;
+      }
+    }
+  }
+  return {
+    file: rel,
+    group: groupOf(rel),
+    executed: Boolean(fns),
+    functions,
+    functionsHit,
+    blocks,
+    blocksHit,
+  };
+});
+
+function summarize(rows) {
+  const sum = (key) => rows.reduce((total, row) => total + row[key], 0);
+  const pct = (hit, total) => (total === 0 ? null : Math.round((hit / total) * 1000) / 10);
+  return {
+    files: rows.length,
+    filesExecuted: rows.filter((row) => row.executed).length,
+    filePct: pct(rows.filter((row) => row.executed).length, rows.length),
+    functions: sum("functions"),
+    functionsHit: sum("functionsHit"),
+    functionPct: pct(sum("functionsHit"), sum("functions")),
+    blocks: sum("blocks"),
+    blocksHit: sum("blocksHit"),
+    blockPct: pct(sum("blocksHit"), sum("blocks")),
+  };
+}
+
+const groups = [...new Set(perFile.map((row) => row.group))].sort();
+const summary = {
+  generatedAt: new Date().toISOString(),
+  method: "Node V8 coverage (NODE_V8_COVERAGE) over `vitest run --pool=threads`",
+  note: "Function/block counts over Vite-transformed modules; not Istanbul line coverage. Standard path needs @vitest/coverage-v8 (not installed; no network in this run).",
+  testExitCode: run.status,
+  total: summarize(perFile),
+  byGroup: Object.fromEntries(
+    groups.map((g) => [g, summarize(perFile.filter((r) => r.group === g))]),
+  ),
+  untouchedFiles: perFile.filter((row) => !row.executed).map((row) => row.file),
+  perFile,
+};
+
+mkdirSync(outDir, { recursive: true });
+writeFileSync(join(outDir, "summary.json"), `${JSON.stringify(summary, null, 2)}\n`);
+
+const line = (label, s) =>
+  `| ${label} | ${s.filesExecuted}/${s.files} (${s.filePct ?? "—"}%) | ${s.functionsHit}/${s.functions} (${s.functionPct ?? "—"}%) | ${s.blocksHit}/${s.blocks} (${s.blockPct ?? "—"}%) |`;
+const md = [
+  "# Coverage summary (wave-2, offline V8 measurement)",
+  "",
+  `Generated: ${summary.generatedAt} · test exit code: ${run.status}`,
+  "",
+  summary.note,
+  "",
+  "| Area | Files executed | Functions hit | Blocks hit |",
+  "| --- | --- | --- | --- |",
+  line("**Total src/**", summary.total),
+  ...groups.map((g) => line(g, summary.byGroup[g])),
+  "",
+  `Untouched product files: ${summary.untouchedFiles.length} (listed in summary.json).`,
+  "",
+].join("\n");
+writeFileSync(join(outDir, "summary.md"), md);
+console.log(`\n${md}`);
+
+process.exit(run.status ?? 1);

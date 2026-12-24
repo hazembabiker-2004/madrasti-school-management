@@ -1,28 +1,17 @@
 import { queryOptions } from "@tanstack/react-query";
-import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { supabase } from "@/integrations/supabase/client";
+import { db } from "@/lib/phase-db";
 import { unwrap } from "@/lib/session";
-import {
-  ENTRIES_LIMIT,
-  ROOMS_LIMIT,
-  type SlotDraft,
-  type TimetableEntry,
-  type TimetableRoom,
-} from "@/lib/timetable";
-
-// Generated Database types predate phase 10; shapes live in
-// lib/timetable.ts and the database (RLS + RPC guards + unique slot
-// indexes) stays the authority.
-const db = supabase as unknown as SupabaseClient;
+import { fetchAllRows } from "@/lib/pagination";
+import { type SlotDraft, type TimetableEntry, type TimetableRoom } from "@/lib/timetable";
 
 /** Every active entry of the term (note excluded: managers fetch it per entry). */
 export function entriesOptions(orgId: string, termId: string) {
   return queryOptions({
     queryKey: ["org", orgId, "timetable", "entries", termId],
     queryFn: async () =>
-      unwrap(
-        await db
+      fetchAllRows<TimetableEntry>((from, to) =>
+        db
           .from("timetable_entries")
           .select(
             "id,organization_id,branch_id,class_section_id,subject_id,teacher_staff_id,room_id,academic_year_id,academic_term_id,day_of_week,period,starts_at,ends_at,status,created_at",
@@ -32,8 +21,9 @@ export function entriesOptions(orgId: string, termId: string) {
           .eq("status", "active")
           .order("day_of_week")
           .order("period")
-          .limit(ENTRIES_LIMIT),
-      ) as TimetableEntry[],
+          .order("id")
+          .range(from, to),
+      ),
     enabled: Boolean(termId),
     staleTime: 10_000,
   });
@@ -43,14 +33,15 @@ export function roomsOptions(orgId: string) {
   return queryOptions({
     queryKey: ["org", orgId, "timetable", "rooms"],
     queryFn: async () =>
-      unwrap(
-        await db
+      fetchAllRows<TimetableRoom>((from, to) =>
+        db
           .from("timetable_rooms")
           .select("id,organization_id,branch_id,name,code,capacity,status,created_at")
           .eq("organization_id", orgId)
           .order("code")
-          .limit(ROOMS_LIMIT),
-      ) as TimetableRoom[],
+          .order("id")
+          .range(from, to),
+      ),
     staleTime: 30_000,
   });
 }
@@ -113,15 +104,16 @@ export function roomUsageOptions(orgId: string) {
   return queryOptions({
     queryKey: ["org", orgId, "timetable", "room-usage"],
     queryFn: async () =>
-      unwrap(
-        await db
+      fetchAllRows<{ room_id: string | null }>((from, to) =>
+        db
           .from("timetable_entries")
-          .select("room_id")
+          .select("id,room_id")
           .eq("organization_id", orgId)
           .eq("status", "active")
           .not("room_id", "is", null)
-          .limit(ENTRIES_LIMIT),
-      ) as { room_id: string | null }[],
+          .order("id")
+          .range(from, to),
+      ),
     staleTime: 10_000,
   });
 }

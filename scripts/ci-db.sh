@@ -1,17 +1,110 @@
 #!/usr/bin/env bash
-# Applies the full database stack to a throwaway Postgres (CI service or a
-# local container) and runs the tenant-isolation suite. The suite rolls back
-# by raising TESTS_PASSED, so success is that marker, not a zero exit code.
+# Unified database gate: applies the full stack to a throwaway Postgres
+# (CI service or a local container) and runs every SQL test suite in
+# supabase/tests/ (except the ci_bootstrap stand-ins) in filename order.
+#
+# Apply order mirrors a fresh Supabase project:
+#   1. supabase/tests/ci_bootstrap.sql (auth/storage stand-ins)
+#   2. phase-01 baseline: from supabase/migrations/ when the baseline
+#      migrations have landed there, otherwise the frozen docs/sql pair.
+#      The frozen copies are an archive and are never applied once the
+#      baseline lives in migrations/.
+#   3. every remaining supabase/migrations/*.sql in filename order
+#   4. every supabase/tests/*.sql suite except ci_bootstrap.sql
+#
+# Each suite rolls back by raising `TESTS_PASSED <n>`, so success is
+# exactly one such marker carrying the exact count pinned in
+# supabase/tests/expected-counts.txt (check-sql-source.mjs proves the
+# same single-marker rule statically; this gate proves it on output).
+# A suite without a pinned count, a missing marker, or a count drift fails
+# the gate: adding assertions means updating the pin in the same change,
+# which is what makes a silently dropped assertion impossible.
 set -u
-: "${DATABASE_URL:?DATABASE_URL is required}"
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q \
-  -f supabase/tests/ci_bootstrap.sql \
-  -f docs/sql/phase01_core.sql \
-  -f docs/sql/phase01_grants.sql || exit 1
+: "${DATABASE_URL:?DATABASE_URL is required (throwaway Postgres only)}"
+
+# Destination guard: this gate applies every migration, so a DATABASE_URL
+# pointed at a Supabase project (the live one included) must never run.
+# Supabase hosts are refused outright; any other non-local host needs the
+# explicit CI_DB_ALLOW_NONLOCAL=1 override for a throwaway instance.
+db_host=""
+case "$DATABASE_URL" in
+*://*)
+  db_authority="${DATABASE_URL#*://}"
+  db_authority="${db_authority%%/*}"
+  db_authority="${db_authority%%\?*}"
+  db_authority="${db_authority##*@}"
+  case "$db_authority" in
+  \[*\]*)
+    db_host="${db_authority%%\]*}"
+    db_host="${db_host#\[}"
+    ;;
+  *) db_host="${db_authority%%:*}" ;;
+  esac
+  ;;
+*host=*)
+  db_host="$(printf '%s' "$DATABASE_URL" | sed -n 's/.*host=\([^ ]*\).*/\1/p')"
+  ;;
+esac
+db_host="$(printf '%s' "$db_host" | tr '[:upper:]' '[:lower:]')"
+case "$db_host" in
+supabase.co | *.supabase.co | pooler.supabase.com | *.pooler.supabase.com)
+  echo "ci-db: refusing Supabase host '$db_host': this gate applies migrations and must only run on a throwaway Postgres, never a Supabase project" >&2
+  exit 1
+  ;;
+"" | localhost | 127.0.0.1 | ::1 | postgres | host.docker.internal | /* | %2f*) ;;
+*)
+  if [ "${CI_DB_ALLOW_NONLOCAL:-}" != "1" ]; then
+    echo "ci-db: refusing non-local host '$db_host': point DATABASE_URL at a throwaway local Postgres, or set CI_DB_ALLOW_NONLOCAL=1 for a throwaway remote instance" >&2
+    exit 1
+  fi
+  ;;
+esac
+
+command -v psql >/dev/null 2>&1 || {
+  echo "ci-db: psql not found on PATH" >&2
+  exit 1
+}
+cd "$(dirname "$0")/.." || exit 1
+
+apply() {
+  echo "applying $1"
+  psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f "$1" || exit 1
+}
+
+apply supabase/tests/ci_bootstrap.sql
+if ls supabase/migrations/*_phase01_core.sql >/dev/null 2>&1; then
+  echo "phase-01 baseline: from supabase/migrations/"
+else
+  echo "phase-01 baseline: frozen docs/sql pair (baseline migration not landed yet)"
+  apply docs/sql/phase01_core.sql
+  apply docs/sql/phase01_grants.sql
+fi
 for migration in supabase/migrations/*.sql; do
-  echo "applying $migration"
-  psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f "$migration" || exit 1
+  apply "$migration"
 done
-output="$(psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f supabase/tests/tenant_isolation.sql 2>&1)"
-echo "$output"
-echo "$output" | grep -q "TESTS_PASSED" || exit 1
+
+fail=0
+for suite in supabase/tests/*.sql; do
+  name="$(basename "$suite" .sql)"
+  [ "$name" = "ci_bootstrap" ] && continue
+  expected="$(awk -v n="$name" '$1 == n { print $2 }' supabase/tests/expected-counts.txt)"
+  if [ -z "$expected" ]; then
+    echo "ci-db: no pinned count for suite '$name' in supabase/tests/expected-counts.txt" >&2
+    fail=1
+    continue
+  fi
+  echo "running suite $suite (pinned TESTS_PASSED $expected)"
+  output="$(psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f "$suite" 2>&1)"
+  echo "$output"
+  markers="$(echo "$output" | grep -oE 'TESTS_PASSED [0-9]+' | wc -l | tr -d ' ')"
+  count="$(echo "$output" | grep -oE 'TESTS_PASSED [0-9]+' | tail -n 1 | awk '{ print $2 }')"
+  if [ "$markers" != "1" ]; then
+    echo "ci-db: suite '$name' reported $markers TESTS_PASSED markers, exactly one required" >&2
+    fail=1
+  elif [ "$count" != "$expected" ]; then
+    echo "ci-db: suite '$name' reported TESTS_PASSED ${count:-<none>}, pinned $expected" >&2
+    fail=1
+  fi
+done
+[ "$fail" -eq 0 ] || exit 1
+echo "ci-db: all suites passed with pinned counts"

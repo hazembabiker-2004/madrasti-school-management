@@ -20,3 +20,4 @@ src/integrations/supabase/previewAuthStorage.ts
 expo/app/oauth-callback.tsx
 expo/integrations/lovable/index.ts
 expo/integrations/supabase/client.ts
+expo/integrations/supabase/types.ts
