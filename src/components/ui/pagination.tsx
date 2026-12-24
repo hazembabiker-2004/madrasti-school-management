@@ -4,11 +4,18 @@ import { ChevronLeft, ChevronRight, MoreHorizontal } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ButtonProps, buttonVariants } from "@/components/ui/button";
 
+/**
+ * Pagination sized for thumbs first: every target is at least 44px on
+ * touch widths and returns to compact desktop density from sm up. The
+ * list wraps instead of overflowing on narrow phones, previous/next
+ * labels collapse to icons below sm (their aria-labels stay), and the
+ * chevrons mirror in RTL so "previous" always points back.
+ */
 const Pagination = ({ className, ...props }: React.ComponentProps<"nav">) => (
   <nav
     role="navigation"
     aria-label="pagination"
-    className={cn("mx-auto flex w-full justify-center", className)}
+    className={cn("mx-auto flex w-full max-w-full justify-center", className)}
     {...props}
   />
 );
@@ -16,7 +23,14 @@ Pagination.displayName = "Pagination";
 
 const PaginationContent = React.forwardRef<HTMLUListElement, React.ComponentProps<"ul">>(
   ({ className, ...props }, ref) => (
-    <ul ref={ref} className={cn("flex flex-row items-center gap-1", className)} {...props} />
+    <ul
+      ref={ref}
+      className={cn(
+        "flex flex-row flex-wrap items-center justify-center gap-1 sm:gap-1.5",
+        className,
+      )}
+      {...props}
+    />
   ),
 );
 PaginationContent.displayName = "PaginationContent";
@@ -39,6 +53,8 @@ const PaginationLink = ({ className, isActive, size = "icon", ...props }: Pagina
         variant: isActive ? "outline" : "ghost",
         size,
       }),
+      "min-h-11 min-w-11 touch-manipulation select-none tabular-nums sm:min-h-9 sm:min-w-9",
+      isActive && "font-semibold",
       className,
     )}
     {...props}
@@ -53,11 +69,11 @@ const PaginationPrevious = ({
   <PaginationLink
     aria-label="Go to previous page"
     size="default"
-    className={cn("gap-1 pl-2.5", className)}
+    className={cn("gap-1 ps-2.5", className)}
     {...props}
   >
-    <ChevronLeft className="h-4 w-4" />
-    <span>Previous</span>
+    <ChevronLeft className="h-4 w-4 rtl:-scale-x-100" aria-hidden />
+    <span className="hidden sm:inline">Previous</span>
   </PaginationLink>
 );
 PaginationPrevious.displayName = "PaginationPrevious";
@@ -66,11 +82,11 @@ const PaginationNext = ({ className, ...props }: React.ComponentProps<typeof Pag
   <PaginationLink
     aria-label="Go to next page"
     size="default"
-    className={cn("gap-1 pr-2.5", className)}
+    className={cn("gap-1 pe-2.5", className)}
     {...props}
   >
-    <span>Next</span>
-    <ChevronRight className="h-4 w-4" />
+    <span className="hidden sm:inline">Next</span>
+    <ChevronRight className="h-4 w-4 rtl:-scale-x-100" aria-hidden />
   </PaginationLink>
 );
 PaginationNext.displayName = "PaginationNext";
@@ -78,7 +94,7 @@ PaginationNext.displayName = "PaginationNext";
 const PaginationEllipsis = ({ className, ...props }: React.ComponentProps<"span">) => (
   <span
     aria-hidden
-    className={cn("flex h-9 w-9 items-center justify-center", className)}
+    className={cn("flex size-11 items-center justify-center sm:size-9", className)}
     {...props}
   >
     <MoreHorizontal className="h-4 w-4" />
