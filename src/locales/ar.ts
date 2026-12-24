@@ -46,6 +46,12 @@ export const ar = {
   },
   nav: {
     overview: "نظرة عامة",
+    index: "فهرس الدفتر",
+    primary: "التنقل الأساسي",
+    dashboardShort: "البداية",
+    studentsShort: "الطلاب",
+    attendanceShort: "الحضور",
+    feesShort: "الرسوم",
     dashboard: "لوحة البداية",
     platform: "المنصة",
     organization: "المؤسسة",

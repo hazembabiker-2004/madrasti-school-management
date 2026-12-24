@@ -48,6 +48,12 @@ export const en = {
   },
   nav: {
     overview: "Overview",
+    index: "Register index",
+    primary: "Primary navigation",
+    dashboardShort: "Home",
+    studentsShort: "Students",
+    attendanceShort: "Attendance",
+    feesShort: "Fees",
     dashboard: "Dashboard",
     platform: "Platform",
     organization: "Organization",
