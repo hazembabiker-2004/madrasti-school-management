@@ -7,9 +7,9 @@
 // - migration timestamps are unique (two migrations must never share an
 //   apply-order slot) and migration files are non-empty;
 // - SQL test suites carry a TESTS_PASSED marker, a pinned count in
-//   supabase/tests/expected-counts.txt, and assertion labels (T14a, ...)
-//   that are unique across every suite, so a failure message always names
-//   exactly one assertion;
+//   supabase/tests/expected-counts.txt, and assertion labels (T14a,
+//   T16r2, ...) that are unique across every suite, so a failure message
+//   always names exactly one assertion;
 // - tables created by canonical migrations appear in the generated
 //   Supabase types, so a frozen types.ts cannot silently lag the schema.
 //
@@ -79,10 +79,16 @@ for (const file of listSql("supabase/migrations")) {
   timestamps.set(match[1], file);
   const body = readFileSync(at(`supabase/migrations/${file}`), "utf8");
   if (body.trim().length === 0) problems.push(`migration is empty: ${file}`);
+  // Quoted ("public"."students"), schema-qualified (public.students) and
+  // unqualified (students, resolved through the default public search_path)
+  // forms all count; a table in another schema is not part of the public
+  // generated types and is ignored.
   for (const table of body.matchAll(
-    /create\s+table\s+(?:if\s+not\s+exists\s+)?public\.([a-z0-9_]+)/gi,
+    /create\s+table\s+(?:if\s+not\s+exists\s+)?((?:"[^"]+"|[a-z0-9_]+)(?:\s*\.\s*(?:"[^"]+"|[a-z0-9_]+))?)/gi,
   )) {
-    migrationTables.add(table[1]);
+    const parts = table[1].split(".").map((part) => part.trim().replace(/^"|"$/g, ""));
+    if (parts.length === 1) migrationTables.add(parts[0]);
+    else if (parts[0] === "public") migrationTables.add(parts[1]);
   }
 }
 
@@ -93,7 +99,11 @@ if (migrationTables.size > 0) {
   } else {
     const types = readFileSync(at(TYPES_PATH), "utf8");
     for (const table of migrationTables) {
-      if (!new RegExp(`\\b${table}:\\s*\\{`).test(types)) {
+      // Anchor to a real Tables entry (table key with a Row block at the
+      // generated indentation), not any same-named key elsewhere in the
+      // file (a view, function argument or relationship column).
+      const entry = new RegExp(`^ {6}${table}: \\{\\n {8}Row: \\{`, "m");
+      if (!entry.test(types)) {
         problems.push(
           `types.ts is stale: table public.${table} from supabase/migrations/ is absent; regenerate types (docs/launch-checklist.md)`,
         );
@@ -135,7 +145,10 @@ for (const file of suites) {
   if (!pins.has(name)) {
     problems.push(`suite ${name} has no pinned count in ${pinsPath}`);
   }
-  for (const label of body.matchAll(/raise exception '(T\d+[a-z]*)\b/g)) {
+  // Labels are T<digits> plus an optional alphanumeric suffix (T14a,
+  // T16r2, T17z9); requiring a digit right after T keeps the
+  // TESTS_PASSED marker itself out of the label set.
+  for (const label of body.matchAll(/raise exception '(T\d+[a-z0-9]*)\b/g)) {
     const seen = labels.get(label[1]);
     if (seen && seen !== file) {
       problems.push(`assertion label ${label[1]} is used by both ${seen} and ${file}`);

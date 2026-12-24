@@ -19,6 +19,45 @@
 # which is what makes a silently dropped assertion impossible.
 set -u
 : "${DATABASE_URL:?DATABASE_URL is required (throwaway Postgres only)}"
+
+# Destination guard: this gate applies every migration, so a DATABASE_URL
+# pointed at a Supabase project (the live one included) must never run.
+# Supabase hosts are refused outright; any other non-local host needs the
+# explicit CI_DB_ALLOW_NONLOCAL=1 override for a throwaway instance.
+db_host=""
+case "$DATABASE_URL" in
+*://*)
+  db_authority="${DATABASE_URL#*://}"
+  db_authority="${db_authority%%/*}"
+  db_authority="${db_authority%%\?*}"
+  db_authority="${db_authority##*@}"
+  case "$db_authority" in
+  \[*\]*)
+    db_host="${db_authority%%\]*}"
+    db_host="${db_host#\[}"
+    ;;
+  *) db_host="${db_authority%%:*}" ;;
+  esac
+  ;;
+*host=*)
+  db_host="$(printf '%s' "$DATABASE_URL" | sed -n 's/.*host=\([^ ]*\).*/\1/p')"
+  ;;
+esac
+db_host="$(printf '%s' "$db_host" | tr '[:upper:]' '[:lower:]')"
+case "$db_host" in
+supabase.co | *.supabase.co | pooler.supabase.com | *.pooler.supabase.com)
+  echo "ci-db: refusing Supabase host '$db_host': this gate applies migrations and must only run on a throwaway Postgres, never a Supabase project" >&2
+  exit 1
+  ;;
+"" | localhost | 127.0.0.1 | ::1 | postgres | host.docker.internal | /* | %2f*) ;;
+*)
+  if [ "${CI_DB_ALLOW_NONLOCAL:-}" != "1" ]; then
+    echo "ci-db: refusing non-local host '$db_host': point DATABASE_URL at a throwaway local Postgres, or set CI_DB_ALLOW_NONLOCAL=1 for a throwaway remote instance" >&2
+    exit 1
+  fi
+  ;;
+esac
+
 command -v psql >/dev/null 2>&1 || {
   echo "ci-db: psql not found on PATH" >&2
   exit 1

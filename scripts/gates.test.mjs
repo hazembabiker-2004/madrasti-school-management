@@ -97,6 +97,54 @@ describe("check-sql-source", () => {
     assert.match(output, /assertion label T1 is used by both/);
   });
 
+  it("rejects letter-digit assertion labels duplicated across suites", () => {
+    const root = fixture({
+      ...SQL_BASE,
+      "supabase/tests/tenant_isolation.sql":
+        "do $$ begin raise exception 'T16r2 broken'; raise exception 'TESTS_PASSED 1'; end $$;\n",
+      "supabase/tests/attendance.sql": "raise exception 'T16r2 attendance';\n",
+      "supabase/tests/expected-counts.txt": "tenant_isolation 1\nattendance 1\n",
+    });
+    const { status, output } = run("check-sql-source.mjs", root);
+    assert.equal(status, 1);
+    assert.match(output, /assertion label T16r2 is used by both/);
+  });
+
+  it("rejects stale generated types for a quoted migration table", () => {
+    const root = fixture({
+      ...SQL_BASE,
+      "supabase/migrations/20261224010000_school.sql":
+        'create table "public"."students" (id int);\n',
+      "src/integrations/supabase/types.ts": "export type Database = { public: {} };\n",
+    });
+    const { status, output } = run("check-sql-source.mjs", root);
+    assert.equal(status, 1);
+    assert.match(output, /types\.ts is stale: table public\.students/);
+  });
+
+  it("rejects stale generated types for an unqualified migration table", () => {
+    const root = fixture({
+      ...SQL_BASE,
+      "supabase/migrations/20261224010000_school.sql": "create table students (id int);\n",
+      "src/integrations/supabase/types.ts": "export type Database = { public: {} };\n",
+    });
+    const { status, output } = run("check-sql-source.mjs", root);
+    assert.equal(status, 1);
+    assert.match(output, /types\.ts is stale: table public\.students/);
+  });
+
+  it("rejects a same-named types key that is not a Tables Row entry", () => {
+    const root = fixture({
+      ...SQL_BASE,
+      "supabase/migrations/20261224010000_school.sql": "create table public.students (id int);\n",
+      "src/integrations/supabase/types.ts":
+        "export type Database = {\n  public: {\n    Functions: {\n      students: {\n        Args: { id: string }\n      }\n    }\n  }\n};\n",
+    });
+    const { status, output } = run("check-sql-source.mjs", root);
+    assert.equal(status, 1);
+    assert.match(output, /types\.ts is stale: table public\.students/);
+  });
+
   it("rejects stale generated types for a new migration table", () => {
     const root = fixture({
       ...SQL_BASE,
@@ -146,5 +194,50 @@ describe("check-docs", () => {
     const { status, output } = run("check-docs.mjs", root);
     assert.equal(status, 1);
     assert.match(output, /does not document quality step/);
+  });
+
+  it("does not count a longer step name as documenting its prefix", () => {
+    const root = fixture({
+      ...DOCS_BASE,
+      "docs/quality.md": "# Quality\n\nlint:expo test:scripts\n",
+      "package.json": JSON.stringify({
+        scripts: { quality: "bun run lint && bun run test" },
+      }),
+    });
+    const { status, output } = run("check-docs.mjs", root);
+    assert.equal(status, 1);
+    assert.match(output, /does not document quality step: lint/);
+  });
+});
+
+describe("ci-db destination guard", () => {
+  function runCiDb(databaseUrl) {
+    const result = spawnSync("bash", [join(here, "ci-db.sh")], {
+      encoding: "utf8",
+      env: { ...process.env, DATABASE_URL: databaseUrl, CI_DB_ALLOW_NONLOCAL: "" },
+    });
+    return { status: result.status, output: `${result.stdout}${result.stderr}` };
+  }
+
+  it("refuses a Supabase host before applying anything", () => {
+    const { status, output } = runCiDb(
+      "postgres://postgres:postgres@db.example.supabase.co:5432/postgres",
+    );
+    assert.equal(status, 1);
+    assert.match(output, /refusing Supabase host/);
+  });
+
+  it("refuses a Supabase pooler host", () => {
+    const { status, output } = runCiDb(
+      "postgres://postgres.example:postgres@aws-0-eu-west-1.pooler.supabase.com:6543/postgres",
+    );
+    assert.equal(status, 1);
+    assert.match(output, /refusing Supabase host/);
+  });
+
+  it("refuses a non-local host without the explicit override", () => {
+    const { status, output } = runCiDb("postgres://postgres:postgres@db.example.com:5432/app");
+    assert.equal(status, 1);
+    assert.match(output, /refusing non-local host/);
   });
 });

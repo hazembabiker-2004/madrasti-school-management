@@ -53,7 +53,12 @@ const qualityDoc = existsSync(at("docs/quality.md"))
   ? readFileSync(at("docs/quality.md"), "utf8")
   : "";
 for (const step of quality.matchAll(/bun run ([\w:-]+)/g)) {
-  if (!qualityDoc.includes(step[1])) {
+  // Whole-token match: documenting `test:scripts` must not count as
+  // documenting `test`, nor `lint:expo` as `lint`.
+  const documented = new RegExp(
+    `(?<![\\w:-])${step[1].replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w:-])`,
+  );
+  if (!documented.test(qualityDoc)) {
     problems.push(`docs/quality.md does not document quality step: ${step[1]}`);
   }
 }
