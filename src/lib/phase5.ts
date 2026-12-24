@@ -303,9 +303,57 @@ export function sniffLogoType(bytes: Uint8Array): string | null {
   return null;
 }
 
-/** Storage path required by the org-assets policies: <organization id>/<file>. */
+const ORG_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * Storage path required by the org-assets policies:
+ * <organization uuid>/logo-<stamp>.(png|jpg|webp). The SQL policies pin
+ * exactly this shape; an unknown MIME type must fail here instead of
+ * silently falling back to a .png name over non-PNG bytes. The uuid must
+ * be lowercase, matching the SQL pattern: an uppercase orgId is refused
+ * here (and by isLogoPath) rather than signed or swept.
+ */
 export function logoPath(orgId: string, mimeType: string, stamp: number): string {
-  return `${orgId}/logo-${stamp}.${LOGO_TYPES[mimeType] ?? "png"}`;
+  const ext = LOGO_TYPES[mimeType];
+  if (!ORG_ID_RE.test(orgId) || !ext || !Number.isSafeInteger(stamp) || stamp <= 0)
+    throw new Error("LOGO_PATH_INVALID");
+  return `${orgId}/logo-${stamp}.${ext}`;
+}
+
+/** True only for this organization's own logo object path, nothing else. */
+export function isLogoPath(orgId: string, path: string | null | undefined): path is string {
+  if (!path || !ORG_ID_RE.test(orgId)) return false;
+  return new RegExp(`^${orgId}/logo-[0-9]{1,20}\\.(png|jpg|webp)$`).test(path);
+}
+
+export type LogoObjectEntry = { name: string; created_at: string | null };
+
+/** Orphans younger than this may be a concurrent upload still in flight. */
+export const LOGO_ORPHAN_GRACE_MS = 60 * 60 * 1000;
+
+/**
+ * Paths safe to sweep from an organization's folder listing: valid logo
+ * objects that are not the referenced one and are older than the grace
+ * window. Foreign or malformed names are never returned, so the sweep
+ * can never delete another organization's (or an unexpected) object.
+ * Entries with a missing, unparseable, or future created_at are kept:
+ * their age cannot be proven past the grace window.
+ */
+export function selectOrphanLogoPaths(
+  orgId: string,
+  entries: readonly LogoObjectEntry[],
+  keepPath: string | null,
+  now: number = Date.now(),
+): string[] {
+  const orphans: string[] = [];
+  for (const entry of entries) {
+    const path = `${orgId}/${entry.name}`;
+    if (path === keepPath || !isLogoPath(orgId, path)) continue;
+    const created = entry.created_at ? Date.parse(entry.created_at) : Number.NaN;
+    if (!Number.isFinite(created) || now - created < LOGO_ORPHAN_GRACE_MS) continue;
+    if (!orphans.includes(path)) orphans.push(path);
+  }
+  return orphans;
 }
 
 export const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;

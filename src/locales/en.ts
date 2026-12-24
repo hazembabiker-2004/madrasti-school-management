@@ -803,6 +803,8 @@ export const en = {
     uploading: "Uploading…",
     logoSaved: "Logo saved.",
     logoRemoved: "Logo removed.",
+    logoCleanupPending:
+      "Done, but an old logo file could not be deleted yet; cleanup will be checked again the next time the logo is uploaded or removed.",
     logoUnavailable:
       "The current logo could not be shown; the storage bucket may not be set up yet.",
     removeLogoTitle: "Remove the logo?",
@@ -1836,6 +1838,9 @@ export const en = {
     TIMETABLE_INVARIANT: "The timetable lesson does not match its section or room.",
     generic: "Something went wrong. Please try again.",
     FORBIDDEN: "You do not have permission to do this.",
+    LOGO_TYPE_INVALID: "Choose a valid PNG, JPG, or WebP image.",
+    LOGO_SIZE_INVALID: "The image must not exceed 2 MiB.",
+    LOGO_PATH_INVALID: "The logo path is invalid.",
     ALREADY_CLAIMED: "A platform admin has already been assigned.",
     SETUP_NOT_CONFIGURED:
       "Platform setup is not configured yet; the operator must allowlist the admin email first.",

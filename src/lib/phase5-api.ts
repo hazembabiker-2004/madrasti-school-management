@@ -3,7 +3,9 @@ import { queryOptions } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 import {
+  isLogoPath,
   logoPath,
+  selectOrphanLogoPaths,
   sniffLogoType,
   validateLogoFile,
   type Branding,
@@ -412,25 +414,90 @@ export async function setOrganizationFeature(
 
 export const LOGO_BUCKET = "org-assets";
 
-/** The bucket is private; members read through a short-lived signed URL. */
-export async function signedLogoUrl(path: string): Promise<string | null> {
-  const { data, error } = await supabase.storage.from(LOGO_BUCKET).createSignedUrl(path, 3600);
+/** Signed logo URLs live 15 minutes; the branding query refetches sooner. */
+export const LOGO_SIGNED_URL_SECONDS = 900;
+
+/**
+ * The bucket is private; members read through a short-lived signed URL.
+ * Only this organization's own logo path is ever signed — a foreign or
+ * malformed logo_path value yields null instead of a signing attempt.
+ * (The storage SELECT policy is still the authority; this is depth.)
+ */
+export async function signedLogoUrl(orgId: string, path: string): Promise<string | null> {
+  if (!isLogoPath(orgId, path)) return null;
+  const { data, error } = await supabase.storage
+    .from(LOGO_BUCKET)
+    .createSignedUrl(path, LOGO_SIGNED_URL_SECONDS);
   if (error) return null;
   return data.signedUrl;
 }
 
 /**
- * Uploads to <orgId>/logo-<stamp>.<ext> (the org-assets policies key on the
- * first folder), points organizations.logo_path at it, then removes the old
- * file. If the row update is refused, the new file is removed again so no
- * orphan is left behind.
+ * Outcome of an orphan sweep. `pending` is true when cleanup could not be
+ * proven complete — the folder listing failed, or some removals failed —
+ * and `failed` names the exact paths whose removal failed (each once).
+ * A listing failure reports `{ pending: true, failed: [] }`: no marker
+ * path is ever placed in a list of deletion targets.
  */
-export async function uploadLogo(orgId: string, file: File, previousPath: string | null) {
+export type LogoCleanupResult = { pending: boolean; failed: string[] };
+
+/**
+ * Removes logo objects in the organization's folder that are no longer
+ * referenced and older than the grace window (see selectOrphanLogoPaths).
+ * Deletion goes through the Storage API, never a direct storage.objects
+ * row delete, which would orphan the underlying object bytes. The list
+ * limit of 100 is ample: SQL caps an organization at 10 logo objects.
+ */
+export async function cleanupOrphanLogos(
+  orgId: string,
+  keepPath: string | null,
+): Promise<LogoCleanupResult> {
+  const listed = await supabase.storage
+    .from(LOGO_BUCKET)
+    .list(orgId, { limit: 100, sortBy: { column: "created_at", order: "asc" } });
+  if (listed.error) return { pending: true, failed: [] };
+  const orphans = selectOrphanLogoPaths(orgId, listed.data ?? [], keepPath);
+  if (orphans.length === 0) return { pending: false, failed: [] };
+  const removed = await supabase.storage.from(LOGO_BUCKET).remove(orphans);
+  return removed.error ? { pending: true, failed: orphans } : { pending: false, failed: [] };
+}
+
+export type LogoWriteResult = {
+  path: string | null;
+  cleanupFailed: string[];
+  cleanupPending: boolean;
+};
+
+/** Merges a direct removal failure with the sweep outcome, deduplicated. */
+function logoWriteResult(
+  path: string | null,
+  directFailed: string[],
+  sweep: LogoCleanupResult,
+): LogoWriteResult {
+  const cleanupFailed = [...new Set([...directFailed, ...sweep.failed])];
+  return { path, cleanupFailed, cleanupPending: sweep.pending || cleanupFailed.length > 0 };
+}
+
+/**
+ * Uploads to <orgId>/logo-<stamp>.<ext> (the exact shape the org-assets
+ * policies pin), points organizations.logo_path at it, then removes the
+ * old file and sweeps older orphans. Validation runs here too, not only
+ * in the route, so no caller can bypass the type/size limits or the
+ * magic-byte check. If the row update is refused, the new file is
+ * removed again; a previousPath that is not this organization's own
+ * logo object is never deleted.
+ */
+export async function uploadLogo(
+  orgId: string,
+  file: File,
+  previousPath: string | null,
+): Promise<LogoWriteResult> {
   // Defense in depth at the write boundary: declared type/size plus magic
   // bytes must agree, whatever the calling form already checked.
-  if (validateLogoFile(file)) throw new Error("INVALID_LOGO");
+  const invalid = validateLogoFile(file);
+  if (invalid) throw new Error(invalid === "logoType" ? "LOGO_TYPE_INVALID" : "LOGO_SIZE_INVALID");
   const head = new Uint8Array(await file.slice(0, 12).arrayBuffer());
-  if (sniffLogoType(head) !== file.type) throw new Error("INVALID_LOGO");
+  if (sniffLogoType(head) !== file.type) throw new Error("LOGO_TYPE_INVALID");
   const path = logoPath(orgId, file.type, Date.now());
   const uploaded = await supabase.storage
     .from(LOGO_BUCKET)
@@ -449,12 +516,15 @@ export async function uploadLogo(orgId: string, file: File, previousPath: string
     await supabase.storage.from(LOGO_BUCKET).remove([path]);
     throw error;
   }
-  if (previousPath && previousPath !== path)
-    await supabase.storage.from(LOGO_BUCKET).remove([previousPath]);
-  return path;
+  const directFailed: string[] = [];
+  if (previousPath && previousPath !== path && isLogoPath(orgId, previousPath)) {
+    const removed = await supabase.storage.from(LOGO_BUCKET).remove([previousPath]);
+    if (removed.error) directFailed.push(previousPath);
+  }
+  return logoWriteResult(path, directFailed, await cleanupOrphanLogos(orgId, path));
 }
 
-export async function removeLogo(orgId: string, path: string | null) {
+export async function removeLogo(orgId: string, path: string | null): Promise<LogoWriteResult> {
   const rows = unwrap(
     await supabase
       .from("organizations")
@@ -463,7 +533,12 @@ export async function removeLogo(orgId: string, path: string | null) {
       .select("id, logo_path"),
   ) as { logo_path: string | null }[];
   expectRow(rows);
-  if (path) await supabase.storage.from(LOGO_BUCKET).remove([path]);
+  const directFailed: string[] = [];
+  if (path && isLogoPath(orgId, path)) {
+    const removed = await supabase.storage.from(LOGO_BUCKET).remove([path]);
+    if (removed.error) directFailed.push(path);
+  }
+  return logoWriteResult(null, directFailed, await cleanupOrphanLogos(orgId, null));
 }
 
 export async function updateBranding(orgId: string, branding: Branding) {

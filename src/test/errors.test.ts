@@ -4,8 +4,9 @@ import { errorKey } from "@/lib/errors";
 import { ar } from "@/locales/ar";
 import { en } from "@/locales/en";
 
-// Codes raised by the 070000 corrective migration (33) plus the remaining
-// chain migrations (3). Every backend code the app can receive must map to
+// Codes raised by the 070000 corrective migration (33), the remaining
+// chain migrations (3), and the logo write boundary (3). Every code the
+// app can receive must map to
 // a translated message in both locales, never to the generic fallback.
 const CHAIN_CODES = [
   "ACADEMIC_TERM_CLOSED",
@@ -44,6 +45,10 @@ const CHAIN_CODES = [
   "SUPPORT_ACCESS_IMMUTABLE",
   "SUPPORT_ACCESS_SELF_GRANT",
   "TIMETABLE_INVARIANT",
+  // Logo write-boundary codes raised by the app itself (phase5/phase5-api).
+  "LOGO_TYPE_INVALID",
+  "LOGO_SIZE_INVALID",
+  "LOGO_PATH_INVALID",
 ] as const;
 
 describe("chain error codes", () => {
