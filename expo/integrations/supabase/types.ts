@@ -4125,6 +4125,13 @@ export type Database = {
         }
         Returns: string
       }
+      feature_enabled_for_caller: {
+        Args: {
+          _feature: string
+          _org: string
+        }
+        Returns: boolean
+      }
       finance_feature_enabled: {
         Args: {
           _org: string
@@ -4398,6 +4405,12 @@ export type Database = {
         Args: {
           _org: string
           _prefix: string
+        }
+        Returns: string
+      }
+      normalize_arabic_search: {
+        Args: {
+          _v: string
         }
         Returns: string
       }
