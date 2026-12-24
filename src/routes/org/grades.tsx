@@ -4,6 +4,7 @@ import { Archive, Lock, Plus, Printer, RotateCcw, Save, Send, ShieldCheck } from
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { DistributionChart, PercentBar } from "@/components/app/report-ui";
 import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
 import { RequireOrg } from "@/components/org/RequireOrg";
 import { ConfirmAction } from "@/components/org/shared";
@@ -1262,6 +1263,12 @@ function Results({ orgId, sectionId, setSectionId, termId, setTermId }: PickerPr
           <h2 className="text-lg font-bold">
             {t("grades.resultsTitle")} · {names.sectionLabel(sectionId)} · {term?.name ?? ""}
           </h2>
+          <DistributionChart
+            title={t("grades.distribution")}
+            emptyLabel={t("grades.distributionEmpty")}
+            values={ranked.map((r) => r.average)}
+            formatPercent={(value) => fmtPercent(value, lang, 0)}
+          />
           <TableCard>
             <Table>
               <TableHeader>
@@ -1269,7 +1276,7 @@ function Results({ orgId, sectionId, setSectionId, termId, setTermId }: PickerPr
                   <TableHead className="w-20">{t("grades.rank")}</TableHead>
                   <TableHead>{t("grades.student")}</TableHead>
                   <TableHead className="w-28">{t("grades.subjectsCount")}</TableHead>
-                  <TableHead className="w-32">{t("grades.averagePercent")}</TableHead>
+                  <TableHead className="w-44">{t("grades.averagePercent")}</TableHead>
                   <TableHead className="w-32">{t("grades.band")}</TableHead>
                 </TableRow>
               </TableHeader>
@@ -1284,8 +1291,12 @@ function Results({ orgId, sectionId, setSectionId, termId, setTermId }: PickerPr
                       </p>
                     </TableCell>
                     <TableCell className="tabular-nums">{result.subjects.length}</TableCell>
-                    <TableCell className="font-semibold tabular-nums">
-                      {result.average === null ? "—" : fmtPercent(result.average, lang)}
+                    <TableCell>
+                      <PercentBar
+                        value={result.average}
+                        label={`${t("grades.averagePercent")} — ${studentName(result.studentId)}`}
+                        formatPercent={(value) => fmtPercent(value, lang)}
+                      />
                     </TableCell>
                     <TableCell>
                       {result.band ? (
