@@ -21,6 +21,7 @@ import {
   type ChartConfig,
 } from "@/components/ui/chart";
 import { Progress, type ProgressTone } from "@/components/ui/progress";
+import { deltaPercent, formatPercent } from "@/lib/dashboard";
 import { cn } from "@/lib/utils";
 
 /**
@@ -98,12 +99,6 @@ function clampPercent(value: number): number {
   return Math.min(100, Math.max(0, value));
 }
 
-/** Signed percent change; null when there is no meaningful baseline. */
-function deltaPercent(current: number, previous: number): number | null {
-  if (!Number.isFinite(current) || !Number.isFinite(previous) || previous === 0) return null;
-  return ((current - previous) / Math.abs(previous)) * 100;
-}
-
 /** Integer shares that always sum to exactly 100 (largest-remainder method). */
 function sharePercents(values: readonly number[]): number[] {
   const total = values.reduce((sum, v) => sum + Math.max(0, v), 0);
@@ -120,15 +115,6 @@ function sharePercents(values: readonly number[]): number[] {
     remainder -= 1;
   }
   return floors;
-}
-
-function formatPercent(percent: number, locale: string, signed = false): string {
-  const resolved = locale === "ar" ? "ar-SD-u-nu-latn" : locale === "en" ? "en-GB" : locale;
-  return new Intl.NumberFormat(resolved, {
-    style: "percent",
-    maximumFractionDigits: 1,
-    signDisplay: signed ? "exceptZero" : "auto",
-  }).format(percent / 100);
 }
 
 function useIsRtl(): boolean {

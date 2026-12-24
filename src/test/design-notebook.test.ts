@@ -239,19 +239,31 @@ describe("wave-agents design audit: chips, warning ink, logical auto margins", (
   it("marks dashboard sections with a stamp outline, not a tinted icon chip", () => {
     for (const path of [
       "src/routes/dashboard.tsx",
-      "src/routes/org/index.tsx",
       "src/routes/platform/organizations/$orgId.tsx",
     ]) {
       const source = read(path);
       expect(source).toContain("stamp-outline grid size-9");
       expect(source).not.toContain("rounded-xl bg-accent");
     }
+    // Org home's section marks now live in the shared dashboard kit
+    // (salvaged PR #16): same stamp outline, asserted in its new home.
+    const orgHome = read("src/routes/org/index.tsx");
+    expect(orgHome).toContain("dashboard-ui");
+    expect(orgHome).not.toContain("rounded-xl bg-accent");
+    const kit = read("src/components/app/dashboard-ui.tsx");
+    expect(kit).toContain("stamp-outline grid size-9");
+    expect(kit).not.toContain("rounded-xl bg-accent");
   });
 
   it("inks warning icons in brass, never the pale warning ground", () => {
+    // The home attention block is now the shared AttentionQueue; its
+    // warning mark is brass ink in the kit, never the pale warning ground.
     const dashboard = read("src/routes/dashboard.tsx");
-    expect(dashboard).toContain('className="size-5 text-brass"');
+    expect(dashboard).toContain("AttentionQueue");
     expect(dashboard).not.toContain("text-warning");
+    const kit = read("src/components/app/dashboard-ui.tsx");
+    expect(kit).toContain('iconInk={items.length > 0 ? "text-brass" : "text-primary"}');
+    expect(kit).not.toContain("text-warning");
     // Org home's old attention block is now the first-run guide; its brass
     // warning ink lives in the shared states (permission-denied stamp).
     const orgHome = read("src/routes/org/index.tsx");

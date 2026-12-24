@@ -1,12 +1,18 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Building2, KeyRound, TriangleAlert, UserRound, Zap } from "lucide-react";
+import { Building2, KeyRound, LayoutDashboard, Plus, Settings2, UserRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { AppShell } from "@/components/app/AppShell";
+import {
+  AttentionQueue,
+  QuickActions,
+  type AttentionItem,
+  type QuickAction,
+} from "@/components/app/dashboard-ui";
 import { RequireAuth } from "@/components/app/RequireAuth";
 import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { initials } from "@/lib/dashboard";
 import { useCurrentOrgStore } from "@/lib/current-org";
 import { orgName, usePrefs } from "@/lib/prefs";
 import { hasPlatformPerm, PLATFORM_PERMS } from "@/lib/platform";
@@ -62,20 +68,24 @@ function DashboardPage() {
         <ErrorState title={t("dashboard.contextError")} onRetry={() => void ctx.refetch()} />
       ) : (
         <div className="space-y-6">
-          {data.needs_setup ? (
-            <section className="notebook-surface ledger-margin p-6">
-              <h2 className="flex items-center gap-2 font-bold">
-                <TriangleAlert className="size-5 text-brass" aria-hidden />
-                {t("dashboard.needsAttention")}
-              </h2>
-              <p className="mt-2 text-sm leading-6 text-muted-foreground">
-                {t("dashboard.setupNeeded")}
-              </p>
-              <Button asChild className="mt-4">
-                <Link to="/setup">{t("dashboard.openSetup")}</Link>
-              </Button>
-            </section>
-          ) : null}
+          <AttentionQueue
+            title={t("dashboard.needsAttention")}
+            items={
+              data.needs_setup
+                ? [
+                    {
+                      key: "setup",
+                      text: t("dashboard.setupNeeded"),
+                      to: "/setup",
+                      action: t("dashboard.openSetup"),
+                      tone: "warning",
+                    } satisfies AttentionItem,
+                  ]
+                : []
+            }
+            allClearTitle={t("dashboard.allClearTitle")}
+            allClearHint={t("dashboard.allClearHint")}
+          />
 
           <div className="grid gap-6 xl:grid-cols-2">
             <Card icon={UserRound} title={t("dashboard.account")}>
@@ -133,8 +143,14 @@ function DashboardPage() {
                       onClick={() => setOrg(m.organization_id)}
                       className="block rounded-xl border bg-background p-5 transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                      <div className="flex items-center justify-between gap-3">
-                        <p className="font-bold">{orgName(m, lang)}</p>
+                      <div className="flex items-center gap-3">
+                        <span
+                          className="stamp-outline grid size-10 shrink-0 place-items-center text-sm font-bold text-primary"
+                          aria-hidden
+                        >
+                          {initials(orgName(m, lang))}
+                        </span>
+                        <p className="min-w-0 flex-1 truncate font-bold">{orgName(m, lang)}</p>
                         <Badge variant={m.status === "active" ? "default" : "secondary"}>
                           {m.status === "active"
                             ? t("platform.orgStatus.active")
@@ -151,35 +167,64 @@ function DashboardPage() {
             )}
           </Card>
 
-          <Card icon={Zap} title={t("dashboard.quickActions")}>
-            <div className="flex flex-wrap gap-3">
-              {data.needs_setup ? (
-                <Button asChild>
-                  <Link to="/setup">{t("dashboard.openSetup")}</Link>
-                </Button>
-              ) : null}
-              {hasPlatformPerm(data.platform_permissions, PLATFORM_PERMS.view) ? (
-                <>
-                  <Button asChild variant="outline">
-                    <Link to="/platform">{t("nav.platformHome")}</Link>
-                  </Button>
-                  <Button asChild variant="outline">
-                    <Link to="/platform/organizations">{t("nav.organizations")}</Link>
-                  </Button>
-                </>
-              ) : null}
-              {hasPlatformPerm(data.platform_permissions, PLATFORM_PERMS.manage) ? (
-                <Button asChild>
-                  <Link to="/platform/organizations/new">{t("nav.newOrganization")}</Link>
-                </Button>
-              ) : null}
-              {data.memberships.length > 0 ? (
-                <Button asChild variant="outline">
-                  <Link to="/org">{t("nav.orgHome")}</Link>
-                </Button>
-              ) : null}
-            </div>
-          </Card>
+          <QuickActions
+            title={t("dashboard.quickActions")}
+            actions={[
+              ...(data.needs_setup
+                ? [
+                    {
+                      key: "setup",
+                      icon: Settings2,
+                      label: t("dashboard.openSetup"),
+                      hint: t("dashboard.setupHint"),
+                      to: "/setup",
+                      primary: true,
+                    } satisfies QuickAction,
+                  ]
+                : []),
+              ...(hasPlatformPerm(data.platform_permissions, PLATFORM_PERMS.view)
+                ? [
+                    {
+                      key: "platform",
+                      icon: LayoutDashboard,
+                      label: t("nav.platformHome"),
+                      hint: t("dashboard.platformHint"),
+                      to: "/platform",
+                    } satisfies QuickAction,
+                    {
+                      key: "organizations",
+                      icon: Building2,
+                      label: t("nav.organizations"),
+                      hint: t("dashboard.organizationsHint"),
+                      to: "/platform/organizations",
+                    } satisfies QuickAction,
+                  ]
+                : []),
+              ...(hasPlatformPerm(data.platform_permissions, PLATFORM_PERMS.manage)
+                ? [
+                    {
+                      key: "new-organization",
+                      icon: Plus,
+                      label: t("nav.newOrganization"),
+                      hint: t("dashboard.newOrganizationHint"),
+                      to: "/platform/organizations/new",
+                      primary: true,
+                    } satisfies QuickAction,
+                  ]
+                : []),
+              ...(data.memberships.length > 0
+                ? [
+                    {
+                      key: "org-home",
+                      icon: Building2,
+                      label: t("nav.orgHome"),
+                      hint: t("dashboard.orgHomeHint"),
+                      to: "/org",
+                    } satisfies QuickAction,
+                  ]
+                : []),
+            ]}
+          />
         </div>
       )}
     </AppShell>
