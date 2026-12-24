@@ -1259,6 +1259,8 @@ export const ar = {
     pickStudent: "اختر طالباً…",
     print: "طباعة",
     printSection: "طباعة كشف الشعبة",
+    distribution: "توزيع المعدلات",
+    distributionEmpty: "لا معدلات صالحة بعد لعرض التوزيع.",
     bands: {
       excellent: "ممتاز",
       veryGood: "جيد جداً",

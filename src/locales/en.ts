@@ -1312,6 +1312,8 @@ export const en = {
     pickStudent: "Pick a student…",
     print: "Print",
     printSection: "Print section sheet",
+    distribution: "Average distribution",
+    distributionEmpty: "No valid averages yet to show a distribution.",
     bands: {
       excellent: "Excellent",
       veryGood: "Very good",
