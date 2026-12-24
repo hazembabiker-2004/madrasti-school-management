@@ -20,7 +20,7 @@
     "format:check": "prettier --check .",
     "lint:expo": "cd expo && bun run lint",
     "typecheck:expo": "cd expo && bun run typecheck",
-    "quality": "bun run lint && bun run format:check && bun run typecheck && bun run check:sql && bun run check:docs && bun run test:scripts && bun run test:coverage && bun run check:build && bun run lint:expo && bun run typecheck:expo && bun run test:expo",
+    "quality": "bun run lint && bun run format:check && bun run typecheck && bun run check:sql && bun run check:docs && bun run gen:api --check && bun run test:scripts && bun run test:coverage && bun run check:build && bun run lint:expo && bun run typecheck:expo && bun run test:expo",
     "audit": "node scripts/audit-deps.mjs",
     "check:docs": "node scripts/check-docs.mjs",
     "check:build": "node scripts/check-build.mjs",
