@@ -1,0 +1,182 @@
+// Screen render smoke for every Expo screen/layout (unit gap G3: previously
+// only logic + secure-storage were tested; no screen ever mounted in a
+// test). No device/emulator or @testing-library/react-native is available
+// offline, so screens are server-rendered with react-dom/server while
+// react-native, expo-router, the session and the API are mocked with
+// DOM stand-ins. The real screen components, the real madrasti UI kit,
+// i18n and logic all execute; useEffect loaders do not run under SSR, so
+// data screens assert their loading/denied/empty first frame — the frame
+// a slow Sudanese connection actually shows. Device/EAS behaviour
+// (gestures, keyboard, secure store, push) still needs a real device.
+import { describe, expect, mock, test } from "bun:test";
+import type { ComponentType, ReactNode } from "react";
+import { renderToString } from "react-dom/server";
+
+type Props = { children?: ReactNode; [key: string]: unknown };
+const div = ({ children }: Props) => <div>{children}</div>;
+const span = ({ children }: Props) => <span>{children}</span>;
+
+mock.module("react-native", () => ({
+  View: div,
+  Text: span,
+  ScrollView: div,
+  Pressable: ({ children, accessibilityLabel }: Props) => (
+    <button type="button" aria-label={String(accessibilityLabel ?? "")}>
+      {children}
+    </button>
+  ),
+  TextInput: ({ placeholder, accessibilityLabel }: Props) => (
+    <input placeholder={String(placeholder ?? "")} aria-label={String(accessibilityLabel ?? "")} />
+  ),
+  ActivityIndicator: () => <span>…</span>,
+  StyleSheet: {
+    create: <T,>(styles: T): T => styles,
+    hairlineWidth: 1,
+    flatten: (style: unknown) => style,
+  },
+  Platform: { OS: "ios", select: (choices: Record<string, unknown>) => choices["ios"] },
+  useColorScheme: () => "light",
+  I18nManager: { isRTL: true },
+}));
+
+mock.module("react-native-safe-area-context", () => ({
+  SafeAreaProvider: div,
+  SafeAreaView: div,
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+
+mock.module("react-native-svg", () => ({
+  default: div,
+  Circle: () => null,
+  Path: () => null,
+  Rect: () => null,
+}));
+
+const nav = { push: () => {}, replace: () => {}, back: () => {}, canGoBack: () => false };
+mock.module("expo-router", () => {
+  const Navigator = Object.assign(div, { Screen: () => null });
+  return {
+    router: nav,
+    Redirect: ({ href }: Props) => <div data-redirect={String(href)} />,
+    Link: ({ children, href }: Props) => <a href={String(href)}>{children}</a>,
+    Stack: Navigator,
+    Tabs: Navigator,
+    useRouter: () => nav,
+    useLocalSearchParams: () => ({}),
+  };
+});
+mock.module("expo-font", () => ({ useFonts: () => [true, null] }));
+mock.module("expo-status-bar", () => ({ StatusBar: () => null }));
+mock.module("@expo-google-fonts/noto-sans-arabic/400Regular", () => ({
+  NotoSansArabic_400Regular: 400,
+}));
+mock.module("@expo-google-fonts/noto-sans-arabic/700Bold", () => ({
+  NotoSansArabic_700Bold: 700,
+}));
+mock.module("@/components/ui/Text", () => ({ Text: span }));
+
+const org = {
+  membership_id: "mem-1",
+  organization_id: "org-1",
+  name: "مدرسة النور",
+  name_en: "Al-Noor School",
+  slug: "al-noor",
+  status: "active",
+  locale: "ar",
+};
+const sessionState = {
+  ready: true,
+  configured: true,
+  session: { user: { id: "user-1" } },
+  ctx: {
+    user_id: "user-1",
+    account: { email: "head@school.edu", display_name: "مديرة", status: "active" },
+    platform_permissions: [],
+    needs_setup: false,
+    memberships: [org],
+  },
+  org,
+  perms: [],
+  locale: "ar" as const,
+  error: false,
+  can: () => true,
+  setOrg: () => {},
+  toggleLocale: () => {},
+  reload: async () => {},
+  signOut: async () => {},
+};
+mock.module("@/lib/madrasti/session", () => ({
+  SessionProvider: div,
+  useSession: () => sessionState,
+}));
+mock.module("@/lib/madrasti/supabase", () => ({
+  isConfigured: true,
+  supabase: { auth: { signInWithPassword: async () => ({ data: {}, error: null }) } },
+}));
+mock.module("@/lib/madrasti/api", () => ({
+  fetchContext: async () => sessionState.ctx,
+  fetchPermissions: async () => [],
+  fetchSections: async () => [],
+  fetchTerms: async () => [],
+  fetchSubjects: async () => [],
+  fetchStudentNames: async () => new Map(),
+  fetchTimetable: async () => [],
+  fetchResults: async () => [],
+  fetchNotifications: async () => [],
+  fetchUnreadCount: async () => 0,
+  fetchInvoices: async () => [],
+  globalSearch: async () => [],
+  openRegister: async () => null,
+  saveRegister: async () => 0,
+  closeRegister: async () => {},
+  setNotificationState: async () => {},
+  markAllRead: async () => 0,
+}));
+
+const screens: [string, string][] = [
+  ["root layout", "../../app/_layout"],
+  ["gate", "../../app/index"],
+  ["login", "../../app/login"],
+  ["oauth callback", "../../app/oauth-callback"],
+  ["not found", "../../app/+not-found"],
+  ["search", "../../app/search"],
+  ["invoices", "../../app/invoices"],
+  ["tabs layout", "../../app/(tabs)/_layout"],
+  ["dashboard", "../../app/(tabs)/index"],
+  ["attendance", "../../app/(tabs)/attendance"],
+  ["timetable", "../../app/(tabs)/timetable"],
+  ["results", "../../app/(tabs)/results"],
+  ["notifications", "../../app/(tabs)/notifications"],
+  ["more", "../../app/(tabs)/more"],
+];
+
+describe("every Expo screen renders its first frame", () => {
+  test("covers all 14 screen/layout files", () => {
+    expect(screens).toHaveLength(14);
+  });
+
+  for (const [name, path] of screens) {
+    test(name, async () => {
+      const mod = (await import(path)) as { default: ComponentType };
+      expect(typeof mod.default).toBe("function");
+      const Screen = mod.default;
+      const html = renderToString(<Screen />);
+      // oauth-callback intentionally renders null and redirects in effect.
+      if (name !== "oauth callback") {
+        expect(html.length).toBeGreaterThan(0);
+        expect(html).not.toContain("undefined");
+        expect(html).not.toContain("NaN");
+      }
+    });
+  }
+
+  test("dashboard and login show Arabic notebook text, not raw keys", async () => {
+    const Dashboard = ((await import("../../app/(tabs)/index")) as { default: ComponentType })
+      .default;
+    expect(renderToString(<Dashboard />)).toContain("صباح المدرسة");
+    const Login = ((await import("../../app/login")) as { default: ComponentType }).default;
+    const loginHtml = renderToString(<Login />);
+    expect(loginHtml).toContain("مدرستي");
+    expect(loginHtml).toContain("البريد الإلكتروني");
+  });
+});
