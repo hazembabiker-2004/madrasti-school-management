@@ -57,7 +57,7 @@ function SetupPage() {
       ) : ctx.isError ? (
         <ErrorState title={t("dashboard.contextError")} onRetry={() => void ctx.refetch()} />
       ) : !ctx.data?.needs_setup ? (
-        <div className="max-w-2xl rounded-3xl border bg-card p-6 shadow-[var(--shadow-card)] sm:p-8">
+        <div className="max-w-2xl notebook-surface p-6 sm:p-8">
           <p className="flex items-center gap-2 font-semibold">
             <ShieldCheck className="size-5 text-success" aria-hidden />
             {t("setup.notNeeded")}
@@ -67,7 +67,7 @@ function SetupPage() {
           </Button>
         </div>
       ) : (
-        <div className="max-w-2xl rounded-3xl border bg-card p-6 shadow-[var(--shadow-card)] sm:p-8">
+        <div className="max-w-2xl notebook-surface p-6 sm:p-8">
           <p className="leading-7 text-muted-foreground">{t("setup.body")}</p>
           <Alert className="mt-5">
             <TriangleAlert className="size-4" aria-hidden />

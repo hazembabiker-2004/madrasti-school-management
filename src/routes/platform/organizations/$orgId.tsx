@@ -81,7 +81,7 @@ function Card({
   children: ReactNode;
 }) {
   return (
-    <section className="rounded-3xl border bg-card p-6 shadow-[var(--shadow-card)]">
+    <section className="notebook-surface p-6">
       <h2 className="mb-4 flex items-center gap-2 font-bold">
         <span className="grid size-9 place-items-center rounded-xl bg-accent text-accent-foreground">
           <Icon className="size-4" aria-hidden />

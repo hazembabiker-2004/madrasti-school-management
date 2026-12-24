@@ -60,7 +60,7 @@ select o.id, f.key, exists (
 on conflict (organization_id, feature_key) do nothing;
 
 create or replace function public.notifications_feature_enabled(_org uuid) returns boolean
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select exists (select 1 from public.organization_features f
                   where f.organization_id = _org
                     and f.feature_key = 'notifications' and f.enabled)
@@ -69,7 +69,7 @@ revoke execute on function public.notifications_feature_enabled(uuid) from publi
 grant execute on function public.notifications_feature_enabled(uuid)
   to authenticated, service_role;
 create or replace function public.reports_feature_enabled(_org uuid) returns boolean
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select exists (select 1 from public.organization_features f
                   where f.organization_id = _org
                     and f.feature_key = 'reports' and f.enabled)
@@ -158,7 +158,7 @@ create index notification_reads_member_idx
 -- to the addressed audience.
 create or replace function public.notification_visible(_n public.notifications)
 returns boolean
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   with me as (select public.current_membership(_n.organization_id) as id)
   select coalesce((
     select public.notifications_feature_enabled(_n.organization_id)
@@ -215,7 +215,7 @@ create or replace function public.emit_notification(
   _title_ar text, _title_en text, _body_ar text, _body_en text,
   _entity_type text, _entity_id uuid, _link_path text, _dedupe_key text
 ) returns uuid
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _id uuid;
 begin
   if not public.notifications_feature_enabled(_org) then return null; end if;
@@ -244,7 +244,7 @@ grant execute on function public.emit_notification(
 -- Absence summary when an attendance session closes/approves. Counts
 -- only, never student names, gated to attendance.view in the branch.
 create or replace function public.notify_attendance_closed() returns trigger
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _absent integer; _late integer; _section text;
 begin
   if new.status in ('closed','approved') and old.status is distinct from new.status then
@@ -275,7 +275,7 @@ create trigger attendance_sessions_notify
 
 -- Invoice issued: finance.view in the invoice branch only.
 create or replace function public.notify_invoice_issued() returns trigger
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 begin
   if new.status = 'issued'
      and (tg_op = 'INSERT' or old.status is distinct from 'issued') then
@@ -301,7 +301,7 @@ create trigger student_invoices_notify
 
 -- Results published: grades.view in the assessment branch only.
 create or replace function public.notify_grades_published() returns trigger
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _subject text; _section text;
 begin
   if new.status = 'published' and old.status is distinct from 'published' then
@@ -329,7 +329,7 @@ create trigger grade_assessments_notify
 -- (visible once the membership activates); owner/admin roles learn
 -- when an invitation is accepted.
 create or replace function public.notify_membership_invited() returns trigger
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _org_name text; _r record;
 begin
   select name into _org_name from public.organizations where id = new.organization_id;
@@ -375,7 +375,7 @@ create or replace function public.send_notification(
   _title_ar text, _title_en text, _body_ar text, _body_en text,
   _severity text default 'info', _link_path text default null
 ) returns uuid
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _id uuid;
 begin
   if not public.notifications_feature_enabled(_org) then
@@ -441,7 +441,7 @@ end $$;
 -- kind and due date; only branches the caller can view in finance.
 create or replace function public.generate_due_invoice_notifications(_org uuid)
 returns integer
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _created integer := 0; _row record; _id uuid;
 begin
   if not public.notifications_feature_enabled(_org) then
@@ -498,7 +498,7 @@ create or replace function public.my_notifications(
   entity_type text, entity_id uuid, link_path text,
   read_at timestamptz, archived_at timestamptz, created_at timestamptz
 )
-language plpgsql stable security definer set search_path = public as $$
+language plpgsql stable security definer set search_path = public, pg_temp as $$
 declare _me uuid;
 begin
   _me := public.current_membership(_org);
@@ -532,7 +532,7 @@ end $$;
 
 create or replace function public.my_unread_notifications(_org uuid)
 returns integer
-language plpgsql stable security definer set search_path = public as $$
+language plpgsql stable security definer set search_path = public, pg_temp as $$
 declare _me uuid; _n integer;
 begin
   _me := public.current_membership(_org);
@@ -550,7 +550,7 @@ end $$;
 create or replace function public.set_notification_state(
   _notification uuid, _read boolean, _archived boolean
 ) returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _n public.notifications; _me uuid;
 begin
   select * into _n from public.notifications where id = _notification;
@@ -575,7 +575,7 @@ end $$;
 
 create or replace function public.mark_all_notifications_read(_org uuid)
 returns integer
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _me uuid; _n integer;
 begin
   _me := public.current_membership(_org);
@@ -610,7 +610,7 @@ create or replace function public.global_search(
   kind text, id uuid, organization_id uuid, branch_id uuid,
   title text, subtitle text, link_path text
 )
-language plpgsql stable security definer set search_path = public as $$
+language plpgsql stable security definer set search_path = public, pg_temp as $$
 declare _term text; _like text; _cap integer;
 begin
   _term := btrim(coalesce(_q, ''));
@@ -695,7 +695,7 @@ end $$;
 create or replace function public.advanced_report(
   _org uuid, _kind text, _from date, _to date, _branch uuid default null
 ) returns jsonb
-language plpgsql stable security definer set search_path = public as $$
+language plpgsql stable security definer set search_path = public, pg_temp as $$
 declare _rows jsonb;
 begin
   if _kind is null
@@ -913,7 +913,7 @@ create or replace function public.create_organization(
   _name text, _name_en text, _slug text, _country text, _currency text, _locale text, _timezone text,
   _owner_name text, _owner_email text, _plan_id uuid, _period_months integer default 12
 ) returns uuid
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _org uuid; _person uuid; _membership uuid; _owner_role uuid; _r record; _rid uuid;
 begin
   if not public.has_platform_permission('platform.organizations.manage')

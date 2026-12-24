@@ -5,7 +5,7 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "scheme": "madrasti",
     "platforms": ["ios", "android", "web"],
     "ios": {
@@ -24,15 +24,26 @@
       "expo-web-browser",
       "expo-image",
       "expo-font",
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/icon.png",
+          "color": "#175c3a"
+        }
+      ]
     ],
     "android": {
       "package": "app.madrasti.school",
       "adaptiveIcon": {
-        "foregroundImage": "./assets/icon.png",
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "monochromeImage": "./assets/adaptive-icon-monochrome.png",
         "backgroundColor": "#175c3a"
       }
     },
-    "backgroundColor": "#f6f1e7"
+    "backgroundColor": "#f6f1e7",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    }
   }
 }

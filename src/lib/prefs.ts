@@ -13,6 +13,23 @@ type Prefs = {
   hydrate: () => void;
 };
 
+// localStorage can throw (private mode, blocked storage, quota); a
+// preference must never take the app down with it.
+function storageGet(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+function storageSet(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Preference applies for this session only.
+  }
+}
+
 function apply(lang: Lang, theme: Theme) {
   const root = document.documentElement;
   root.lang = lang;
@@ -26,18 +43,18 @@ export const usePrefs = create<Prefs>((set, get) => ({
   lang: "ar",
   theme: "light",
   setLang: (lang) => {
-    localStorage.setItem("madrasti.lang", lang);
+    storageSet("madrasti.lang", lang);
     apply(lang, get().theme);
     set({ lang });
   },
   setTheme: (theme) => {
-    localStorage.setItem("madrasti.theme", theme);
+    storageSet("madrasti.theme", theme);
     apply(get().lang, theme);
     set({ theme });
   },
   hydrate: () => {
-    const lang: Lang = localStorage.getItem("madrasti.lang") === "en" ? "en" : "ar";
-    const saved = localStorage.getItem("madrasti.theme");
+    const lang: Lang = storageGet("madrasti.lang") === "en" ? "en" : "ar";
+    const saved = storageGet("madrasti.theme");
     const theme: Theme =
       saved === "dark" || saved === "light"
         ? saved
@@ -76,4 +93,13 @@ export function fmtMoney(amount: number, currency: string, lang: Lang): string {
   } catch {
     return `${amount} ${currency}`;
   }
+}
+
+/** Locale-aware percent (value is 0..100, not a fraction), bidi-safe. */
+export function fmtPercent(value: number, lang: Lang, fractionDigits = 2): string {
+  return new Intl.NumberFormat(lang === "ar" ? "ar-SD-u-nu-latn" : "en-GB", {
+    style: "percent",
+    minimumFractionDigits: 0,
+    maximumFractionDigits: fractionDigits,
+  }).format(value / 100);
 }

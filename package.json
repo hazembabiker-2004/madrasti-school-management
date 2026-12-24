@@ -12,14 +12,20 @@
     "format": "prettier --write .",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:wave2": "vitest run src/test/wave2",
+    "test:coverage": "node src/test/wave2/coverage-report.mjs",
     "gen:api": "bun scripts/gen-api.ts",
     "typecheck": "tsc --noEmit",
     "check:sql": "node scripts/check-sql-source.mjs",
     "format:check": "prettier --check .",
     "lint:expo": "cd expo && bun run lint",
     "typecheck:expo": "cd expo && bun run typecheck",
-    "quality": "bun run lint && bun run format:check && bun run typecheck && bun run test && bun run build && bun run lint:expo && bun run typecheck:expo",
-    "audit": "bun audit && bun audit --cwd expo"
+    "quality": "bun run lint && bun run format:check && bun run typecheck && bun run check:sql && bun run check:docs && bun run test:scripts && bun run test && bun run build && bun run lint:expo && bun run typecheck:expo",
+    "audit": "bun audit && bun audit --cwd expo",
+    "check:docs": "node scripts/check-docs.mjs",
+    "test:scripts": "node --test scripts/gates.test.mjs",
+    "quality:db": "bash scripts/ci-db.sh",
+    "quality:all": "bun run quality && bun run quality:db"
   },
   "overrides": {
     "rolldown": "1.2.1",

@@ -177,10 +177,7 @@ function Roles({ orgId }: { orgId: string }) {
               const grants = rolePermissions.get(role.id);
               const assignments = assignmentCounts.get(role.id) ?? 0;
               return (
-                <article
-                  key={role.id}
-                  className="space-y-3 rounded-3xl border bg-card p-5 shadow-[var(--shadow-card)]"
-                >
+                <article key={role.id} className="space-y-3 notebook-surface p-5">
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="text-lg font-bold">{roleName(role)}</h2>
                     <Badge variant={role.is_system ? "default" : "secondary"}>

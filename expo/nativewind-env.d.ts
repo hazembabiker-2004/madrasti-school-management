@@ -27,3 +27,9 @@ declare module "*.gif" {
   const source: import("react-native").ImageSourcePropType;
   export default source;
 }
+
+// Metro resolves bundled font files to numeric asset ids for expo-font.
+declare module "*.ttf" {
+  const source: number;
+  export default source;
+}

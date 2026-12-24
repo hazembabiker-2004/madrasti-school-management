@@ -108,3 +108,58 @@ describe("design23 forms and dialogs", () => {
     );
   });
 });
+
+describe("wave-notebook remaining surfaces", () => {
+  const webSurfaces = [
+    "src/routes/dashboard.tsx",
+    "src/routes/login.tsx",
+    "src/routes/setup.tsx",
+    "src/routes/org/index.tsx",
+    "src/routes/org/attendance.tsx",
+    "src/routes/org/branches.tsx",
+    "src/routes/org/departments.tsx",
+    "src/routes/org/fees.tsx",
+    "src/routes/org/grades.tsx",
+    "src/routes/org/profile.tsx",
+    "src/routes/org/roles.tsx",
+    "src/routes/org/timetable.tsx",
+    "src/routes/org/users.tsx",
+    "src/routes/org/reports.tsx",
+    "src/routes/platform/index.tsx",
+    "src/routes/platform/organizations/index.tsx",
+    "src/routes/platform/organizations/new.tsx",
+    "src/routes/platform/organizations/$orgId.tsx",
+    "src/components/app/states.tsx",
+    "src/components/ui/card.tsx",
+  ];
+  it.each(webSurfaces)("%s has no bubble card, gradient or Arabic tracking", (path) => {
+    const source = read(path);
+    expect(source).not.toContain("rounded-3xl");
+    expect(source).not.toContain("rounded-2xl");
+    expect(source).not.toContain("bg-gradient");
+    expect(source).not.toContain("blur-3xl");
+    expect(source).not.toContain("tracking-tight");
+    expect(source).not.toContain("shadow-[var(--shadow-card)]");
+  });
+
+  it("prints as an A4 form with light tokens and a receipt slip", () => {
+    expect(styles).toContain("size: A4");
+    expect(styles).toContain("@utility receipt-slip");
+    expect(styles).toContain("@utility sign-line");
+    expect(read("src/routes/org/fees.tsx")).toContain("receipt-slip");
+  });
+
+  it("carries the notebook into Expo, light and night-ink dark", () => {
+    const ui = read("expo/components/madrasti/ui.tsx");
+    expect(ui).toContain('bg: "#f6f1e7"');
+    expect(ui).toContain('bg: "#141a17"');
+    expect(ui).toContain("useMadrastiColors");
+    const css = read("expo/global.css");
+    expect(css).toContain("--primary: 23 92 58");
+    expect(css).toContain("--primary: 127 191 151");
+    expect(css).not.toContain("0 64 221"); // iOS blue
+    expect(read("expo/lib/theme.ts")).not.toContain("#0040dd");
+    expect(read("expo/lib/radius.ts")).toContain("control: 6, card: 10");
+    expect(read("expo/app.json")).toContain('"userInterfaceStyle": "automatic"');
+  });
+});

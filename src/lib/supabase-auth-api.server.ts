@@ -1,6 +1,8 @@
 // lovable-skill: supabase-auth-expo@1. A newer skill release replaces this file; extend behavior in app code.
 import { createClient } from "@supabase/supabase-js";
 
+import { assertSupabaseProject } from "@/integrations/supabase/project-guard";
+
 function bearerToken(request: Request): string | null {
   const header = request.headers.get("Authorization");
   if (!header?.startsWith("Bearer ")) return null;
@@ -15,6 +17,7 @@ export async function authenticateApiRequest(request: Request, allowAnonymous = 
     const url = process.env["SUPABASE_URL"];
     const key = process.env["SUPABASE_PUBLISHABLE_KEY"];
     if (!url || !key) throw new Error("Missing SUPABASE_URL or SUPABASE_PUBLISHABLE_KEY");
+    assertSupabaseProject({ url, key });
     const supabase = createClient(url, key, {
       global: { headers: { Authorization: `Bearer ${token}` } },
       auth: { storage: undefined, persistSession: false, autoRefreshToken: false },

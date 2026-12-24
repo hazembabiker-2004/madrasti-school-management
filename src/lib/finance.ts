@@ -280,13 +280,70 @@ export function validatePayment(input: {
   method: string;
   receivedOn: string;
   today: string;
+  reference?: string;
+  issuedOn?: string | null;
 }): Record<string, string> {
   const errors: Record<string, string> = {};
   const amount = Number(input.amount);
-  if (!Number.isFinite(amount) || roundMoney(amount) <= 0) errors["amount"] = "amount";
+  if (!Number.isFinite(amount) || roundMoney(amount) <= 0 || roundMoney(amount) > 100_000_000)
+    errors["amount"] = "amount";
   else if (roundMoney(amount) > input.balance) errors["amount"] = "exceeds";
   if (!(PAYMENT_METHODS as readonly string[]).includes(input.method)) errors["method"] = "method";
   if (!input.receivedOn || input.receivedOn > input.today) errors["receivedOn"] = "receivedOn";
+  else if (input.issuedOn && input.receivedOn < input.issuedOn)
+    errors["receivedOn"] = "beforeIssue";
+  // A bank/card/cheque payment without its external reference cannot be
+  // reconciled or deduplicated; cash/other stay reference-optional.
+  const reference = (input.reference ?? "").trim();
+  if (["bank_transfer", "card", "cheque"].includes(input.method) && !reference)
+    errors["reference"] = "referenceRequired";
+  if (reference.length > 120) errors["reference"] = "referenceTooLong";
+  return errors;
+}
+
+/**
+ * Invoice draft validation mirroring create_student_invoice exactly
+ * (1..50 lines, description 1..200 unless a fee item supplies it,
+ * quantity (0,10000], unit [0,1e8], installments 1..60, interval
+ * 1..12, notes <=500) so the preview never promises what the RPC
+ * will refuse, and out-of-range schedule inputs are refused instead
+ * of silently clamped to a different schedule than typed.
+ */
+export function validateInvoiceDraft(input: {
+  lines: readonly InvoiceLineDraft[];
+  installments: string;
+  intervalMonths: string;
+  firstDue: string;
+  notes: string;
+}): Record<string, string> {
+  const errors: Record<string, string> = {};
+  if (input.lines.length < 1 || input.lines.length > 50) errors["lines"] = "linesCount";
+  for (const line of input.lines) {
+    const qty = Number(line.quantity);
+    const unit = Number(line.unitAmount);
+    if (
+      !line.feeItemId &&
+      (line.description.trim().length < 1 || line.description.trim().length > 200)
+    )
+      errors["lines"] = "lineDescription";
+    if (line.description.trim().length > 200) errors["lines"] = "lineDescription";
+    if (!Number.isFinite(qty) || roundMoney(qty) <= 0 || roundMoney(qty) > 10_000)
+      errors["lines"] = "lineQuantity";
+    if (!Number.isFinite(unit) || roundMoney(unit) < 0 || roundMoney(unit) > 100_000_000)
+      errors["lines"] = "lineAmount";
+  }
+  if (!errors["lines"] && linesSubtotal(input.lines) <= 0) errors["lines"] = "linesRequired";
+  const installments = Number(input.installments);
+  if (!Number.isInteger(installments) || installments < 1 || installments > 60)
+    errors["installments"] = "installmentsRange";
+  const interval = Number(input.intervalMonths);
+  if (!Number.isInteger(interval) || interval < 1 || interval > 12)
+    errors["intervalMonths"] = "intervalRange";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.firstDue) || Number.isNaN(Date.parse(input.firstDue)))
+    errors["firstDue"] = "firstDueInvalid";
+  else if (input.firstDue < "2000-01-01" || input.firstDue > "2100-12-31")
+    errors["firstDue"] = "firstDueInvalid";
+  if (input.notes.trim().length > 500) errors["notes"] = "notesTooLong";
   return errors;
 }
 

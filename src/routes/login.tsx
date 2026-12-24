@@ -10,7 +10,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
-import { mayAcceptInvitations, validateLogin, type LoginErrors } from "@/lib/auth-flow";
+import {
+  mayAcceptInvitations,
+  sessionIdentityTracker,
+  validateLogin,
+  type LoginErrors,
+} from "@/lib/auth-flow";
 import { errorKey } from "@/lib/errors";
 import { usePrefs } from "@/lib/prefs";
 
@@ -45,9 +50,12 @@ function LoginPage() {
       });
       if (error) throw error;
       // Drop any previous account's cached context/permissions (shared
-      // device, expired session) before this session reads anything.
+      // device, expired session) before this session reads anything, and
+      // record the new identity so RequireAuth's first mount compares
+      // against it instead of treating the cache as unconfirmed.
       await queryClient.cancelQueries();
       queryClient.clear();
+      sessionIdentityTracker.record(data.user?.id ?? null);
       // Claim pending invitations only for a confirmed email; failure here
       // must not block sign-in — the dashboard context is the source of truth.
       if (mayAcceptInvitations(data.user)) {
@@ -83,7 +91,7 @@ function LoginPage() {
           <ul className="mt-8 space-y-3">
             {features.map((f) => (
               <li key={f.label} className="flex items-center gap-3 text-sm">
-                <span className="grid size-9 place-items-center rounded-xl bg-sidebar-accent">
+                <span className="stamp-outline grid size-9 place-items-center text-sidebar-primary">
                   <f.icon className="size-4" aria-hidden />
                 </span>
                 {f.label}
@@ -92,10 +100,6 @@ function LoginPage() {
           </ul>
         </div>
         <p className="text-xs opacity-60">{t("common.tagline")}</p>
-        <div
-          aria-hidden
-          className="pointer-events-none absolute -bottom-32 -end-32 size-96 rounded-full bg-sidebar-primary/25 blur-3xl"
-        />
       </section>
 
       <section className="flex items-center justify-center px-4 py-10 sm:px-8">
@@ -118,11 +122,7 @@ function LoginPage() {
             </Button>
           </div>
 
-          <form
-            onSubmit={onSubmit}
-            noValidate
-            className="space-y-5 rounded-3xl border bg-card p-6 shadow-[var(--shadow-card)] sm:p-8"
-          >
+          <form onSubmit={onSubmit} noValidate className="space-y-5 notebook-surface p-6 sm:p-8">
             {formError ? (
               <Alert variant="destructive">
                 <AlertDescription>{formError}</AlertDescription>

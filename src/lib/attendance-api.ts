@@ -1,7 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
-import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { supabase } from "@/integrations/supabase/client";
+import { db } from "@/lib/phase-db";
 import type {
   AttendanceRecord,
   AttendanceSession,
@@ -10,11 +9,8 @@ import type {
   MarkDraft,
   SessionType,
 } from "@/lib/attendance";
+import { fetchAllRows } from "@/lib/pagination";
 import { unwrap } from "@/lib/session";
-
-// Generated Database types predate phase 08; shapes live in lib/attendance.ts
-// and the database (RLS + RPC guards) stays the authority.
-const db = supabase as unknown as SupabaseClient;
 
 export function sessionOptions(
   orgId: string,
@@ -47,15 +43,17 @@ export function recordsOptions(orgId: string, sessionId: string | null) {
   return queryOptions({
     queryKey: ["org", orgId, "attendance", "records", sessionId],
     queryFn: async () =>
-      unwrap(
-        await db
+      fetchAllRows<AttendanceRecord>((from, to) =>
+        db
           .from("attendance_records")
           .select(
             "id,organization_id,session_id,student_id,enrollment_id,status,minutes_late,note,marked_by,marked_at",
           )
           .eq("organization_id", orgId)
-          .eq("session_id", sessionId ?? ""),
-      ) as AttendanceRecord[],
+          .eq("session_id", sessionId ?? "")
+          .order("id")
+          .range(from, to),
+      ),
     enabled: Boolean(sessionId),
     staleTime: 10_000,
   });
@@ -71,22 +69,23 @@ export type ReportFilters = {
 export function reportSessionsOptions(orgId: string, filters: ReportFilters) {
   return queryOptions({
     queryKey: ["org", orgId, "attendance", "reportSessions", filters],
-    queryFn: async () => {
-      let query = db
-        .from("attendance_sessions")
-        .select(
-          "id,organization_id,branch_id,class_section_id,academic_year_id,academic_term_id,session_date,session_type,period_number,subject_id,teacher_staff_id,status,opened_by,closed_by,closed_at,approved_by,approved_at,created_at",
-        )
-        .eq("organization_id", orgId)
-        .in("status", ["closed", "approved"])
-        .gte("session_date", filters.from)
-        .lte("session_date", filters.to)
-        .order("session_date", { ascending: false })
-        .limit(500);
-      if (filters.branchId !== "all") query = query.eq("branch_id", filters.branchId);
-      if (filters.sectionId !== "all") query = query.eq("class_section_id", filters.sectionId);
-      return unwrap(await query) as AttendanceSession[];
-    },
+    queryFn: async () =>
+      fetchAllRows<AttendanceSession>((from, to) => {
+        let query = db
+          .from("attendance_sessions")
+          .select(
+            "id,organization_id,branch_id,class_section_id,academic_year_id,academic_term_id,session_date,session_type,period_number,subject_id,teacher_staff_id,status,opened_by,closed_by,closed_at,approved_by,approved_at,created_at",
+          )
+          .eq("organization_id", orgId)
+          .in("status", ["closed", "approved"])
+          .gte("session_date", filters.from)
+          .lte("session_date", filters.to)
+          .order("session_date", { ascending: false })
+          .order("id", { ascending: false });
+        if (filters.branchId !== "all") query = query.eq("branch_id", filters.branchId);
+        if (filters.sectionId !== "all") query = query.eq("class_section_id", filters.sectionId);
+        return query.range(from, to);
+      }),
     staleTime: 30_000,
   });
 }
@@ -95,8 +94,8 @@ export function reportRecordsOptions(orgId: string, sessionIds: string[]) {
   return queryOptions({
     queryKey: ["org", orgId, "attendance", "reportRecords", sessionIds.join(",")],
     queryFn: async () =>
-      unwrap(
-        await db
+      fetchAllRows<AttendanceRecord>((from, to) =>
+        db
           .from("attendance_records")
           .select(
             "id,organization_id,session_id,student_id,enrollment_id,status,minutes_late,note,marked_by,marked_at",
@@ -104,8 +103,9 @@ export function reportRecordsOptions(orgId: string, sessionIds: string[]) {
           .eq("organization_id", orgId)
           .in("session_id", sessionIds)
           .not("status", "is", null)
-          .limit(5000),
-      ) as AttendanceRecord[],
+          .order("id")
+          .range(from, to),
+      ),
     enabled: sessionIds.length > 0,
     staleTime: 30_000,
   });

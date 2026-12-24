@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Text, View } from "react-native";
 
-import { Card, Chip, rtl, Screen, StateView, styles } from "@/components/madrasti/ui";
+import { Card, Chip, rtl, Screen, StateView, useMadrastiStyles } from "@/components/madrasti/ui";
 import { fetchSections, fetchSubjects, fetchTerms, fetchTimetable } from "@/lib/madrasti/api";
 import { t } from "@/lib/madrasti/i18n";
 import { dayName, formatNumber } from "@/lib/madrasti/logic";
@@ -11,6 +11,7 @@ import { useAsync } from "@/lib/madrasti/use-async";
 export default function TimetableScreen() {
   const { org, locale, can } = useSession();
   const dir = rtl(locale);
+  const styles = useMadrastiStyles();
   const orgId = org?.organization_id ?? "";
   const [sectionId, setSectionId] = useState("");
   const [day, setDay] = useState(new Date().getDay());

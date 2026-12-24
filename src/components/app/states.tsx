@@ -16,7 +16,7 @@ export function LoadingState({ label, className }: { label?: string; className?:
       </div>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-hidden>
         {[0, 1, 2].map((i) => (
-          <Skeleton key={i} className="h-32 rounded-2xl" />
+          <Skeleton key={i} className="h-32 rounded-xl" />
         ))}
       </div>
     </div>
@@ -33,8 +33,8 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed bg-card px-6 py-10 text-center">
-      <span className="grid size-11 place-items-center rounded-full bg-accent text-accent-foreground">
+    <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed bg-card px-6 py-10 text-center">
+      <span className="stamp-outline grid size-11 place-items-center text-primary">
         <Inbox className="size-5" aria-hidden />
       </span>
       <p className="font-semibold">{title}</p>
@@ -49,9 +49,9 @@ export function ErrorState({ title, onRetry }: { title: string; onRetry?: () => 
   return (
     <div
       role="alert"
-      className="flex flex-col items-center gap-3 rounded-2xl border border-destructive/30 bg-card px-6 py-10 text-center"
+      className="flex flex-col items-center gap-3 rounded-xl border border-destructive/30 bg-card px-6 py-10 text-center"
     >
-      <span className="grid size-11 place-items-center rounded-full bg-destructive/10 text-destructive">
+      <span className="stamp-outline grid size-11 place-items-center text-destructive">
         <AlertTriangle className="size-5" aria-hidden />
       </span>
       <p className="font-semibold">{title}</p>

@@ -813,7 +813,7 @@ function SchemeDialog({
             {toggle("allowManual", t("registration.allowManual"))}
             {toggle("isActive", t("registration.isActive"))}
           </div>
-          <div className="rounded-2xl border bg-muted/40 px-4 py-3">
+          <div className="rounded-xl border bg-muted/40 px-4 py-3">
             <p className="text-xs font-semibold text-muted-foreground">
               {t("registration.preview")}
             </p>

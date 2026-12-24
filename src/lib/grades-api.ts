@@ -1,7 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
-import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { supabase } from "@/integrations/supabase/client";
+import { db } from "@/lib/phase-db";
 import type {
   AssessmentKind,
   GradeAssessment,
@@ -10,27 +9,26 @@ import type {
   ScoreDraft,
   ScoreStatus,
 } from "@/lib/grades";
+import { fetchAllRows } from "@/lib/pagination";
 import { unwrap } from "@/lib/session";
-
-// Generated Database types predate phase 09; shapes live in lib/grades.ts
-// and the database (RLS + RPC guards) stays the authority.
-const db = supabase as unknown as SupabaseClient;
 
 export function assessmentsOptions(orgId: string, sectionId: string, termId: string) {
   return queryOptions({
     queryKey: ["org", orgId, "grades", "assessments", sectionId, termId],
     queryFn: async () => {
-      let query = db
-        .from("grade_assessments")
-        .select(
-          "id,organization_id,branch_id,class_section_id,subject_id,academic_year_id,academic_term_id,teacher_staff_id,title,kind,max_score,weight,assessment_date,status,created_at",
-        )
-        .eq("organization_id", orgId)
-        .order("assessment_date", { ascending: false })
-        .limit(500);
-      if (sectionId) query = query.eq("class_section_id", sectionId);
-      if (termId) query = query.eq("academic_term_id", termId);
-      const rows = unwrap(await query) as GradeAssessment[];
+      const rows = await fetchAllRows<GradeAssessment>((from, to) => {
+        let query = db
+          .from("grade_assessments")
+          .select(
+            "id,organization_id,branch_id,class_section_id,subject_id,academic_year_id,academic_term_id,teacher_staff_id,title,kind,max_score,weight,assessment_date,status,created_at",
+          )
+          .eq("organization_id", orgId)
+          .order("assessment_date", { ascending: false })
+          .order("id", { ascending: false });
+        if (sectionId) query = query.eq("class_section_id", sectionId);
+        if (termId) query = query.eq("academic_term_id", termId);
+        return query.range(from, to);
+      });
       // numeric columns may arrive as strings from PostgREST.
       return rows.map((row) => ({
         ...row,
@@ -47,15 +45,17 @@ export function scoresOptions(orgId: string, assessmentId: string | null) {
   return queryOptions({
     queryKey: ["org", orgId, "grades", "scores", assessmentId],
     queryFn: async () => {
-      const rows = unwrap(
-        await db
+      const rows = await fetchAllRows<GradeScore>((from, to) =>
+        db
           .from("grade_scores")
           .select(
             "id,organization_id,assessment_id,student_id,enrollment_id,status,score,note,marked_by,marked_at",
           )
           .eq("organization_id", orgId)
-          .eq("assessment_id", assessmentId ?? ""),
-      ) as GradeScore[];
+          .eq("assessment_id", assessmentId ?? "")
+          .order("id")
+          .range(from, to),
+      );
       return rows.map((row) => ({
         ...row,
         score: row.score === null ? null : Number(row.score),

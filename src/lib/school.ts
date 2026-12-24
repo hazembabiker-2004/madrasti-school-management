@@ -1,3 +1,5 @@
+import { normalizeSearchText } from "@/lib/notifications";
+
 // Pure school-core logic (phase 07). Permission keys, column grants, RLS
 // policies and lifecycle rules come from the phase-07 migration; the
 // database stays the authority and these helpers only decide what the
@@ -242,6 +244,16 @@ function optionalEmail(errors: SchoolErrors, key: string, value: string) {
   if (v && !EMAIL_RE.test(v)) errors[key] = "email";
 }
 
+// Mirrors valid_contact() in the corrective migration.
+const PHONE_RE = /^\+?[0-9][0-9 ()-]{5,19}$/;
+function optionalPhone(errors: SchoolErrors, key: string, value: string) {
+  const v = value.trim();
+  if (v && !PHONE_RE.test(v)) errors[key] = "phone";
+}
+function optionalGender(errors: SchoolErrors, value: string) {
+  if (value && value !== "male" && value !== "female") errors["gender"] = "status";
+}
+
 export type YearInput = {
   name: string;
   code: string;
@@ -364,11 +376,27 @@ export type StudentInput = {
 export function validateStudent(input: StudentInput, today: string): SchoolErrors {
   const errors: SchoolErrors = {};
   nameField(errors, "fullName", input.fullName, 2, 160);
+  if (input.fullNameEn.trim().length > 160) errors["fullNameEn"] = "name";
   if (!input.branchId) errors["branchId"] = "required";
-  if (input.dateOfBirth && input.dateOfBirth > today) errors["dateOfBirth"] = "birthDate";
+  optionalGender(errors, input.gender);
+  // Mirrors create_student: birth date within the last 100 years.
+  const earliest = `${Number(today.slice(0, 4)) - 100}${today.slice(4)}`;
+  if (input.dateOfBirth && (input.dateOfBirth > today || input.dateOfBirth < earliest))
+    errors["dateOfBirth"] = "birthDate";
+  optionalPhone(errors, "phone", input.phone);
+  if (input.nationalId.trim().length > 32) errors["nationalId"] = "tooLong";
+  if (input.previousSchool.trim().length > 160) errors["previousSchool"] = "tooLong";
   optionalEmail(errors, "guardianEmail", input.guardianEmail);
+  optionalPhone(errors, "guardianPhone", input.guardianPhone);
   if (input.guardianName.trim() && input.guardianName.trim().length < 2)
     errors["guardianName"] = "name";
+  // Guardian contact without a guardian name is silently dropped by
+  // create_student (the guardian row is only created for a name), so
+  // refuse it here instead of losing the phone/email without a word.
+  if (!input.guardianName.trim() && (input.guardianPhone.trim() || input.guardianEmail.trim()))
+    errors["guardianName"] = "guardianNameRequired";
+  if (!(RELATIONSHIPS as readonly string[]).includes(input.relationship))
+    errors["relationship"] = "status";
   return errors;
 }
 
@@ -387,11 +415,28 @@ export type StaffInput = {
   schemeId: string;
 };
 
-export function validateStaff(input: StaffInput): SchoolErrors {
+export function validateStaff(
+  input: StaffInput,
+  today: string = new Date().toISOString().slice(0, 10),
+): SchoolErrors {
   const errors: SchoolErrors = {};
   nameField(errors, "fullName", input.fullName, 2, 160);
+  if (input.fullNameEn.trim().length > 160) errors["fullNameEn"] = "name";
   optionalEmail(errors, "email", input.email);
+  optionalPhone(errors, "phone", input.phone);
+  optionalGender(errors, input.gender);
   if (!(STAFF_TYPES as readonly string[]).includes(input.staffType)) errors["staffType"] = "status";
+  // Mirrors create_staff_member: hire date at most 30 days ahead and
+  // within the last 60 years.
+  if (input.hireDate) {
+    const latest = new Date(`${today}T00:00:00Z`);
+    latest.setUTCDate(latest.getUTCDate() + 30);
+    const earliest = `${Number(today.slice(0, 4)) - 60}${today.slice(4)}`;
+    if (input.hireDate > latest.toISOString().slice(0, 10) || input.hireDate < earliest)
+      errors["hireDate"] = "hireDate";
+  }
+  if (input.qualification.trim().length > 160) errors["qualification"] = "tooLong";
+  if (input.specialization.trim().length > 160) errors["specialization"] = "tooLong";
   return errors;
 }
 
@@ -418,7 +463,7 @@ export function validateEnrollment(
   return errors;
 }
 
-/** Case-insensitive search across the given text fields plus status/branch filters. */
+/** Arabic-normalized search across the given text fields plus status/branch filters. */
 export function filterRows<T extends { status: string }>(
   rows: readonly T[],
   query: string,
@@ -427,12 +472,12 @@ export function filterRows<T extends { status: string }>(
   branchId?: (row: T) => string | null | undefined,
   branch = "all",
 ): T[] {
-  const q = query.trim().toLowerCase();
+  const q = normalizeSearchText(query);
   return rows.filter((row) => {
     if (status !== "all" && row.status !== status) return false;
     if (branch !== "all" && branchId && branchId(row) !== branch) return false;
     if (!q) return true;
-    return texts(row).some((value) => value?.toLowerCase().includes(q));
+    return texts(row).some((value) => value && normalizeSearchText(value).includes(q));
   });
 }
 

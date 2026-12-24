@@ -2,6 +2,7 @@ import { queryOptions } from "@tanstack/react-query";
 
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
+import { fetchAllRows } from "@/lib/pagination";
 import { unwrap } from "@/lib/session";
 import { buildRolePermissions, type InviteInput, type RoleInput } from "@/lib/users";
 
@@ -63,32 +64,72 @@ export function membersOptions(orgId: string) {
     queryFn: async () => {
       const [memberships, persons, userRoles, branchAccess, departmentAccess, overrides] =
         await Promise.all([
-          supabase
-            .from("organization_memberships")
-            .select(MEMBERSHIP_COLUMNS)
-            .eq("organization_id", orgId)
-            .order("created_at", { ascending: true }),
-          supabase.from("persons").select(PERSON_COLUMNS).eq("organization_id", orgId),
-          supabase.from("user_roles").select(USER_ROLE_COLUMNS).eq("organization_id", orgId),
-          supabase
-            .from("user_branch_access")
-            .select(BRANCH_ACCESS_COLUMNS)
-            .eq("organization_id", orgId),
-          supabase
-            .from("user_department_access")
-            .select(DEPARTMENT_ACCESS_COLUMNS)
-            .eq("organization_id", orgId),
-          supabase
-            .from("user_permission_overrides")
-            .select(OVERRIDE_COLUMNS)
-            .eq("organization_id", orgId),
+          fetchAllRows<Membership>((from, to) =>
+            supabase
+              .from("organization_memberships")
+              .select(MEMBERSHIP_COLUMNS)
+              .eq("organization_id", orgId)
+              .order("created_at", { ascending: true })
+              .order("id", { ascending: true })
+              .range(from, to),
+          ),
+          fetchAllRows<
+            Pick<
+              Person,
+              "id" | "organization_id" | "full_name" | "full_name_en" | "phone" | "status"
+            >
+          >((from, to) =>
+            supabase
+              .from("persons")
+              .select(PERSON_COLUMNS)
+              .eq("organization_id", orgId)
+              .order("id", { ascending: true })
+              .range(from, to),
+          ),
+          fetchAllRows<UserRole>((from, to) =>
+            supabase
+              .from("user_roles")
+              .select(USER_ROLE_COLUMNS)
+              .eq("organization_id", orgId)
+              .order("id", { ascending: true })
+              .range(from, to),
+          ),
+          fetchAllRows<Pick<BranchAccess, "organization_id" | "membership_id" | "branch_id">>(
+            (from, to) =>
+              supabase
+                .from("user_branch_access")
+                .select(BRANCH_ACCESS_COLUMNS)
+                .eq("organization_id", orgId)
+                .order("membership_id", { ascending: true })
+                .order("branch_id", { ascending: true })
+                .range(from, to),
+          ),
+          fetchAllRows<
+            Pick<DepartmentAccess, "organization_id" | "membership_id" | "department_id">
+          >((from, to) =>
+            supabase
+              .from("user_department_access")
+              .select(DEPARTMENT_ACCESS_COLUMNS)
+              .eq("organization_id", orgId)
+              .order("membership_id", { ascending: true })
+              .order("department_id", { ascending: true })
+              .range(from, to),
+          ),
+          fetchAllRows<PermissionOverride>((from, to) =>
+            supabase
+              .from("user_permission_overrides")
+              .select(OVERRIDE_COLUMNS)
+              .eq("organization_id", orgId)
+              .order("id", { ascending: true })
+              .range(from, to),
+          ),
         ]);
-      const personById = new Map((unwrap(persons) as Person[]).map((p) => [p.id, p]));
-      const roles = unwrap(userRoles) as UserRole[];
-      const branches = unwrap(branchAccess) as BranchAccess[];
-      const departments = unwrap(departmentAccess) as DepartmentAccess[];
-      const overrideRows = unwrap(overrides) as PermissionOverride[];
-      return (unwrap(memberships) as Membership[]).map((m): MemberRow => {
+      const personById = new Map(persons.map((p) => [p.id, p]));
+      const roles = userRoles;
+      const branches = branchAccess;
+      const departments = departmentAccess;
+      const overrideRows = overrides;
+      return memberships.map((m): MemberRow => {
         const person = personById.get(m.person_id);
         return {
           ...m,
@@ -113,29 +154,50 @@ export function rolesOptions(orgId: string, canReadRolePermissions: boolean) {
     queryKey: ["org", orgId, "roles", canReadRolePermissions ? "grants-readable" : "grants-hidden"],
     queryFn: async () => {
       const [roles, rolePermissions, permissions, userRoles] = await Promise.all([
-        supabase
-          .from("roles")
-          .select(ROLE_COLUMNS)
-          .eq("organization_id", orgId)
-          .eq("scope", "organization")
-          .order("created_at", { ascending: true }),
-        supabase
-          .from("role_permissions")
-          .select(ROLE_PERMISSION_COLUMNS)
-          .eq("organization_id", orgId),
-        supabase
-          .from("permissions")
-          .select(PERMISSION_COLUMNS)
-          .eq("scope", "organization")
-          .order("sort_order", { ascending: true }),
-        supabase.from("user_roles").select("id, role_id").eq("organization_id", orgId),
+        fetchAllRows<Role>((from, to) =>
+          supabase
+            .from("roles")
+            .select(ROLE_COLUMNS)
+            .eq("organization_id", orgId)
+            .eq("scope", "organization")
+            .order("created_at", { ascending: true })
+            .order("id", { ascending: true })
+            .range(from, to),
+        ),
+        fetchAllRows<Pick<RolePermission, "organization_id" | "role_id" | "permission_key">>(
+          (from, to) =>
+            supabase
+              .from("role_permissions")
+              .select(ROLE_PERMISSION_COLUMNS)
+              .eq("organization_id", orgId)
+              .order("role_id", { ascending: true })
+              .order("permission_key", { ascending: true })
+              .range(from, to),
+        ),
+        fetchAllRows<Permission>((from, to) =>
+          supabase
+            .from("permissions")
+            .select(PERMISSION_COLUMNS)
+            .eq("scope", "organization")
+            .order("sort_order", { ascending: true })
+            .order("key", { ascending: true })
+            .range(from, to),
+        ),
+        fetchAllRows<Pick<UserRole, "id" | "role_id">>((from, to) =>
+          supabase
+            .from("user_roles")
+            .select("id, role_id")
+            .eq("organization_id", orgId)
+            .order("id", { ascending: true })
+            .range(from, to),
+        ),
       ]);
-      const roleRows = unwrap(roles) as Role[];
-      const grants = unwrap(rolePermissions) as RolePermission[];
-      const assignments = unwrap(userRoles) as Pick<UserRole, "id" | "role_id">[];
+      const roleRows = roles;
+      const grants = rolePermissions;
+      const assignments = userRoles;
       return {
         roles: roleRows,
-        permissions: unwrap(permissions) as Permission[],
+        permissions,
         /**
          * role id → permission keys; undefined when the caller cannot
          * read role_permissions (no roles.view), never a false empty list.
@@ -183,6 +245,12 @@ export async function setMembershipStatus(membershipId: string, status: string) 
   );
 }
 
+// RBAC writes are RPC-only since the 070000 RLS/RBAC closure: direct
+// authenticated insert/update/delete on these tables is revoked, and
+// each RPC enforces authority ceiling, scope binding, no self/owner
+// targeting and server-stamped authorship (the userId arguments below
+// are kept for call-site compatibility and are no longer sent).
+
 export async function assignRole(args: {
   orgId: string;
   membershipId: string;
@@ -191,29 +259,27 @@ export async function assignRole(args: {
   branchId: string | null;
   departmentId: string | null;
 }) {
+  const assignmentId = unwrap(
+    await supabase.rpc("assign_user_role", {
+      _org: args.orgId,
+      _membership: args.membershipId,
+      _role: args.roleId,
+      _scope_type: args.scopeType,
+      ...(args.scopeType === "branch" && args.branchId ? { _branch: args.branchId } : {}),
+      ...(args.scopeType === "department" && args.departmentId
+        ? { _department: args.departmentId }
+        : {}),
+    }),
+  ) as string;
   return expectRows(
     unwrap(
-      await supabase
-        .from("user_roles")
-        .insert({
-          organization_id: args.orgId,
-          membership_id: args.membershipId,
-          role_id: args.roleId,
-          scope_type: args.scopeType,
-          branch_id: args.scopeType === "branch" ? args.branchId : null,
-          department_id: args.scopeType === "department" ? args.departmentId : null,
-        })
-        .select(USER_ROLE_COLUMNS),
+      await supabase.from("user_roles").select(USER_ROLE_COLUMNS).eq("id", assignmentId),
     ) as UserRole[],
   )[0] as UserRole;
 }
 
 export async function removeRoleAssignment(assignmentId: string) {
-  expectRows(
-    unwrap(await supabase.from("user_roles").delete().eq("id", assignmentId).select("id")) as {
-      id: string;
-    }[],
-  );
+  unwrap(await supabase.rpc("remove_user_role", { _assignment: assignmentId }));
 }
 
 export async function setBranchAccess(args: {
@@ -223,33 +289,13 @@ export async function setBranchAccess(args: {
   granted: boolean;
   userId: string;
 }) {
-  if (args.granted) {
-    expectRows(
-      unwrap(
-        await supabase
-          .from("user_branch_access")
-          .insert({
-            organization_id: args.orgId,
-            membership_id: args.membershipId,
-            branch_id: args.branchId,
-            granted_by: args.userId,
-          })
-          .select(BRANCH_ACCESS_COLUMNS),
-      ) as BranchAccess[],
-    );
-  } else {
-    expectRows(
-      unwrap(
-        await supabase
-          .from("user_branch_access")
-          .delete()
-          .eq("organization_id", args.orgId)
-          .eq("membership_id", args.membershipId)
-          .eq("branch_id", args.branchId)
-          .select(BRANCH_ACCESS_COLUMNS),
-      ) as BranchAccess[],
-    );
-  }
+  unwrap(
+    await supabase.rpc(args.granted ? "grant_branch_access" : "revoke_branch_access", {
+      _org: args.orgId,
+      _membership: args.membershipId,
+      _branch: args.branchId,
+    }),
+  );
 }
 
 export async function setDepartmentAccess(args: {
@@ -259,33 +305,13 @@ export async function setDepartmentAccess(args: {
   granted: boolean;
   userId: string;
 }) {
-  if (args.granted) {
-    expectRows(
-      unwrap(
-        await supabase
-          .from("user_department_access")
-          .insert({
-            organization_id: args.orgId,
-            membership_id: args.membershipId,
-            department_id: args.departmentId,
-            granted_by: args.userId,
-          })
-          .select(DEPARTMENT_ACCESS_COLUMNS),
-      ) as DepartmentAccess[],
-    );
-  } else {
-    expectRows(
-      unwrap(
-        await supabase
-          .from("user_department_access")
-          .delete()
-          .eq("organization_id", args.orgId)
-          .eq("membership_id", args.membershipId)
-          .eq("department_id", args.departmentId)
-          .select(DEPARTMENT_ACCESS_COLUMNS),
-      ) as DepartmentAccess[],
-    );
-  }
+  unwrap(
+    await supabase.rpc(args.granted ? "grant_department_access" : "revoke_department_access", {
+      _org: args.orgId,
+      _membership: args.membershipId,
+      _department: args.departmentId,
+    }),
+  );
 }
 
 export async function addOverride(args: {
@@ -296,72 +322,60 @@ export async function addOverride(args: {
   branchId: string | null;
   userId: string;
 }) {
+  const overrideId = unwrap(
+    await supabase.rpc("set_permission_override", {
+      _org: args.orgId,
+      _membership: args.membershipId,
+      _permission_key: args.permissionKey,
+      _effect: args.effect,
+      ...(args.branchId ? { _branch: args.branchId } : {}),
+    }),
+  ) as string;
   return expectRows(
     unwrap(
       await supabase
         .from("user_permission_overrides")
-        .insert({
-          organization_id: args.orgId,
-          membership_id: args.membershipId,
-          permission_key: args.permissionKey,
-          effect: args.effect,
-          branch_id: args.branchId,
-          created_by: args.userId,
-        })
-        .select(OVERRIDE_COLUMNS),
+        .select(OVERRIDE_COLUMNS)
+        .eq("id", overrideId),
     ) as PermissionOverride[],
   )[0] as PermissionOverride;
 }
 
 export async function removeOverride(overrideId: string) {
-  expectRows(
-    unwrap(
-      await supabase.from("user_permission_overrides").delete().eq("id", overrideId).select("id"),
-    ) as { id: string }[],
-  );
+  unwrap(await supabase.rpc("remove_permission_override", { _override: overrideId }));
 }
 
-export async function createRole(orgId: string, userId: string, input: RoleInput) {
+export async function createRole(orgId: string, _userId: string, input: RoleInput) {
+  const roleId = unwrap(
+    await supabase.rpc("create_role", {
+      _org: orgId,
+      _key: input.key.trim().toLowerCase(),
+      _name_ar: input.nameAr.trim(),
+      _name_en: input.nameEn.trim(),
+      ...(input.description.trim() ? { _description: input.description.trim() } : {}),
+    }),
+  ) as string;
   return expectRows(
-    unwrap(
-      await supabase
-        .from("roles")
-        .insert({
-          organization_id: orgId,
-          scope: "organization",
-          key: input.key.trim().toLowerCase(),
-          name_ar: input.nameAr.trim(),
-          name_en: input.nameEn.trim(),
-          description: input.description.trim() || null,
-          created_by: userId,
-        })
-        .select(ROLE_COLUMNS),
-    ) as Role[],
+    unwrap(await supabase.from("roles").select(ROLE_COLUMNS).eq("id", roleId)) as Role[],
   )[0] as Role;
 }
 
 export async function updateRole(roleId: string, input: RoleInput) {
+  unwrap(
+    await supabase.rpc("update_role", {
+      _role: roleId,
+      _name_ar: input.nameAr.trim(),
+      _name_en: input.nameEn.trim(),
+      ...(input.description.trim() ? { _description: input.description.trim() } : {}),
+    }),
+  );
   return expectRows(
-    unwrap(
-      await supabase
-        .from("roles")
-        .update({
-          name_ar: input.nameAr.trim(),
-          name_en: input.nameEn.trim(),
-          description: input.description.trim() || null,
-        })
-        .eq("id", roleId)
-        .select(ROLE_COLUMNS),
-    ) as Role[],
+    unwrap(await supabase.from("roles").select(ROLE_COLUMNS).eq("id", roleId)) as Role[],
   )[0] as Role;
 }
 
 export async function deleteRole(roleId: string) {
-  expectRows(
-    unwrap(await supabase.from("roles").delete().eq("id", roleId).select("id")) as {
-      id: string;
-    }[],
-  );
+  unwrap(await supabase.rpc("delete_role", { _role: roleId }));
 }
 
 export async function setRolePermission(args: {
@@ -369,25 +383,10 @@ export async function setRolePermission(args: {
   permissionKey: string;
   granted: boolean;
 }) {
-  if (args.granted) {
-    expectRows(
-      unwrap(
-        await supabase
-          .from("role_permissions")
-          .insert({ role_id: args.roleId, permission_key: args.permissionKey })
-          .select(ROLE_PERMISSION_COLUMNS),
-      ) as RolePermission[],
-    );
-  } else {
-    expectRows(
-      unwrap(
-        await supabase
-          .from("role_permissions")
-          .delete()
-          .eq("role_id", args.roleId)
-          .eq("permission_key", args.permissionKey)
-          .select(ROLE_PERMISSION_COLUMNS),
-      ) as RolePermission[],
-    );
-  }
+  unwrap(
+    await supabase.rpc(args.granted ? "add_role_permission" : "remove_role_permission", {
+      _role: args.roleId,
+      _permission_key: args.permissionKey,
+    }),
+  );
 }

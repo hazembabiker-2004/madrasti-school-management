@@ -39,6 +39,7 @@ const KNOWN = [
   "PERMISSION_SCOPE_MISMATCH",
   "LIMIT_STUDENTS_REACHED",
   "SECTION_FULL",
+  "SECTION_CAPACITY_BELOW_ENROLLED",
   "SECTION_INACTIVE",
   "SECTION_NOT_FOUND",
   "SECTION_MISMATCH",
@@ -134,14 +135,61 @@ const KNOWN = [
   "INVALID_REPORT",
   "NOT_FOUND",
   "FORBIDDEN",
+  "ACADEMIC_TERM_CLOSED",
+  "ACCOUNT_SUSPENDED",
+  "BRANCH_HAS_ENROLLMENTS",
+  "BRANCH_INACTIVE",
+  "DEPARTMENT_HAS_STAFF",
+  "FEATURE_CORE",
+  "FEATURE_NOT_FOUND",
+  "HOMEROOM_BRANCH_MISMATCH",
+  "INVALID_ACTIVITY",
+  "INVALID_CONTACT",
+  "INVALID_COUNTRY",
+  "INVALID_CURRENCY",
+  "INVALID_HIRE_DATE",
+  "INVALID_TIMEZONE",
+  "INVALID_VALUE",
+  "LIMIT_APPLICANTS_REACHED",
+  "NATIONAL_ID_TAKEN",
+  "POSITION_HAS_STAFF",
+  "POSITION_NOT_FOUND",
+  "ROLE_SCOPE_MISMATCH",
+  "ROLE_TENANT_MISMATCH",
+  "SCHEME_TYPE_MISMATCH",
+  "SECTION_HAS_ENROLLMENTS",
+  "STAFF_DEPARTMENT_BRANCH_MISMATCH",
+  "STAFF_INACTIVE",
+  "STAFF_IS_HOMEROOM",
+  "STAFF_NOT_FOUND",
+  "STAFF_POSITION_DEPARTMENT_MISMATCH",
+  "STUDENT_HAS_ENROLLMENTS",
+  "STUDENT_NOT_ENROLLABLE",
+  "STUDENT_STATUS_VIA_ENROLLMENT",
+  "SUPPORT_ACCESS_ALREADY_REVOKED",
+  "SUPPORT_ACCESS_GRANTEE_NOT_PLATFORM",
+  "SUPPORT_ACCESS_IMMUTABLE",
+  "SUPPORT_ACCESS_SELF_GRANT",
+  "TIMETABLE_INVARIANT",
 ] as const;
+
+// Longest first: several codes are substrings of others (TERM_CLOSED inside
+// ACADEMIC_TERM_CLOSED, NOT_FOUND inside SECTION_NOT_FOUND), so a plain
+// includes() scan in declaration order would mis-map the longer code.
+const KNOWN_BY_LENGTH = [...KNOWN].sort((a, b) => b.length - a.length);
 
 export function errorKey(error: unknown): string {
   const e = (error ?? {}) as { message?: unknown; code?: unknown };
   const message = typeof e.message === "string" ? e.message : "";
   const code = typeof e.code === "string" ? e.code : "";
-  for (const k of KNOWN) if (message.includes(k)) return `errors.${k}`;
+  for (const k of KNOWN_BY_LENGTH) if (message.includes(k)) return `errors.${k}`;
   if (code === "23505") return "errors.duplicate";
+  if (code === "23503") return "errors.referenced";
+  if (code === "22P02") return "errors.invalid";
+  if (code === "PGRST116") return "errors.NOT_FOUND";
+  if (code === "PGRST301" || code === "401" || /jwt expired|invalid jwt/i.test(message))
+    return "errors.sessionExpired";
+  if (code === "40P01" || code === "40001") return "errors.conflictRetry";
   if (code === "42501" || /row-level security|permission denied/i.test(message))
     return "errors.FORBIDDEN";
   if (code === "23514" || code === "23502") return "errors.invalid";

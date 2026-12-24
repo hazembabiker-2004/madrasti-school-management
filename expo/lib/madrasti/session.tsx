@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -63,11 +64,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [locale, setLocale] = useState<Locale>("ar");
   const [error, setError] = useState(false);
 
+  // Generation guard: context loads, org switches, and auth changes race
+  // each other (a slow fetchPermissions for org A must never land after
+  // the user switched to org B). Every commit checks it is still the
+  // latest generation, and ctx/org/perms are committed together in one
+  // render — never a new org paired with the previous org's permissions.
+  const generation = useRef(0);
+  const sessionUserId = useRef<string | null>(null);
+
   const loadContext = useCallback(async () => {
+    const gen = ++generation.current;
     setError(false);
     try {
       const next = await fetchContext();
-      setCtx(next);
       const savedOrgId = await readPref(ORG_KEY);
       const active = next.memberships.filter((m) => m.status === "active");
       const chosen =
@@ -75,10 +84,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         active[0] ??
         next.memberships[0] ??
         null;
+      const nextPerms = chosen ? await fetchPermissions(chosen.organization_id) : [];
+      if (generation.current !== gen) return;
+      setCtx(next);
       setOrgState(chosen);
-      setPerms(chosen ? await fetchPermissions(chosen.organization_id) : []);
+      setPerms(nextPerms);
     } catch {
-      setError(true);
+      if (generation.current === gen) setError(true);
     }
   }, []);
 
@@ -87,18 +99,24 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const savedLocale = await readPref(LOCALE_KEY);
       if (savedLocale === "en" || savedLocale === "ar") setLocale(savedLocale);
       const { data } = await supabase.auth.getSession();
+      sessionUserId.current = data.session?.user.id ?? null;
       setSession(data.session);
       if (data.session && isConfigured) await loadContext();
       setReady(true);
     })();
     const { data: listener } = supabase.auth.onAuthStateChange((_event, next) => {
-      setSession(next);
-      if (next && isConfigured) void loadContext();
-      if (!next) {
+      // A different user (or sign-out) invalidates the previous context in
+      // the same commit as the session change; a token refresh for the
+      // same user keeps it, so the UI does not flicker every hour.
+      if (sessionUserId.current !== (next?.user.id ?? null)) {
+        sessionUserId.current = next?.user.id ?? null;
+        generation.current += 1;
         setCtx(null);
         setOrgState(null);
         setPerms([]);
       }
+      setSession(next);
+      if (next && isConfigured) void loadContext();
     });
     return () => listener.subscription.unsubscribe();
   }, [loadContext]);
@@ -115,11 +133,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       error,
       can: (key) => canPerm(perms, key),
       setOrg: (next) => {
+        const gen = ++generation.current;
+        // Fail closed while permissions load: the new org is committed
+        // with no permissions, never with the previous org's.
         setOrgState(next);
+        setPerms([]);
         void writePref(ORG_KEY, next.organization_id);
         void fetchPermissions(next.organization_id)
-          .then(setPerms)
-          .catch(() => setPerms([]));
+          .then((nextPerms) => {
+            if (generation.current === gen) setPerms(nextPerms);
+          })
+          .catch(() => {
+            if (generation.current === gen) setPerms([]);
+          });
       },
       toggleLocale: () => {
         const next: Locale = locale === "ar" ? "en" : "ar";

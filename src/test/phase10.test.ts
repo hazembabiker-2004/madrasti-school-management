@@ -5,7 +5,6 @@ import {
   entryAt,
   gridPeriods,
   isRoomDraftDirty,
-  isTruncated,
   pickDefaultTerm,
   roomUsage,
   sectionsForTerm,
@@ -263,8 +262,6 @@ describe("phase 10 timetable logic", () => {
     expect(withCurrent(rows, "b").map((row) => row.id)).toEqual(["a", "b"]);
     expect(withCurrent(rows, "").map((row) => row.id)).toEqual(["a"]);
     expect(roomUsage([{ room_id: "r1" }, { room_id: "r1" }, { room_id: null }]).get("r1")).toBe(2);
-    expect(isTruncated(5000, 5000)).toBe(true);
-    expect(isTruncated(4999, 5000)).toBe(false);
   });
 
   it("classifies drag targets as same, ok or conflict", () => {

@@ -1,7 +1,5 @@
 import { queryOptions } from "@tanstack/react-query";
-import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { supabase } from "@/integrations/supabase/client";
 import type {
   AdvancedReport,
   AppNotification,
@@ -10,12 +8,12 @@ import type {
   ReportKind,
   SearchHit,
 } from "@/lib/notifications";
+import { db } from "@/lib/phase-db";
 import { unwrap } from "@/lib/session";
 
-// Generated Database types predate phase 12; shapes live in
-// lib/notifications.ts and the database (RLS + RPC guards) stays the
-// authority for visibility and branch scope.
-const db = supabase as unknown as SupabaseClient;
+// Generated Database types predate phase 12, so RPC names go through the
+// phase-db bridge; shapes live in lib/notifications.ts and the database
+// (RLS + RPC guards) stays the authority for visibility and branch scope.
 
 export function notificationsOptions(orgId: string, filter: NotificationFilter, limit = 100) {
   return queryOptions({

@@ -229,7 +229,7 @@ function Departments({ orgId }: { orgId: string }) {
           <p className="text-sm text-muted-foreground">
             {t("org.resultsCount", { count: filtered.length })}
           </p>
-          <div className="overflow-x-auto rounded-3xl border bg-card shadow-[var(--shadow-card)]">
+          <div className="overflow-x-auto notebook-surface">
             <Table>
               <TableHeader>
                 <TableRow>

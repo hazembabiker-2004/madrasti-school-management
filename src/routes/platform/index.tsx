@@ -104,7 +104,7 @@ function PlatformContent() {
       </div>
 
       <div className="grid gap-6 xl:grid-cols-2">
-        <section className="rounded-3xl border bg-card p-6 shadow-[var(--shadow-card)]">
+        <section className="notebook-surface p-6">
           <h2 className="font-bold">{t("platform.growth")}</h2>
           <p className="mt-1 text-sm text-muted-foreground">{t("platform.growthHint")}</p>
           <div className="mt-6 flex h-36 items-end gap-3" dir="ltr">
@@ -123,7 +123,7 @@ function PlatformContent() {
           </div>
         </section>
 
-        <section className="rounded-3xl border bg-card p-6 shadow-[var(--shadow-card)]">
+        <section className="notebook-surface p-6">
           <div className="mb-4 flex items-center justify-between gap-3">
             <h2 className="font-bold">{t("platform.organizationsTitle")}</h2>
             <Button asChild variant="ghost" size="sm">

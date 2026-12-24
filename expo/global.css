@@ -2,41 +2,42 @@
 @tailwind components;
 @tailwind utilities;
 
-/* RGB channels so tailwind.config.ts can add alpha; lib/theme.ts mirrors them as hex. iOS system colors, with the
-   accents from Apple's increased-contrast set and a darker light muted text so every pairing clears 4.5:1. */
+/* RGB channels so tailwind.config.ts can add alpha; lib/theme.ts mirrors them as hex.
+   «دفتر المدرسة»: paper, ink, chalkboard green, stamp red; dark is «حبر ليلي».
+   Same tokens as web src/styles.css — no iOS blue anywhere. */
 @layer base {
   :root {
-    --background: 242 242 247;
-    --foreground: 0 0 0;
-    --card: 255 255 255;
-    --card-foreground: 0 0 0;
-    --primary: 0 64 221;
-    --primary-foreground: 255 255 255;
-    --secondary: 229 229 234;
-    --secondary-foreground: 0 0 0;
-    --muted: 229 229 234;
-    --muted-foreground: 92 92 97;
-    --destructive: 215 0 21;
-    --destructive-foreground: 255 255 255;
-    --border: 231 231 232;
-    --input: 229 229 234;
+    --background: 246 241 231;
+    --foreground: 30 43 38;
+    --card: 255 253 248;
+    --card-foreground: 30 43 38;
+    --primary: 23 92 58;
+    --primary-foreground: 255 253 248;
+    --secondary: 237 228 211;
+    --secondary-foreground: 30 43 38;
+    --muted: 239 233 218;
+    --muted-foreground: 79 93 84;
+    --destructive: 168 58 40;
+    --destructive-foreground: 255 253 248;
+    --border: 216 207 187;
+    --input: 122 114 97;
   }
 
   .dark:root {
-    --background: 0 0 0;
-    --foreground: 255 255 255;
-    --card: 28 28 30;
-    --card-foreground: 255 255 255;
-    --primary: 64 156 255;
-    --primary-foreground: 0 0 0;
-    --secondary: 44 44 46;
-    --secondary-foreground: 255 255 255;
-    --muted: 44 44 46;
-    --muted-foreground: 152 152 157;
-    --destructive: 255 69 58;
-    --destructive-foreground: 0 0 0;
-    --border: 56 56 58;
-    --input: 44 44 46;
+    --background: 20 26 23;
+    --foreground: 237 232 218;
+    --card: 29 38 33;
+    --card-foreground: 237 232 218;
+    --primary: 127 191 151;
+    --primary-foreground: 22 36 27;
+    --secondary: 38 48 42;
+    --secondary-foreground: 237 232 218;
+    --muted: 34 44 38;
+    --muted-foreground: 185 194 180;
+    --destructive: 224 138 118;
+    --destructive-foreground: 42 24 18;
+    --border: 62 74 66;
+    --input: 150 160 148;
   }
 }
 

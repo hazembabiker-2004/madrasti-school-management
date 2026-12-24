@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Text, View } from "react-native";
 
-import { Card, Field, rtl, Screen, StateView, styles } from "@/components/madrasti/ui";
+import { Card, Field, rtl, Screen, StateView, useMadrastiStyles } from "@/components/madrasti/ui";
 import { globalSearch, type SearchHit } from "@/lib/madrasti/api";
 import { t } from "@/lib/madrasti/i18n";
 import { useSession } from "@/lib/madrasti/session";
@@ -9,6 +9,7 @@ import { useSession } from "@/lib/madrasti/session";
 export default function SearchScreen() {
   const { org, locale } = useSession();
   const dir = rtl(locale);
+  const styles = useMadrastiStyles();
   const orgId = org?.organization_id ?? "";
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<SearchHit[]>([]);

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { CheckCheck, ClipboardCheck, Lock, RotateCcw, Save, ShieldCheck } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
@@ -72,6 +72,7 @@ import {
   summaryOptions,
 } from "@/lib/attendance-api";
 import { errorKey } from "@/lib/errors";
+import { fmtPercent, usePrefs } from "@/lib/prefs";
 import { hasPerm, hasPermIn, ORG_PERMS } from "@/lib/org";
 import { branchesOptions } from "@/lib/org-api";
 import { paginate } from "@/lib/school";
@@ -179,14 +180,20 @@ function useSchoolNames(orgId: string) {
     () => new Map((branches.data ?? []).map((b) => [b.id, b])),
     [branches.data],
   );
-  const studentName = (studentId: string) => {
-    const student = studentById.get(studentId);
-    return student ? (personById.get(student.person_id)?.full_name ?? "—") : "—";
-  };
-  const studentNumber = (studentId: string) => {
-    const student = studentById.get(studentId);
-    return student ? (identifiers.data?.get(student.person_id) ?? "—") : "—";
-  };
+  const studentName = useCallback(
+    (studentId: string) => {
+      const student = studentById.get(studentId);
+      return student ? (personById.get(student.person_id)?.full_name ?? "—") : "—";
+    },
+    [studentById, personById],
+  );
+  const studentNumber = useCallback(
+    (studentId: string) => {
+      const student = studentById.get(studentId);
+      return student ? (identifiers.data?.get(student.person_id) ?? "—") : "—";
+    },
+    [studentById, identifiers.data],
+  );
   const sectionLabel = (sectionId: string) => {
     const section = sectionById.get(sectionId);
     if (!section) return "—";
@@ -225,9 +232,11 @@ function Sheet({
   onDirtyChange: (dirty: boolean) => void;
 }) {
   const { t } = useTranslation();
+  const { lang } = usePrefs();
   const perms = useOrgPerms(orgId);
   const queryClient = useQueryClient();
   const names = useSchoolNames(orgId);
+  const { studentName, studentNumber } = names;
   const subjects = useQuery(subjectsOptions(orgId));
   const enrollments = useQuery(enrollmentsOptions(orgId));
   const [sectionId, setSectionId] = useState("");
@@ -240,6 +249,7 @@ function Sheet({
   const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<"close" | "approve" | null>(null);
+  const [markAllConfirm, setMarkAllConfirm] = useState(false);
   const [reopening, setReopening] = useState(false);
   const [correcting, setCorrecting] = useState<AttendanceRecord | null>(null);
   const [marks, setMarks] = useState<MarkDraft[]>([]);
@@ -277,9 +287,8 @@ function Sheet({
         record: recordByStudent.get(studentId) ?? null,
         enrolled: enrolledIds.has(studentId),
       }))
-      .sort((a, b) => names.studentName(a.studentId).localeCompare(names.studentName(b.studentId)));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sectionId, enrollments.data, records.data, names.sections.data, names.students.data]);
+      .sort((a, b) => studentName(a.studentId).localeCompare(studentName(b.studentId)));
+  }, [sectionId, enrollments.data, records.data, names.sections.data, studentName]);
 
   const dirtyIds = dirtyStudentIds(marks, roster);
   const isDirty = dirtyIds.size > 0;
@@ -381,13 +390,14 @@ function Sheet({
 
   const setMark = (studentId: string, patch: Partial<MarkDraft>) =>
     setMarks((prev) => prev.map((m) => (m.studentId === studentId ? { ...m, ...patch } : m)));
-  const markAllPresent = () => {
-    if (
-      marks.some((m) => m.status !== null && m.status !== "present") &&
-      !window.confirm(t("attendance.markAllConfirm"))
-    )
-      return;
+  const applyMarkAllPresent = () =>
     setMarks((prev) => prev.map((m) => ({ ...m, status: "present", minutesLate: "" })));
+  const markAllPresent = () => {
+    if (marks.some((m) => m.status !== null && m.status !== "present")) {
+      setMarkAllConfirm(true);
+      return;
+    }
+    applyMarkAllPresent();
   };
 
   const onRowKey = (index: number, studentId: string, key: string) => {
@@ -444,7 +454,7 @@ function Sheet({
         </Alert>
       ) : null}
 
-      <div className="grid gap-3 rounded-3xl border bg-card p-4 shadow-[var(--shadow-card)] sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3 notebook-surface p-4 sm:grid-cols-2 lg:grid-cols-4">
         <SelectField
           id="att-section"
           label={t("attendance.section")}
@@ -666,10 +676,7 @@ function Sheet({
                 ["unmarked", totals.unmarked],
               ] as const
             ).map(([key, value]) => (
-              <div
-                key={key}
-                className="rounded-2xl border bg-card px-3 py-2 text-center shadow-[var(--shadow-card)]"
-              >
+              <div key={key} className="px-3 py-2 text-center">
                 <p className="text-xl font-bold tabular-nums">{value}</p>
                 <p className="text-xs text-muted-foreground">{t(`attendance.totals.${key}`)}</p>
               </div>
@@ -678,7 +685,7 @@ function Sheet({
           <p className="text-sm text-muted-foreground">
             {t("attendance.rate")}:{" "}
             <span className="font-semibold tabular-nums">
-              {totals.rate === null ? "—" : `${totals.rate}%`}
+              {totals.rate === null ? "—" : fmtPercent(totals.rate, lang, 1)}
             </span>{" "}
             · {t("attendance.keyboardHint")}
           </p>
@@ -708,7 +715,7 @@ function Sheet({
                         rowRefs.current[index] = el;
                       }}
                       tabIndex={0}
-                      aria-label={names.studentName(mark.studentId)}
+                      aria-label={studentName(mark.studentId)}
                       className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       onKeyDown={(event) => {
                         const target = event.target as HTMLElement;
@@ -721,13 +728,13 @@ function Sheet({
                       </TableCell>
                       <TableCell className="sticky start-0 bg-card">
                         <p className="font-medium">
-                          {names.studentName(mark.studentId)}{" "}
+                          {studentName(mark.studentId)}{" "}
                           {roster[index] && !roster[index].enrolled ? (
                             <Badge variant="outline">{t("attendance.notEnrolled")}</Badge>
                           ) : null}
                         </p>
                         <p className="text-xs tabular-nums text-muted-foreground" dir="ltr">
-                          {names.studentNumber(mark.studentId)}
+                          {studentNumber(mark.studentId)}
                         </p>
                       </TableCell>
                       <TableCell>
@@ -835,6 +842,18 @@ function Sheet({
         }}
       />
       <ConfirmAction
+        open={markAllConfirm}
+        onOpenChange={(open) => !open && setMarkAllConfirm(false)}
+        title={t("attendance.markAllPresent")}
+        body={t("attendance.markAllConfirm")}
+        confirmLabel={t("attendance.markAllPresent")}
+        pending={false}
+        onConfirm={() => {
+          setMarkAllConfirm(false);
+          applyMarkAllPresent();
+        }}
+      />
+      <ConfirmAction
         open={confirm !== null}
         onOpenChange={(open) => !open && setConfirm(null)}
         title={confirm ? t(`attendance.confirm.${confirm}Title`) : ""}
@@ -857,7 +876,7 @@ function Sheet({
       {correcting ? (
         <CorrectionDialog
           record={correcting}
-          studentName={names.studentName(correcting.student_id)}
+          studentName={studentName(correcting.student_id)}
           onClose={() => setCorrecting(null)}
           onDone={async () => {
             setCorrecting(null);
@@ -1027,7 +1046,9 @@ function CorrectionDialog({
 
 function Reports({ orgId }: { orgId: string }) {
   const { t } = useTranslation();
+  const { lang } = usePrefs();
   const names = useSchoolNames(orgId);
+  const { studentName, studentNumber } = names;
   const [from, setFrom] = useState(() => {
     const d = new Date();
     d.setDate(d.getDate() - 29);
@@ -1059,16 +1080,15 @@ function Reports({ orgId }: { orgId: string }) {
       .filter(
         (r) =>
           !q ||
-          names.studentName(r.student_id).toLowerCase().includes(q) ||
-          names.studentNumber(r.student_id).toLowerCase().includes(q),
+          studentName(r.student_id).toLowerCase().includes(q) ||
+          studentNumber(r.student_id).toLowerCase().includes(q),
       )
       .sort((a, b) =>
         (sessionById.get(b.session_id)?.session_date ?? "").localeCompare(
           sessionById.get(a.session_id)?.session_date ?? "",
         ),
       );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [records.data, status, query, sessionById, names.students.data]);
+  }, [records.data, status, query, sessionById, studentName, studentNumber]);
   const { pages, safePage, pageRows } = paginate(absenceRows, page, PAGE_SIZE);
   const summaryRows = sortSummary(summary.data ?? []);
 
@@ -1077,7 +1097,7 @@ function Reports({ orgId }: { orgId: string }) {
 
   return (
     <div className="space-y-5">
-      <div className="grid gap-3 rounded-3xl border bg-card p-4 shadow-[var(--shadow-card)] sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3 notebook-surface p-4 sm:grid-cols-2 lg:grid-cols-4">
         <TextField
           id="rep-from"
           label={t("attendance.from")}
@@ -1122,11 +1142,6 @@ function Reports({ orgId }: { orgId: string }) {
       </div>
 
       <p className="text-sm text-muted-foreground">{t("attendance.draftsExcluded")}</p>
-      {(sessions.data?.length ?? 0) >= 500 || (records.data?.length ?? 0) >= 5000 ? (
-        <Alert>
-          <AlertDescription>{t("attendance.truncated")}</AlertDescription>
-        </Alert>
-      ) : null}
       {rangeError ? null : summary.isLoading || sessions.isLoading ? (
         <LoadingState />
       ) : summary.isError || sessions.isError || records.isError ? (
@@ -1158,15 +1173,15 @@ function Reports({ orgId }: { orgId: string }) {
               <TableBody>
                 {summaryRows.map((row) => (
                   <TableRow key={row.student_id}>
-                    <TableCell className="font-medium">
-                      {names.studentName(row.student_id)}
-                    </TableCell>
+                    <TableCell className="font-medium">{studentName(row.student_id)}</TableCell>
                     <TableCell className="tabular-nums">{row.present_count}</TableCell>
                     <TableCell className="tabular-nums">{row.absent_count}</TableCell>
                     <TableCell className="tabular-nums">{row.late_count}</TableCell>
                     <TableCell className="tabular-nums">{row.excused_count}</TableCell>
                     <TableCell className="tabular-nums">
-                      {row.attendance_rate === null ? "—" : `${row.attendance_rate}%`}
+                      {row.attendance_rate === null
+                        ? "—"
+                        : fmtPercent(row.attendance_rate, lang, 1)}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -1232,7 +1247,7 @@ function Reports({ orgId }: { orgId: string }) {
                               : ""}
                           </TableCell>
                           <TableCell className="font-medium">
-                            {names.studentName(record.student_id)}
+                            {studentName(record.student_id)}
                           </TableCell>
                           <TableCell>
                             {session ? names.sectionLabel(session.class_section_id) : "—"}

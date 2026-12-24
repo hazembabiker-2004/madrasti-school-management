@@ -1,7 +1,15 @@
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
-import { Btn, Card, colors, rtl, Screen, StateView, styles } from "@/components/madrasti/ui";
+import {
+  Btn,
+  Card,
+  rtl,
+  Screen,
+  StateView,
+  useMadrastiColors,
+  useMadrastiStyles,
+} from "@/components/madrasti/ui";
 import {
   fetchNotifications,
   markAllRead,
@@ -15,6 +23,8 @@ import { useAsync } from "@/lib/madrasti/use-async";
 export default function NotificationsScreen() {
   const { org, locale } = useSession();
   const dir = rtl(locale);
+  const colors = useMadrastiColors();
+  const styles = useMadrastiStyles();
   const orgId = org?.organization_id ?? "";
   const [busy, setBusy] = useState(false);
   const state = useAsync(async () => (orgId ? fetchNotifications(orgId) : []), [orgId]);

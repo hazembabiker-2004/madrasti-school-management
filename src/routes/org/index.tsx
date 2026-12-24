@@ -60,9 +60,9 @@ function OrgHome({ orgId }: { orgId: string }) {
 
   return (
     <div className="space-y-6">
-      <section className="rounded-3xl border bg-card p-6 shadow-[var(--shadow-card)]">
+      <section className="notebook-surface p-6">
         <div className="flex flex-wrap items-center gap-3">
-          <span className="grid size-11 place-items-center rounded-2xl bg-accent text-accent-foreground">
+          <span className="stamp-outline grid size-11 place-items-center text-primary">
             <Building2 className="size-5" aria-hidden />
           </span>
           <div className="min-w-0">
@@ -78,7 +78,7 @@ function OrgHome({ orgId }: { orgId: string }) {
       </section>
 
       {attention.length > 0 ? (
-        <section className="rounded-3xl border border-warning/40 bg-card p-6 shadow-[var(--shadow-card)]">
+        <section className="notebook-surface ledger-margin p-6">
           <h2 className="flex items-center gap-2 font-bold">
             <TriangleAlert className="size-5 text-warning" aria-hidden />
             {t("org.needsAttention")}
@@ -123,7 +123,7 @@ function OrgHome({ orgId }: { orgId: string }) {
         ) : null}
       </div>
 
-      <section className="rounded-3xl border bg-card p-6 shadow-[var(--shadow-card)]">
+      <section className="notebook-surface p-6">
         <h2 className="mb-4 flex items-center gap-2 font-bold">
           <span className="grid size-9 place-items-center rounded-xl bg-accent text-accent-foreground">
             <Zap className="size-4" aria-hidden />

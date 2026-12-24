@@ -44,15 +44,12 @@ import { useOrgPerms } from "@/lib/session";
 import {
   DAYS,
   dragTargetState,
-  ENTRIES_LIMIT,
   entryAt,
   gridPeriods,
   isRoomDraftDirty,
   isSlotDraftDirty,
-  isTruncated,
   MAX_PERIOD,
   pickDefaultTerm,
-  ROOMS_LIMIT,
   roomUsage,
   SCHOOL_DAYS,
   sectionsForTerm,
@@ -154,11 +151,6 @@ function Timetable({ orgId }: { orgId: string }) {
         onRetry={() => failed.forEach((q) => void q.refetch())}
       />
     );
-  const truncated =
-    isTruncated(termEntries.data?.length ?? 0, ENTRIES_LIMIT) ||
-    isTruncated(rooms.data?.length ?? 0, ROOMS_LIMIT) ||
-    isTruncated(usage.data?.length ?? 0, ENTRIES_LIMIT);
-
   return (
     <Tabs value={tab} onValueChange={setTab} className="space-y-5">
       <div className="flex flex-wrap items-end gap-3 print:hidden">
@@ -184,11 +176,6 @@ function Timetable({ orgId }: { orgId: string }) {
           {t("timetable.print")}
         </Button>
       </div>
-      {truncated ? (
-        <Alert role="alert">
-          <AlertDescription>{t("timetable.truncated")}</AlertDescription>
-        </Alert>
-      ) : null}
       <TabsContent value="grid">
         <SectionGrid
           key={effectiveTerm}
@@ -256,7 +243,7 @@ function LessonCard({
         onDragStart?.();
       }}
       onDragEnd={() => onDragEnd?.()}
-      className="group min-h-11 w-full rounded-2xl border p-2.5 text-start shadow-sm transition hover:shadow-md focus-visible:outline-2 print:[print-color-adjust:exact]"
+      className="group min-h-11 w-full rounded-xl border p-2.5 text-start transition-colors focus-visible:outline-2 print:[print-color-adjust:exact]"
       style={{
         backgroundColor: `hsl(${hue} 85% 94%)`,
         borderColor: `hsl(${hue} 60% 78%)`,
@@ -382,9 +369,9 @@ function WeekGrid({
                       key={day}
                       className={cn(
                         "p-1.5 align-top",
-                        target === "ok" && "rounded-2xl bg-primary/10 outline-2 outline-primary",
+                        target === "ok" && "rounded-xl bg-primary/10 outline-2 outline-primary",
                         target === "conflict" &&
-                          "rounded-2xl bg-destructive/10 outline-2 outline-destructive",
+                          "rounded-xl bg-destructive/10 outline-2 outline-destructive",
                       )}
                       onDragOver={
                         canManage && !movePending
@@ -450,13 +437,13 @@ function WeekGrid({
                             period: t("timetable.period", { n: period }),
                           })}
                           onClick={() => onCell(day, period, null)}
-                          className="flex min-h-14 w-full items-center justify-center rounded-2xl border border-dashed text-xs text-muted-foreground transition hover:border-primary/50 hover:bg-primary/5 hover:text-primary print:hidden"
+                          className="flex min-h-14 w-full items-center justify-center rounded-xl border border-dashed text-xs text-muted-foreground transition hover:border-primary/50 hover:bg-primary/5 hover:text-primary print:hidden"
                         >
                           <Plus className="me-1 size-3.5" />
                           {t("timetable.emptyCell")}
                         </button>
                       ) : (
-                        <div className="min-h-14 rounded-2xl bg-muted/30" />
+                        <div className="min-h-14 rounded-xl bg-muted/30" />
                       )}
                     </TableCell>
                   );
@@ -503,6 +490,7 @@ function SectionGrid({
     initial: SlotDraft;
   } | null>(null);
   const [noteLoading, setNoteLoading] = useState(false);
+  const [noteFailed, setNoteFailed] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -568,6 +556,7 @@ function SectionGrid({
       note: "",
     };
     setDialog({ entry, draft, initial: draft });
+    setNoteFailed(false);
     if (entry) {
       // The note is manager-only data, fetched per entry (never listed).
       setNoteLoading(true);
@@ -583,7 +572,12 @@ function SectionGrid({
               : current,
           ),
         )
-        .catch((e: unknown) => setActionError(errorKey(e)))
+        .catch((e: unknown) => {
+          // Saving now would overwrite the stored note with the
+          // empty draft, so a failed note fetch blocks saving.
+          setNoteFailed(true);
+          setActionError(errorKey(e));
+        })
         .finally(() => setNoteLoading(false));
     }
   };
@@ -624,7 +618,7 @@ function SectionGrid({
       </div>
       {actionError ? (
         <Alert variant="destructive" role="alert">
-          <AlertDescription>{t(`errors.${actionError}`)}</AlertDescription>
+          <AlertDescription>{t(actionError)}</AlertDescription>
         </Alert>
       ) : null}
       {section && section.status !== "active" ? (
@@ -653,10 +647,10 @@ function SectionGrid({
             movePending={move.isPending}
             onCell={openCell}
             onDropEntry={(id, day, period) => move.mutate({ id, day, period })}
-            onDropConflict={() => setActionError("TIMETABLE_CONFLICT")}
+            onDropConflict={() => setActionError("errors.TIMETABLE_CONFLICT")}
           />
           {loads.length ? (
-            <div className="rounded-3xl border bg-card p-4 shadow-[var(--shadow-card)] print:hidden">
+            <div className="notebook-surface p-4 print:hidden">
               <h3 className="mb-3 font-semibold">{t("timetable.loadTitle")}</h3>
               <div className="flex flex-wrap gap-2">
                 {loads.map((load) => (
@@ -816,7 +810,13 @@ function SectionGrid({
                 label={t("timetable.note")}
                 value={draft.note}
                 onChange={(v) => setDialog({ ...dialog, draft: { ...draft, note: v } })}
-                hint={noteLoading ? t("timetable.noteLoading") : t("timetable.noteHint")}
+                hint={
+                  noteLoading
+                    ? t("timetable.noteLoading")
+                    : noteFailed
+                      ? t("timetable.noteLoadFailed")
+                      : t("timetable.noteHint")
+                }
                 error={errors["note"] ? t(`timetable.validation.${errors["note"]}`) : undefined}
               />
               {dialog.entry &&
@@ -849,7 +849,7 @@ function SectionGrid({
               ))}
               {actionError ? (
                 <Alert variant="destructive">
-                  <AlertDescription>{t(`errors.${actionError}`)}</AlertDescription>
+                  <AlertDescription>{t(actionError)}</AlertDescription>
                 </Alert>
               ) : null}
             </fieldset>
@@ -869,6 +869,7 @@ function SectionGrid({
             <Button
               disabled={
                 dialogPending ||
+                noteFailed ||
                 !dialogDirty ||
                 conflicts.length > 0 ||
                 Object.keys(errors).length > 0
@@ -1053,7 +1054,7 @@ function Rooms({
       </div>
       {actionError ? (
         <Alert variant="destructive">
-          <AlertDescription>{t(`errors.${actionError}`)}</AlertDescription>
+          <AlertDescription>{t(actionError)}</AlertDescription>
         </Alert>
       ) : null}
       {rooms.length === 0 ? (
@@ -1203,7 +1204,7 @@ function Rooms({
               />
               {actionError ? (
                 <Alert variant="destructive">
-                  <AlertDescription>{t(`errors.${actionError}`)}</AlertDescription>
+                  <AlertDescription>{t(actionError)}</AlertDescription>
                 </Alert>
               ) : null}
             </fieldset>

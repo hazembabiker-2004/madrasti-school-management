@@ -19,6 +19,7 @@ import { useCurrentOrg } from "@/lib/current-org";
 import {
   matchPages,
   rankHits,
+  safeInternalPath,
   SEARCH_PAGES,
   type SearchHit,
   type SearchKind,
@@ -56,7 +57,9 @@ export function CommandSearch() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+      // event.code, not event.key: on an Arabic keyboard layout the
+      // physical K key reports "ن", so a key check never fires.
+      if ((event.metaKey || event.ctrlKey) && event.code === "KeyK") {
         event.preventDefault();
         setOpen((value) => !value);
       }
@@ -90,10 +93,12 @@ export function CommandSearch() {
   }, [active]);
 
   const choose = (hit: SearchHit) => {
+    const path = safeInternalPath(hit.link_path);
+    if (!path) return;
     setOpen(false);
     setQuery("");
     if (hit.kind === "organization" && hit.organization_id) setOrg(hit.organization_id);
-    void navigate({ to: hit.link_path });
+    void navigate({ to: path });
   };
 
   const onInputKey = (event: React.KeyboardEvent) => {
@@ -138,6 +143,12 @@ export function CommandSearch() {
               onKeyDown={onInputKey}
               placeholder={t("search.placeholder")}
               aria-label={t("search.title")}
+              role="combobox"
+              aria-expanded={hits.length > 0}
+              aria-controls="command-search-results"
+              aria-activedescendant={
+                hits.length > 0 ? `command-search-option-${active}` : undefined
+              }
               className="h-14 border-0 bg-transparent text-base shadow-none focus-visible:ring-0"
             />
             {remote.isFetching ? (
@@ -149,7 +160,7 @@ export function CommandSearch() {
               <p className="px-3 py-8 text-center text-sm text-muted-foreground">
                 {t("search.hint")}
               </p>
-            ) : remote.isError ? (
+            ) : hits.length === 0 && remote.isError ? (
               <p className="px-3 py-8 text-center text-sm text-destructive" role="alert">
                 {t("search.error")}
               </p>
@@ -158,38 +169,51 @@ export function CommandSearch() {
                 {t("search.empty", { query: debounced })}
               </p>
             ) : (
-              <ul ref={listRef} role="listbox" aria-label={t("search.results")}>
-                {hits.map((hit, index) => {
-                  const Icon = KIND_ICONS[hit.kind];
-                  return (
-                    <li key={`${hit.kind}-${hit.id}`}>
-                      <button
-                        type="button"
-                        role="option"
-                        aria-selected={index === active}
-                        data-index={index}
-                        onMouseEnter={() => setActive(index)}
-                        onClick={() => choose(hit)}
-                        className={cn(
-                          "flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-start transition-colors",
-                          index === active ? "bg-accent text-accent-foreground" : "",
-                        )}
-                      >
-                        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted">
-                          <Icon className="size-4" aria-hidden />
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm font-medium">{hit.title}</span>
-                          <span className="block truncate text-xs text-muted-foreground">
-                            {t(`search.kind.${hit.kind}`)}
-                            {hit.subtitle ? ` · ${hit.subtitle}` : ""}
+              <>
+                {remote.isError ? (
+                  <p className="px-3 py-2 text-xs text-destructive" role="alert">
+                    {t("search.error")}
+                  </p>
+                ) : null}
+                <ul
+                  ref={listRef}
+                  id="command-search-results"
+                  role="listbox"
+                  aria-label={t("search.results")}
+                >
+                  {hits.map((hit, index) => {
+                    const Icon = KIND_ICONS[hit.kind];
+                    return (
+                      <li key={`${hit.kind}-${hit.id}`}>
+                        <button
+                          type="button"
+                          id={`command-search-option-${index}`}
+                          role="option"
+                          aria-selected={index === active}
+                          data-index={index}
+                          onMouseEnter={() => setActive(index)}
+                          onClick={() => choose(hit)}
+                          className={cn(
+                            "flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-start transition-colors",
+                            index === active ? "bg-accent text-accent-foreground" : "",
+                          )}
+                        >
+                          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted">
+                            <Icon className="size-4" aria-hidden />
                           </span>
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-sm font-medium">{hit.title}</span>
+                            <span className="block truncate text-xs text-muted-foreground">
+                              {t(`search.kind.${hit.kind}`)}
+                              {hit.subtitle ? ` · ${hit.subtitle}` : ""}
+                            </span>
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
             )}
           </div>
           <p className="border-t px-4 py-2 text-[11px] text-muted-foreground">

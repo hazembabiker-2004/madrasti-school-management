@@ -2,6 +2,7 @@ import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 
 import { supabase } from "@/integrations/supabase/client";
+import { sessionIdentityTracker } from "@/lib/auth-flow";
 
 export type Membership = {
   membership_id: string;
@@ -70,6 +71,9 @@ export function useSignOut() {
   return async () => {
     await queryClient.cancelQueries();
     queryClient.clear();
+    // Record signed-out now: RequireAuth may unmount during navigation,
+    // and the next sign-in must compare against a known identity.
+    sessionIdentityTracker.record(null);
     await supabase.auth.signOut();
     await navigate({ to: "/login", replace: true });
   };

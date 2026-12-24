@@ -167,7 +167,7 @@ create index attendance_corrections_session_idx
 -- The caller is the homeroom teacher of this section: their active
 -- membership person is the section's homeroom staff member.
 create or replace function public.is_homeroom_teacher(_org uuid, _section uuid) returns boolean
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select exists (
     select 1
       from public.class_sections cs
@@ -188,7 +188,7 @@ $$;
 -- in organization settings stops reads (RLS via can_attendance) and every
 -- RPC below. Expired-subscription handling stays the global F5 rule.
 create or replace function public.attendance_feature_enabled(_org uuid) returns boolean
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select exists (select 1 from public.organization_features f
                   where f.organization_id = _org
                     and f.feature_key = 'attendance' and f.enabled)
@@ -201,7 +201,7 @@ $$;
 create or replace function public.attendance_other_holder(
   _org uuid, _branch uuid, _perm text, _exclude uuid
 ) returns boolean
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select exists (
     select 1 from public.organization_memberships m
      where m.organization_id = _org and m.status = 'active'
@@ -232,7 +232,7 @@ $$;
 -- enrolments join the sheet instead of being silently skipped).
 -- Internal only: no execute grant; called by the definer RPCs below.
 create or replace function public.refresh_attendance_roster(_session uuid) returns void
-language sql security definer set search_path = public as $$
+language sql security definer set search_path = public, pg_temp as $$
   insert into public.attendance_records (organization_id, session_id, student_id, enrollment_id)
   select s.organization_id, s.id, e.student_id, e.id
     from public.attendance_sessions s
@@ -251,7 +251,7 @@ revoke execute on function public.refresh_attendance_roster(uuid) from public, a
 create or replace function public.can_attendance(
   _org uuid, _branch uuid, _section uuid, _perm text
 ) returns boolean
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select public.attendance_feature_enabled(_org)
      and (public.has_permission(_org, _perm, _branch)
       or (_perm in ('attendance.view', 'attendance.record')
@@ -276,7 +276,7 @@ create or replace function public.open_attendance_session(
   _type text default 'daily', _period integer default null,
   _subject uuid default null, _teacher uuid default null
 ) returns uuid
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   _sec public.class_sections;
   _year public.academic_years;
@@ -377,7 +377,7 @@ end $$;
 -- {student_id, status|null, minutes_late|null, note|null}. Every student
 -- must be enrolled in the session's section/year; late needs minutes.
 create or replace function public.save_attendance(_session uuid, _marks jsonb) returns integer
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   _s public.attendance_sessions;
   _membership uuid;
@@ -455,7 +455,7 @@ end $$;
 
 -- Close the day: every roster student must be marked first.
 create or replace function public.close_attendance_session(_session uuid) returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _s public.attendance_sessions; _membership uuid; _total integer; _unmarked integer;
 begin
   select * into _s from public.attendance_sessions where id = _session for update;
@@ -482,7 +482,7 @@ end $$;
 -- Approve a closed session (branch-scoped attendance.approve; the homeroom
 -- path never approves its own sheet).
 create or replace function public.approve_attendance_session(_session uuid) returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _s public.attendance_sessions; _membership uuid;
 begin
   select * into _s from public.attendance_sessions where id = _session for update;
@@ -508,7 +508,7 @@ end $$;
 
 -- Reopen a closed (not yet approved) session for fixing marks.
 create or replace function public.reopen_attendance_session(_session uuid, _reason text) returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _s public.attendance_sessions; _membership uuid;
 begin
   select * into _s from public.attendance_sessions where id = _session for update;
@@ -538,7 +538,7 @@ create or replace function public.correct_attendance_record(
   _record uuid, _status text, _reason text,
   _minutes integer default null, _note text default null
 ) returns uuid
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   _r public.attendance_records;
   _s public.attendance_sessions;
@@ -593,7 +593,7 @@ end $$;
 
 -- Delete an open session whose roster is empty, freeing the slot (A9).
 create or replace function public.delete_attendance_session(_session uuid) returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _s public.attendance_sessions;
 begin
   select * into _s from public.attendance_sessions where id = _session for update;
@@ -619,7 +619,7 @@ create or replace function public.attendance_summary(
   late_count bigint, excused_count bigint, marked_count bigint,
   attendance_rate numeric
 )
-language plpgsql stable security definer set search_path = public as $$
+language plpgsql stable security definer set search_path = public, pg_temp as $$
 begin
   if public.current_membership(_org) is null
      or not public.attendance_feature_enabled(_org)
@@ -735,7 +735,7 @@ create or replace function public.create_organization(
   _name text, _name_en text, _slug text, _country text, _currency text, _locale text, _timezone text,
   _owner_name text, _owner_email text, _plan_id uuid, _period_months integer default 12
 ) returns uuid
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _org uuid; _person uuid; _membership uuid; _owner_role uuid; _r record; _rid uuid;
 begin
   if not public.has_platform_permission('platform.organizations.manage')

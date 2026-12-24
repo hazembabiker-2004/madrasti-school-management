@@ -5,12 +5,12 @@ import {
   Btn,
   Card,
   Chip,
-  colors,
   Field,
   rtl,
   Screen,
   StateView,
-  styles,
+  useMadrastiColors,
+  useMadrastiStyles,
 } from "@/components/madrasti/ui";
 import {
   closeRegister,
@@ -34,16 +34,17 @@ import {
 import { useSession } from "@/lib/madrasti/session";
 import { useAsync } from "@/lib/madrasti/use-async";
 
-const STATUS_COLORS: Record<AttendanceStatus, string> = {
-  present: colors.present,
-  absent: colors.absent,
-  late: colors.late,
-  excused: colors.excused,
-};
-
 export default function AttendanceScreen() {
   const { org, locale, can } = useSession();
   const dir = rtl(locale);
+  const colors = useMadrastiColors();
+  const styles = useMadrastiStyles();
+  const STATUS_COLORS: Record<AttendanceStatus, string> = {
+    present: colors.present,
+    absent: colors.absent,
+    late: colors.late,
+    excused: colors.excused,
+  };
   const orgId = org?.organization_id ?? "";
   const [sectionId, setSectionId] = useState("");
   const [marks, setMarks] = useState<Mark[]>([]);

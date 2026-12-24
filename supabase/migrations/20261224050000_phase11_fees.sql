@@ -62,7 +62,7 @@ on conflict (organization_id, feature_key) do nothing;
 -- The finance module must be enabled for the tenant; disabling it in
 -- organization settings stops reads and every RPC below.
 create or replace function public.finance_feature_enabled(_org uuid) returns boolean
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select exists (select 1 from public.organization_features f
                   where f.organization_id = _org
                     and f.feature_key = 'finance' and f.enabled)
@@ -72,7 +72,7 @@ grant execute on function public.finance_feature_enabled(uuid)
   to authenticated, service_role;
 
 create or replace function public.require_finance_feature(_org uuid) returns void
-language plpgsql stable security definer set search_path = public as $$
+language plpgsql stable security definer set search_path = public, pg_temp as $$
 begin
   if not public.finance_feature_enabled(_org) then
     raise exception 'FEATURE_NOT_ENABLED';
@@ -87,7 +87,7 @@ revoke execute on function public.require_finance_feature(uuid)
 create or replace function public.finance_other_holder(
   _org uuid, _branch uuid, _perm text, _exclude uuid
 ) returns boolean
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select exists (
     select 1 from public.organization_memberships m
      where m.organization_id = _org and m.status = 'active'
@@ -352,7 +352,7 @@ create trigger finance_number_sequences_set_updated_at
 -- Existing documents seed the counter on first use per year.
 create or replace function public.next_finance_number(_org uuid, _prefix text)
 returns text
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _year integer; _n bigint; _seed bigint;
 begin
   if _prefix not in ('INV','RCP') then raise exception 'INVALID_FINANCE_PREFIX'; end if;
@@ -385,7 +385,7 @@ revoke execute on function public.next_finance_number(uuid, text)
 
 -- Recompute installment/invoice paid state from completed payments.
 create or replace function public.refresh_invoice_payments(_invoice uuid) returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _paid numeric(14,2);
 begin
   update public.invoice_installments i
@@ -421,7 +421,7 @@ create or replace function public.save_fee_item(
   _org uuid, _id uuid, _branch uuid, _grade_level uuid, _year uuid,
   _name text, _code text, _category text, _amount numeric
 ) returns uuid
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _item uuid; _existing public.fee_items%rowtype;
   _membership uuid := public.current_membership(_org);
 begin
@@ -483,7 +483,7 @@ end $$;
 
 create or replace function public.set_fee_item_status(_item uuid, _status text)
 returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _i public.fee_items%rowtype;
 begin
   select * into _i from public.fee_items where id = _item for update;
@@ -502,7 +502,7 @@ create or replace function public.save_student_discount(
   _org uuid, _id uuid, _student uuid, _year uuid,
   _kind text, _value numeric, _reason text
 ) returns uuid
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _s public.students%rowtype; _d uuid;
   _existing public.student_discounts%rowtype;
   _membership uuid := public.current_membership(_org);
@@ -556,7 +556,7 @@ end $$;
 
 create or replace function public.set_discount_status(_discount uuid, _status text)
 returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _d public.student_discounts%rowtype;
 begin
   select * into _d from public.student_discounts where id = _discount for update;
@@ -584,7 +584,7 @@ create or replace function public.create_student_invoice(
   _interval_months integer default 1, _issue boolean default true,
   _notes text default null, _idempotency_key uuid default null
 ) returns uuid
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   _s public.students%rowtype;
   _currency text;
@@ -760,7 +760,7 @@ begin
 end $$;
 
 create or replace function public.issue_student_invoice(_invoice uuid) returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _inv public.student_invoices%rowtype;
 begin
   select * into _inv from public.student_invoices where id = _invoice for update;
@@ -779,7 +779,7 @@ end $$;
 -- Cancel only before any completed payment; reason is audited.
 create or replace function public.cancel_student_invoice(_invoice uuid, _reason text)
 returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _inv public.student_invoices%rowtype;
   _membership uuid;
 begin
@@ -822,7 +822,7 @@ create or replace function public.record_student_payment(
   _reference text default null, _received_on date default current_date,
   _idempotency_key uuid default null
 ) returns uuid
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   _inv public.student_invoices%rowtype;
   _org uuid;
@@ -903,7 +903,7 @@ end $$;
 -- Void a payment with a reason; balances recompute from what remains.
 create or replace function public.void_student_payment(_payment uuid, _reason text)
 returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _p public.student_payments%rowtype;
   _membership uuid;
 begin
@@ -939,7 +939,7 @@ end $$;
 -- Finance dashboard totals, restricted to branches the caller can view.
 create or replace function public.finance_summary(_org uuid, _year uuid default null)
 returns jsonb
-language plpgsql stable security definer set search_path = public as $$
+language plpgsql stable security definer set search_path = public, pg_temp as $$
 declare _result jsonb;
 begin
   if not public.has_permission_any(_org, 'finance.view') then
@@ -1112,7 +1112,7 @@ create or replace function public.create_organization(
   _name text, _name_en text, _slug text, _country text, _currency text, _locale text, _timezone text,
   _owner_name text, _owner_email text, _plan_id uuid, _period_months integer default 12
 ) returns uuid
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare _org uuid; _person uuid; _membership uuid; _owner_role uuid; _r record; _rid uuid;
 begin
   if not public.has_platform_permission('platform.organizations.manage')

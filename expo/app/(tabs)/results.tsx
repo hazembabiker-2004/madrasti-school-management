@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Text, View } from "react-native";
 
-import { Card, Chip, rtl, Screen, StateView, styles } from "@/components/madrasti/ui";
+import { Card, Chip, rtl, Screen, StateView, useMadrastiStyles } from "@/components/madrasti/ui";
 import {
   fetchResults,
   fetchSections,
@@ -17,6 +17,7 @@ import { useAsync } from "@/lib/madrasti/use-async";
 export default function ResultsScreen() {
   const { org, locale, can } = useSession();
   const dir = rtl(locale);
+  const styles = useMadrastiStyles();
   const orgId = org?.organization_id ?? "";
   const [sectionId, setSectionId] = useState("");
 

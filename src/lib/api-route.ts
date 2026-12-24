@@ -4,6 +4,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod/v4";
 
+import { assertSupabaseProject } from "@/integrations/supabase/project-guard";
 import type { Database } from "@/integrations/supabase/types";
 
 import { ApiAuthError, authenticateApiRequest } from "./api-auth.server";
@@ -282,8 +283,9 @@ function createApiDatabaseClient(
   const key = process.env["SUPABASE_PUBLISHABLE_KEY"];
   if (!url || !key)
     throw new Error(
-      "Missing SUPABASE_URL or SUPABASE_PUBLISHABLE_KEY. Connect Supabase in Lovable Cloud.",
+      "Missing SUPABASE_URL or SUPABASE_PUBLISHABLE_KEY. Set them in the server environment configuration.",
     );
+  assertSupabaseProject({ url, key });
   return createClient<Database>(url, key, {
     global: {
       fetch: createSupabaseFetch(key, getAccessToken),

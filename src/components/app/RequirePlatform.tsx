@@ -55,8 +55,8 @@ function PlatformGate({
       ) : ctx.isError || !ctx.data ? (
         <ErrorState title={t("dashboard.contextError")} onRetry={() => void ctx.refetch()} />
       ) : !hasPlatformPerm(ctx.data.platform_permissions, perm) ? (
-        <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed bg-card px-6 py-12 text-center">
-          <span className="grid size-11 place-items-center rounded-full bg-destructive/10 text-destructive">
+        <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed bg-card px-6 py-12 text-center">
+          <span className="stamp-outline grid size-11 place-items-center text-destructive">
             <ShieldAlert className="size-5" aria-hidden />
           </span>
           <p className="font-semibold">{t("platform.noAccess")}</p>
