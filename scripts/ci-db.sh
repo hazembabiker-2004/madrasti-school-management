@@ -34,4 +34,5 @@ run_suite() {
 }
 run_suite supabase/tests/tenant_isolation.sql 167
 run_suite supabase/tests/pre_live_hardening.sql 40
-echo "CI DB suites passed: tenant_isolation 167, pre_live_hardening 40."
+run_suite supabase/tests/phase67_fixes.sql 47
+echo "CI DB suites passed: tenant_isolation 167, pre_live_hardening 40, phase67_fixes 47."

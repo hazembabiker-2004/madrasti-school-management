@@ -107,3 +107,26 @@ re-opened bootstrap.
   `supabase/rollback/` (strict reverse order, confirm flags, forward-fix
   preferred after real data); `scripts/test-rollback.sh` rehearses
   apply → suites → reverse rollback → re-apply → suites on a throwaway DB.
+- Phase 06/07 vulnerability closure (`20261224070000_phase67_vuln_fixes.sql`,
+  corrective, stacked on this integration): the permission engine itself
+  enforces module entitlement (`has_permission`/`has_permission_any` check
+  the permission's feature is in the live subscription plan — past_due has
+  a 30-day grace — and switched on; `role_within_authority` uses raw RBAC),
+  guardians follow their students' branches (unlinked = organization-wide
+  permission only, shared = every linked branch), section capacity is
+  re-checked on transfer and cannot shrink below headcount, enrollment
+  requires a live subscription period/year/term/branch and an enrollable
+  student, direct updates keep section/student/staff/year/department/
+  position/branch invariants, clearly-custom starter-key roles lose the
+  phase-07 widening (`repair_starter_role_widening`, service-role only),
+  suspended accounts cannot claim platform admin or accept invitations,
+  registration codes pin `created_by`, are 16 hex chars and redeem once
+  atomically (`redeem_registration_code`), subscription assignment is
+  serialized on the organization row and plan-disabled features re-enable
+  on upgrade (`disabled_by_plan`), organization timezone/country/currency
+  validate against platform lists on every write, activity logs are
+  RPC-only (`log_activity`) with PII-value redaction, and student/staff
+  creation validates contact/birth/hire dates, national-id uniqueness,
+  identifier-scheme type, department/branch match and the applicant cap.
+  Forward-fix only, no rollback script. Tests: `supabase/tests/phase67_fixes.sql`
+  (47 assertions) wired into `scripts/ci-db.sh`.
