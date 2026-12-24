@@ -38,7 +38,7 @@ begin
     null; -- no migration ledger: order guard below still applies
   end if;
 
-  execute $q$select count(*) from public.organization_features where disabled_by_plan$q$ into _n;
+  execute $q$select count(*) from public.organization_features where disabled_by_plan$q$ into _n; _total := _total + _n;
   if _total > 0
      and coalesce(current_setting('madrasti.rollback_allow_data_loss', true), '')
          <> 'I_UNDERSTAND_THIS_DELETES_DATA' then

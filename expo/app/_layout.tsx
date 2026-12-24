@@ -9,7 +9,9 @@ import { View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { useMadrastiColors } from "@/components/madrasti/ui";
-import { SessionProvider } from "@/lib/madrasti/session";
+import { DirectionProvider, resolveDirection } from "@/lib/madrasti/direction";
+import { SessionProvider, useSession } from "@/lib/madrasti/session";
+import { ReduceMotionSync } from "@/lib/motion";
 
 export default function RootLayout() {
   const colors = useMadrastiColors();
@@ -30,22 +32,40 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <SessionProvider>
+        <ReduceMotionSync />
         <StatusBar style="auto" />
-        <Stack
-          screenOptions={{
-            headerShown: false,
-            contentStyle: { backgroundColor: colors.bg },
-            headerStyle: { backgroundColor: colors.card },
-            headerTintColor: colors.ink,
-          }}
-        >
-          <Stack.Screen name="index" />
-          <Stack.Screen name="login" />
-          <Stack.Screen name="(tabs)" />
-          <Stack.Screen name="search" options={{ headerShown: true, title: "" }} />
-          <Stack.Screen name="invoices" options={{ headerShown: true, title: "" }} />
-        </Stack>
+        <RootStack />
       </SessionProvider>
     </SafeAreaProvider>
+  );
+}
+
+/**
+ * The navigation root carries the app locale's direction (never the
+ * device's), so every screen, header and tab bar lays out from the
+ * same reading start. See lib/madrasti/direction.ts.
+ */
+function RootStack() {
+  const colors = useMadrastiColors();
+  const { locale } = useSession();
+  const dir = resolveDirection(locale);
+  return (
+    <DirectionProvider locale={locale}>
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          contentStyle: { backgroundColor: colors.bg, direction: dir.direction },
+          headerStyle: { backgroundColor: colors.card },
+          headerTintColor: colors.ink,
+        }}
+      >
+        <Stack.Screen name="index" />
+        <Stack.Screen name="login" />
+        <Stack.Screen name="set-password" />
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="search" options={{ headerShown: true, title: "" }} />
+        <Stack.Screen name="invoices" options={{ headerShown: true, title: "" }} />
+      </Stack>
+    </DirectionProvider>
   );
 }

@@ -35,8 +35,26 @@ mock.module("react-native", () => ({
     flatten: (style: unknown) => style,
   },
   Platform: { OS: "ios", select: (choices: Record<string, unknown>) => choices["ios"] },
+  Linking: {
+    getInitialURL: async () => null,
+    addEventListener: () => ({ remove: () => {} }),
+  },
   useColorScheme: () => "light",
   I18nManager: { isRTL: true },
+  AccessibilityInfo: { isReduceMotionEnabled: async () => true },
+  Animated: {
+    Value: class {
+      constructor(public value: number) {}
+      setValue(next: number) {
+        this.value = next;
+      }
+      interpolate() {
+        return 0;
+      }
+    },
+    View: div,
+    timing: () => ({ start: (done?: () => void) => done?.() }),
+  },
 }));
 
 mock.module("react-native-safe-area-context", () => ({
@@ -74,6 +92,12 @@ mock.module("@expo-google-fonts/noto-sans-arabic/700Bold", () => ({
   NotoSansArabic_700Bold: 700,
 }));
 mock.module("@/components/ui/Text", () => ({ Text: span }));
+// motion.ts pulls gesture-handler/reanimated native code; the layout only
+// needs the sync component mounted, which the architecture test pins.
+mock.module("@/lib/motion", () => ({
+  ReduceMotionSync: () => null,
+  useReduceMotion: () => false,
+}));
 
 const org = {
   membership_id: "mem-1",
@@ -111,16 +135,27 @@ mock.module("@/lib/madrasti/session", () => ({
 }));
 mock.module("@/lib/madrasti/supabase", () => ({
   isConfigured: true,
-  supabase: { auth: { signInWithPassword: async () => ({ data: {}, error: null }) } },
+  supabase: {
+    auth: {
+      signInWithPassword: async () => ({ data: {}, error: null }),
+      setSession: async () => ({ data: {}, error: null }),
+      exchangeCodeForSession: async () => ({ data: {}, error: null }),
+      updateUser: async () => ({ data: {}, error: null }),
+      resetPasswordForEmail: async () => ({ data: {}, error: null }),
+    },
+  },
 }));
 mock.module("@/lib/madrasti/api", () => ({
   fetchContext: async () => sessionState.ctx,
   fetchPermissions: async () => [],
   fetchSections: async () => [],
+  fetchBranches: async () => [],
   fetchTerms: async () => [],
   fetchSubjects: async () => [],
   fetchStudentNames: async () => new Map(),
   fetchTimetable: async () => [],
+  fetchTeachers: async () => [],
+  claimInvitations: async () => {},
   fetchResults: async () => [],
   fetchNotifications: async () => [],
   fetchUnreadCount: async () => 0,
@@ -137,6 +172,7 @@ const screens: [string, string][] = [
   ["root layout", "../../app/_layout"],
   ["gate", "../../app/index"],
   ["login", "../../app/login"],
+  ["set password", "../../app/set-password"],
   ["oauth callback", "../../app/oauth-callback"],
   ["not found", "../../app/+not-found"],
   ["search", "../../app/search"],
@@ -151,8 +187,8 @@ const screens: [string, string][] = [
 ];
 
 describe("every Expo screen renders its first frame", () => {
-  test("covers all 14 screen/layout files", () => {
-    expect(screens).toHaveLength(14);
+  test("covers all 15 screen/layout files", () => {
+    expect(screens).toHaveLength(15);
   });
 
   for (const [name, path] of screens) {
@@ -178,5 +214,11 @@ describe("every Expo screen renders its first frame", () => {
     const loginHtml = renderToString(<Login />);
     expect(loginHtml).toContain("مدرستي");
     expect(loginHtml).toContain("البريد الإلكتروني");
+    expect(loginHtml).toContain("نسيت كلمة المرور؟");
+    const SetPassword = ((await import("../../app/set-password")) as { default: ComponentType })
+      .default;
+    const setHtml = renderToString(<SetPassword />);
+    expect(setHtml).toContain("تعيين كلمة المرور");
+    expect(setHtml).toContain("كلمة المرور الجديدة");
   });
 });

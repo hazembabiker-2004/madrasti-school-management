@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { AlertTriangle } from "lucide-react";
+import { TriangleAlert } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -31,7 +31,7 @@ import {
   type LimitState,
 } from "@/lib/phase5";
 import { setOrganizationFeature, subscriptionOptions } from "@/lib/phase5-api";
-import { useCtx, useOrgPerms } from "@/lib/session";
+import { useOrgPerms } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/org/subscription")({
@@ -54,7 +54,6 @@ function SubscriptionPage() {
 
 function Subscription({ orgId }: { orgId: string }) {
   const { t, i18n } = useTranslation();
-  const ctx = useCtx();
   const perms = useOrgPerms(orgId);
   const queryClient = useQueryClient();
   const data = useQuery(subscriptionOptions(orgId));
@@ -86,8 +85,8 @@ function Subscription({ orgId }: { orgId: string }) {
     new Intl.NumberFormat(i18n.language === "ar" ? "ar-SD-u-nu-latn" : "en-GB").format(value);
 
   const featureMutation = useMutation({
-    mutationFn: (args: { key: string; enabled: boolean; exists: boolean }) =>
-      setOrganizationFeature(orgId, ctx.data?.user_id ?? "", args.key, args.enabled, args.exists),
+    mutationFn: (args: { key: string; enabled: boolean }) =>
+      setOrganizationFeature(orgId, args.key, args.enabled),
     onSuccess: async () => {
       setNotice(t("subscription.featureSaved"));
       setActionError(null);
@@ -134,11 +133,6 @@ function Subscription({ orgId }: { orgId: string }) {
                     {i18n.language === "ar" ? currentPlan.name_ar : currentPlan.name_en}
                   </h2>
                   <SubscriptionBadge status={current.status} />
-                  {current.status === "past_due" ? (
-                    <Badge variant="destructive" className="rounded-md">
-                      {t("subscription.status.past_due")}
-                    </Badge>
-                  ) : null}
                 </div>
                 <p className="mt-1 text-sm leading-6 text-muted-foreground">
                   {t("subscription.price", {
@@ -369,11 +363,7 @@ function Subscription({ orgId }: { orgId: string }) {
                   }
                   aria-label={i18n.language === "ar" ? feature.name_ar : feature.name_en}
                   onCheckedChange={(next) =>
-                    featureMutation.mutate({
-                      key: feature.key,
-                      enabled: next,
-                      exists: orgFeature !== undefined,
-                    })
+                    featureMutation.mutate({ key: feature.key, enabled: next })
                   }
                 />
               </section>
@@ -464,7 +454,7 @@ function LimitCard({
         <p className="text-sm text-muted-foreground">{label}</p>
         {state.reached ? (
           <Badge variant="destructive">
-            <AlertTriangle className="size-3" aria-hidden />
+            <TriangleAlert className="size-3" aria-hidden />
             {t("subscription.limitReached")}
           </Badge>
         ) : state.near ? (

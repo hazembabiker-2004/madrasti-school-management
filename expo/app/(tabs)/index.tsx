@@ -81,7 +81,10 @@ export default function DashboardScreen() {
           {ctx?.account?.display_name ? `، ${ctx.account.display_name}` : ""}
         </Text>
         <Text
-          style={[{ color: colors.ink, fontSize: 24, fontWeight: "800" }, dir.align]}
+          style={[
+            { color: colors.ink, fontSize: 24, lineHeight: 38, fontWeight: "800" },
+            dir.align,
+          ]}
           accessibilityRole="header"
         >
           {locale === "ar" ? org.name : (org.name_en ?? org.name)}

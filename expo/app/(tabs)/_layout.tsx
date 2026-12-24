@@ -5,6 +5,7 @@ import Svg, { Circle, Path, Rect } from "react-native-svg";
 
 import { useMadrastiColors, fontFamily } from "@/components/madrasti/ui";
 import { fetchUnreadCount } from "@/lib/madrasti/api";
+import { resolveDirection } from "@/lib/madrasti/direction";
 import { t } from "@/lib/madrasti/i18n";
 import { useSession } from "@/lib/madrasti/session";
 
@@ -86,12 +87,18 @@ export default function TabsLayout() {
         tabBarActiveTintColor: colors.primary,
         tabBarInactiveTintColor: colors.muted,
         tabBarStyle: {
+          direction: resolveDirection(locale).direction,
           minHeight: 60,
           paddingBottom: 6,
           backgroundColor: colors.card,
           borderTopColor: colors.border,
         },
-        tabBarLabelStyle: { fontSize: 12, fontWeight: "700", fontFamily: fontFamily.bold },
+        tabBarLabelStyle: {
+          fontSize: 12,
+          lineHeight: 19,
+          fontWeight: "700",
+          fontFamily: fontFamily.bold,
+        },
       }}
     >
       <Tabs.Screen

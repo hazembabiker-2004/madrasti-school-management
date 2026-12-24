@@ -1,6 +1,8 @@
-import { useMemo, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import {
+  AccessibilityInfo,
   ActivityIndicator,
+  Animated,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,6 +13,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { DirectionProvider, resolveDirection, useDirection } from "@/lib/madrasti/direction";
 import { t } from "@/lib/madrasti/i18n";
 import type { Locale } from "@/lib/madrasti/logic";
 
@@ -86,13 +89,15 @@ export const fontFamily = {
   bold: "NotoSansArabic-Bold",
 } as const;
 
+/**
+ * Direction styles for a locale, from the single direction system in
+ * lib/madrasti/direction.ts: the root carries `direction`, rows stay
+ * plain "row" (Yoga flips them from the reading start), and nothing
+ * here consults the device's I18nManager — so no double inversion
+ * and the margin rule always sits at the reading start.
+ */
 export function rtl(locale: Locale) {
-  const isRtl = locale === "ar";
-  return {
-    row: { flexDirection: isRtl ? ("row-reverse" as const) : ("row" as const) },
-    align: { textAlign: isRtl ? ("right" as const) : ("left" as const) },
-    writing: { writingDirection: isRtl ? ("rtl" as const) : ("ltr" as const) },
-  };
+  return resolveDirection(locale);
 }
 
 export function Screen({
@@ -108,26 +113,72 @@ export function Screen({
 }) {
   const dir = rtl(locale);
   const styles = useMadrastiStyles();
+  // A sheet settling on the desk: one short fade/rise on entry,
+  // skipped entirely when the person asked for reduced motion.
+  const entrance = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    let cancelled = false;
+    void AccessibilityInfo.isReduceMotionEnabled().then((reduce) => {
+      if (cancelled) return;
+      if (reduce) {
+        entrance.setValue(1);
+        return;
+      }
+      Animated.timing(entrance, {
+        toValue: 1,
+        duration: 220,
+        useNativeDriver: true,
+      }).start();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [entrance]);
   return (
-    <SafeAreaView style={styles.safe} edges={["top"]}>
-      <View style={[styles.header, dir.row]}>
-        <Text style={[styles.title, dir.align]} accessibilityRole="header">
-          {title}
-        </Text>
-        {action}
-      </View>
-      <View style={styles.ruleThick} />
-      <View style={styles.ruleThin} />
-      <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-        {children}
-      </ScrollView>
-    </SafeAreaView>
+    <DirectionProvider locale={locale}>
+      <SafeAreaView style={[styles.safe, { direction: dir.direction }]} edges={["top"]}>
+        <View style={[styles.header, dir.row]}>
+          <Text style={[styles.title, dir.align]} accessibilityRole="header">
+            {title}
+          </Text>
+          {action}
+        </View>
+        <View style={styles.ruleThick} />
+        <View style={styles.ruleThin} />
+        <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+          <Animated.View
+            style={{
+              gap: 14,
+              opacity: entrance,
+              transform: [
+                {
+                  translateY: entrance.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [6, 0],
+                  }),
+                },
+              ],
+            }}
+          >
+            {children}
+          </Animated.View>
+        </ScrollView>
+      </SafeAreaView>
+    </DirectionProvider>
   );
 }
 
 export function Card({ children }: { children: ReactNode }) {
   const styles = useMadrastiStyles();
-  return <View style={styles.card}>{children}</View>;
+  const palette = useMadrastiColors();
+  const dir = useDirection();
+  // Physical margin edge from the app locale (right in Arabic, left
+  // in English) — never borderStart, which follows the device.
+  const margin =
+    dir.marginEdge === "right"
+      ? { borderRightWidth: 3, borderRightColor: palette.margin }
+      : { borderLeftWidth: 3, borderLeftColor: palette.margin };
+  return <View style={[styles.card, { direction: dir.direction }, margin]}>{children}</View>;
 }
 
 export function Btn({
@@ -156,7 +207,8 @@ export function Btn({
         tone === "primary" && styles.btnPrimary,
         tone === "danger" && styles.btnDanger,
         tone === "ghost" && styles.btnGhost,
-        (pressed || disabled) && styles.btnDim,
+        pressed && !disabled && styles.btnPressed,
+        disabled && styles.btnDim,
       ]}
     >
       <Text style={[styles.btnText, tone === "ghost" && styles.btnGhostText]}>{label}</Text>
@@ -183,12 +235,13 @@ export function Chip({
       accessibilityLabel={label}
       accessibilityState={{ selected: Boolean(selected) }}
       onPress={onPress}
-      style={[
+      style={({ pressed }) => [
         styles.chip,
         selected && {
           backgroundColor: color ?? palette.primary,
           borderColor: color ?? palette.primary,
         },
+        pressed && styles.chipPressed,
       ]}
     >
       <Text style={[styles.chipText, selected && styles.chipTextSelected]}>{label}</Text>
@@ -216,8 +269,8 @@ export function Field({
   keyboard?: "email-address" | "numeric" | "default";
   error?: string | null;
   locale: Locale;
-  autoComplete?: "email" | "password" | "off";
-  textContentType?: "emailAddress" | "password" | "none";
+  autoComplete?: "email" | "password" | "new-password" | "off";
+  textContentType?: "emailAddress" | "password" | "newPassword" | "none";
   returnKeyType?: "next" | "done" | "search" | "go";
   onSubmitEditing?: () => void;
 }) {
@@ -284,6 +337,10 @@ export function StateView({
   );
 }
 
+// Every text style carries an explicit lineHeight of roughly 1.5-1.65x
+// its fontSize (the web standard): Arabic ascenders/descenders clip at
+// the platform default (~1.2x). Guarded by architecture tests in
+// lib/madrasti/logic.test.ts.
 function makeStyles(c: MadrastiColors) {
   return StyleSheet.create({
     safe: { flex: 1, backgroundColor: c.bg },
@@ -296,6 +353,7 @@ function makeStyles(c: MadrastiColors) {
     },
     title: {
       fontSize: 24,
+      lineHeight: 38,
       fontWeight: "800",
       fontFamily: fontFamily.bold,
       color: c.ink,
@@ -311,8 +369,6 @@ function makeStyles(c: MadrastiColors) {
       borderRadius: 10,
       borderWidth: 1,
       borderColor: c.border,
-      borderStartWidth: 3,
-      borderStartColor: c.margin,
       padding: 16,
       gap: 10,
     },
@@ -326,8 +382,15 @@ function makeStyles(c: MadrastiColors) {
     btnPrimary: { backgroundColor: c.primary },
     btnDanger: { backgroundColor: c.absent },
     btnGhost: { backgroundColor: "transparent", borderWidth: 1, borderColor: c.border },
-    btnDim: { opacity: 0.55 },
-    btnText: { color: c.onPrimary, fontSize: 16, fontWeight: "700", fontFamily: fontFamily.bold },
+    btnDim: { opacity: 0.45 },
+    btnPressed: { opacity: 0.82, transform: [{ scale: 0.98 }] },
+    btnText: {
+      color: c.onPrimary,
+      fontSize: 16,
+      lineHeight: 26,
+      fontWeight: "700",
+      fontFamily: fontFamily.bold,
+    },
     btnGhostText: { color: c.ink },
     // Register marks are squared, not pills: a tick in a box on the كشف.
     chip: {
@@ -340,10 +403,23 @@ function makeStyles(c: MadrastiColors) {
       alignItems: "center",
       justifyContent: "center",
     },
-    chipText: { color: c.text, fontSize: 15, fontWeight: "600", fontFamily: fontFamily.bold },
+    chipPressed: { opacity: 0.75, transform: [{ scale: 0.97 }] },
+    chipText: {
+      color: c.text,
+      fontSize: 15,
+      lineHeight: 24,
+      fontWeight: "600",
+      fontFamily: fontFamily.bold,
+    },
     chipTextSelected: { color: c.onPrimary },
     field: { gap: 6 },
-    label: { fontSize: 15, fontWeight: "700", fontFamily: fontFamily.bold, color: c.ink },
+    label: {
+      fontSize: 15,
+      lineHeight: 24,
+      fontWeight: "700",
+      fontFamily: fontFamily.bold,
+      color: c.ink,
+    },
     input: {
       minHeight: 52,
       borderRadius: 6,
@@ -352,22 +428,36 @@ function makeStyles(c: MadrastiColors) {
       backgroundColor: c.card,
       paddingHorizontal: 14,
       fontSize: 16,
+      lineHeight: 26,
       fontFamily: fontFamily.regular,
       color: c.text,
     },
     inputError: { borderColor: c.absent },
-    errorText: { color: c.absent, fontSize: 14, fontFamily: fontFamily.regular },
+    errorText: { color: c.absent, fontSize: 14, lineHeight: 23, fontFamily: fontFamily.regular },
     state: { alignItems: "center", gap: 14, paddingVertical: 40, paddingHorizontal: 20 },
     stateText: {
       color: c.muted,
       fontSize: 16,
+      lineHeight: 26,
       textAlign: "center",
       fontFamily: fontFamily.regular,
     },
     rowWrap: { flexWrap: "wrap", gap: 8 },
-    muted: { color: c.muted, fontSize: 14, fontFamily: fontFamily.regular },
-    strong: { color: c.text, fontSize: 16, fontWeight: "700", fontFamily: fontFamily.bold },
-    figure: { fontSize: 24, fontWeight: "800", fontFamily: fontFamily.bold, color: c.ink },
+    muted: { color: c.muted, fontSize: 14, lineHeight: 23, fontFamily: fontFamily.regular },
+    strong: {
+      color: c.text,
+      fontSize: 16,
+      lineHeight: 26,
+      fontWeight: "700",
+      fontFamily: fontFamily.bold,
+    },
+    figure: {
+      fontSize: 24,
+      lineHeight: 36,
+      fontWeight: "800",
+      fontFamily: fontFamily.bold,
+      color: c.ink,
+    },
   });
 }
 

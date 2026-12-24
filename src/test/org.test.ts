@@ -36,6 +36,20 @@ describe("organization permission guards", () => {
     expect(hasPerm(null, ORG_PERMS.view)).toBe(false);
   });
 
+  it("org-wide grant with a branch deny hides only the denied branch (BE-G1-05)", () => {
+    const denied: PermRow[] = [
+      {
+        permission_key: "branches.view",
+        org_wide: true,
+        branch_ids: ["b1"],
+        denied_branch_ids: ["b2"],
+      },
+    ];
+    expect(hasPermAll(denied, ORG_PERMS.branchesView)).toBe(true);
+    expect(hasPermIn(denied, ORG_PERMS.branchesView, "b1")).toBe(true);
+    expect(hasPermIn(denied, ORG_PERMS.branchesView, "b2")).toBe(false);
+  });
+
   it("mirrors branches_update: update cannot archive, archive can", () => {
     expect(canSaveBranch(rows, "b1", "active", "inactive")).toBe(true);
     expect(canSaveBranch(rows, "b1", "active", "archived")).toBe(false);

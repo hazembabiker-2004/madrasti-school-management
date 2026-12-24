@@ -6,7 +6,7 @@
 // and multi-step money/attendance flows — without contacting any server.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { ComponentType } from "react";
+import type { ComponentType, ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import i18n from "@/lib/i18n";
@@ -43,8 +43,34 @@ const fake = vi.hoisted(() => {
     seq: 0,
   };
 
-  function rpc(name: string, args?: Record<string, unknown>): Promise<RpcResult> {
+  function rpc(name: string, args?: Record<string, unknown>) {
     state.rpcCalls.push({ name, args });
+    // Set-returning RPCs chain .order().range(); wrap the promise below.
+    const wrap = (pending: Promise<RpcResult>) => {
+      let range: [number, number] | undefined;
+      const builder: Record<string, unknown> = {};
+      builder["order"] = () => builder;
+      builder["range"] = (from: number, to: number) => {
+        range = [from, to];
+        return builder;
+      };
+      builder["then"] = (
+        onFulfilled: (value: RpcResult) => unknown,
+        onRejected?: (reason: unknown) => unknown,
+      ) =>
+        pending
+          .then((result) =>
+            range && Array.isArray(result.data)
+              ? { data: result.data.slice(range[0], range[1] + 1), error: result.error }
+              : result,
+          )
+          .then(onFulfilled, onRejected);
+      return builder;
+    };
+    return wrap(rpcResult(name, args));
+  }
+
+  function rpcResult(name: string, args?: Record<string, unknown>): Promise<RpcResult> {
     const ok = (data: unknown): Promise<RpcResult> => Promise.resolve({ data, error: null });
     const fail = (message: string): Promise<RpcResult> =>
       Promise.resolve({ data: null, error: { message } });
@@ -160,6 +186,11 @@ vi.mock("@/lib/phase-db", () => ({ db: { rpc: fake.rpc, from: vi.fn() } }));
 vi.mock("@tanstack/react-router", () => ({
   createFileRoute: () => (options: unknown) => ({ options }),
   useNavigate: () => fake.state.navigate,
+  Link: ({ to, children, ...props }: { to: string; children?: ReactNode }) => (
+    <a href={to} {...props}>
+      {children}
+    </a>
+  ),
 }));
 
 const LoginPage = (Route as unknown as { options: { component: ComponentType } }).options.component;

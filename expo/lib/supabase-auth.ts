@@ -1,10 +1,13 @@
-// lovable-skill: supabase-auth-expo@1. A newer skill release replaces this file; extend behavior in app code.
-
+// Auth helpers over the one canonical Expo Supabase client
+// (lib/madrasti/supabase.ts). This file used to bind to a second client in
+// integrations/supabase/client.ts with incompatible session storage; that
+// client is now a re-export shim and this module talks to the canonical
+// client directly, so the generated api-contract client (lib/api-auth.ts)
+// can never corrupt the app session.
 import type { Session } from "@supabase/supabase-js";
-
 import { useEffect, useState } from "react";
 
-import { supabase } from "../integrations/supabase/client";
+import { supabase } from "./madrasti/supabase";
 
 export async function getAccessToken(): Promise<string | null> {
   const { data } = await supabase.auth.getSession();

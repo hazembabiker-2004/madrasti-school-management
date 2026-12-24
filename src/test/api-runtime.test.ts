@@ -11,6 +11,7 @@ const fake = vi.hoisted(() => {
   type Result = { data: unknown; error: { message: string } | null };
   const state = {
     rpcCalls: [] as { name: string; args: Record<string, unknown> | undefined }[],
+    rpcChains: [] as { name: string; orders: string[]; ranges: [number, number][] }[],
     rpcResults: new Map<string, Result>(),
     fromCalls: [] as {
       table: string;
@@ -18,14 +19,42 @@ const fake = vi.hoisted(() => {
       values: unknown;
       filters: [string, unknown][];
       select: string | undefined;
+      orders: string[];
+      ranges: [number, number][];
     }[],
     tableRows: new Map<string, Record<string, unknown>[]>(),
     tableError: null as { message: string } | null,
   };
 
-  function rpc(name: string, args?: Record<string, unknown>): Promise<Result> {
+  // Set-returning RPCs are paged with .order().range() (SUPA-G4-06), so
+  // the fake rpc returns a thenable builder that records the chain and
+  // slices array results by the requested range, like PostgREST.
+  function rpc(name: string, args?: Record<string, unknown>) {
     state.rpcCalls.push({ name, args });
-    return Promise.resolve(state.rpcResults.get(name) ?? { data: null, error: null });
+    const chain = { name, orders: [] as string[], ranges: [] as [number, number][] };
+    state.rpcChains.push(chain);
+    const result = (): Result => {
+      const base = state.rpcResults.get(name) ?? { data: null, error: null };
+      const range = chain.ranges.at(-1);
+      if (range && Array.isArray(base.data)) {
+        return { data: base.data.slice(range[0], range[1] + 1), error: base.error };
+      }
+      return base;
+    };
+    const builder: Record<string, unknown> = {};
+    builder["order"] = (column: string) => {
+      chain.orders.push(column);
+      return builder;
+    };
+    builder["range"] = (from: number, to: number) => {
+      chain.ranges.push([from, to]);
+      return builder;
+    };
+    builder["then"] = (
+      onFulfilled: (value: Result) => unknown,
+      onRejected?: (reason: unknown) => unknown,
+    ) => Promise.resolve(result()).then(onFulfilled, onRejected);
+    return builder;
   }
 
   function from(table: string) {
@@ -35,11 +64,16 @@ const fake = vi.hoisted(() => {
       values: undefined as unknown,
       filters: [] as [string, unknown][],
       select: undefined as string | undefined,
+      orders: [] as string[],
+      ranges: [] as [number, number][],
     };
     state.fromCalls.push(call);
     const rows = () => state.tableRows.get(table) ?? [{ id: `${table}-1` }];
-    const result = (): Result =>
-      state.tableError ? { data: null, error: state.tableError } : { data: rows(), error: null };
+    const result = (): Result => {
+      if (state.tableError) return { data: null, error: state.tableError };
+      const range = call.ranges.at(-1);
+      return { data: range ? rows().slice(range[0], range[1] + 1) : rows(), error: null };
+    };
     const builder: Record<string, unknown> = {};
     for (const op of ["insert", "update", "upsert", "delete"]) {
       builder[op] = (values?: unknown) => {
@@ -58,9 +92,15 @@ const fake = vi.hoisted(() => {
         return builder;
       };
     }
-    for (const chain of ["order", "range", "limit"]) {
-      builder[chain] = () => builder;
-    }
+    builder["order"] = (column: string) => {
+      call.orders.push(column);
+      return builder;
+    };
+    builder["range"] = (from: number, to: number) => {
+      call.ranges.push([from, to]);
+      return builder;
+    };
+    builder["limit"] = () => builder;
     builder["single"] = () =>
       Promise.resolve(
         state.tableError
@@ -143,7 +183,11 @@ import {
   assignManualIdentifier,
   createRegistrationCode,
   generateIdentifier,
+  schemesOptions,
+  sequencesOptions,
+  setOrganizationFeature,
 } from "@/lib/phase5-api";
+import { summaryOptions } from "@/lib/attendance-api";
 import { createEnrollment, createStaff, createStudent, issueIdentifier } from "@/lib/school-api";
 
 async function runQueryFn<T>(options: { queryFn?: unknown }): Promise<T> {
@@ -163,6 +207,7 @@ const lastFrom = () => fake.state.fromCalls.at(-1);
 
 beforeEach(() => {
   fake.state.rpcCalls = [];
+  fake.state.rpcChains = [];
   fake.state.rpcResults.clear();
   fake.state.fromCalls = [];
   fake.state.tableRows.clear();
@@ -280,6 +325,110 @@ describe("grades-api runtime", () => {
       name: "grade_results",
       args: { _org: "org-1", _section: "sec-1", _term: "term-1" },
     });
+  });
+
+  it("resultsOptions pages past the 1000-row cap in deterministic order", async () => {
+    const total = 2500;
+    fake.state.rpcResults.set("grade_results", {
+      data: Array.from({ length: total }, (_, i) => ({
+        student_id: `s-${String(i).padStart(4, "0")}`,
+        subject_id: "sub-1",
+        percent: "50",
+        total_weight: "1",
+      })),
+      error: null,
+    });
+    const rows = await runQueryFn<{ student_id: string }[]>(
+      resultsOptions("org-1", "sec-1", "term-1"),
+    );
+    expect(rows).toHaveLength(total);
+    expect(rows[0]?.student_id).toBe("s-0000");
+    expect(rows.at(-1)?.student_id).toBe("s-2499");
+    expect(fake.state.rpcChains.map((chain) => chain.ranges)).toEqual([
+      [[0, 999]],
+      [[1000, 1999]],
+      [[2000, 2999]],
+    ]);
+    for (const chain of fake.state.rpcChains) {
+      expect(chain.orders).toEqual(["student_id", "subject_id"]);
+    }
+  });
+});
+
+describe("organization feature toggle RPC", () => {
+  it("setOrganizationFeature calls set_organization_feature, never a direct write", async () => {
+    fake.state.rpcResults.set("set_organization_feature", { data: null, error: null });
+    await setOrganizationFeature("org-1", "finance", false);
+    expect(lastRpc()).toEqual({
+      name: "set_organization_feature",
+      args: { _org: "org-1", _feature: "finance", _enabled: false },
+    });
+    expect(fake.state.fromCalls.filter((call) => call.table === "organization_features")).toEqual(
+      [],
+    );
+    fake.state.rpcResults.set("set_organization_feature", {
+      data: null,
+      error: { message: "FEATURE_NOT_IN_PLAN" },
+    });
+    await expect(setOrganizationFeature("org-1", "finance", true)).rejects.toMatchObject({
+      message: "FEATURE_NOT_IN_PLAN",
+    });
+  });
+});
+
+describe("attendance summary + phase5 list paging (SUPA-G4-06)", () => {
+  it("summaryOptions pages attendance_summary past 1000 rows by student_id", async () => {
+    const total = 2100;
+    fake.state.rpcResults.set("attendance_summary", {
+      data: Array.from({ length: total }, (_, i) => ({
+        student_id: `s-${String(i).padStart(4, "0")}`,
+        present_count: 1,
+      })),
+      error: null,
+    });
+    const rows = await runQueryFn<{ student_id: string }[]>(
+      summaryOptions("org-1", {
+        from: "2026-09-01",
+        to: "2026-09-30",
+        branchId: "all",
+        sectionId: "all",
+      }),
+    );
+    expect(rows).toHaveLength(total);
+    expect(rows.at(-1)?.student_id).toBe("s-2099");
+    expect(fake.state.rpcChains.map((chain) => chain.ranges)).toEqual([
+      [[0, 999]],
+      [[1000, 1999]],
+      [[2000, 2999]],
+    ]);
+    for (const chain of fake.state.rpcChains) {
+      expect(chain.orders).toEqual(["student_id"]);
+    }
+    expect(lastRpc()?.args).toMatchObject({ _branch: null, _section: null });
+  });
+
+  it("schemesOptions and sequencesOptions page past 1000 rows deterministically", async () => {
+    const total = 1500;
+    fake.state.tableRows.set(
+      "identifier_schemes",
+      Array.from({ length: total }, (_, i) => ({ id: `scheme-${i}` })),
+    );
+    fake.state.tableRows.set(
+      "identifier_sequences",
+      Array.from({ length: total }, (_, i) => ({ id: `seq-${i}` })),
+    );
+    const schemes = await runQueryFn<{ id: string }[]>(schemesOptions("org-1"));
+    const sequences = await runQueryFn<{ id: string }[]>(sequencesOptions("org-1"));
+    expect(schemes).toHaveLength(total);
+    expect(sequences).toHaveLength(total);
+    const schemeCalls = fake.state.fromCalls.filter((c) => c.table === "identifier_schemes");
+    const sequenceCalls = fake.state.fromCalls.filter((c) => c.table === "identifier_sequences");
+    expect(schemeCalls.map((c) => c.ranges)).toEqual([[[0, 999]], [[1000, 1999]]]);
+    expect(sequenceCalls.map((c) => c.ranges)).toEqual([[[0, 999]], [[1000, 1999]]]);
+    for (const call of schemeCalls) expect(call.orders).toEqual(["created_at", "id"]);
+    for (const call of sequenceCalls) {
+      expect(call.orders).toEqual(["scope_key", "scheme_id", "id"]);
+    }
   });
 });
 

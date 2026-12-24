@@ -69,6 +69,8 @@ export type PermRow = {
   permission_key: string;
   org_wide: boolean;
   branch_ids: string[];
+  /** Branches with an explicit deny override (120000); absent on old rows. */
+  denied_branch_ids?: string[];
 };
 
 export function hasPerm(rows: readonly PermRow[] | null | undefined, key: OrgPerm): boolean {
@@ -85,7 +87,12 @@ export function hasPermIn(
   branchId: string,
 ): boolean {
   return Boolean(
-    rows?.some((r) => r.permission_key === key && (r.org_wide || r.branch_ids.includes(branchId))),
+    rows?.some(
+      (r) =>
+        r.permission_key === key &&
+        !r.denied_branch_ids?.includes(branchId) &&
+        (r.org_wide || r.branch_ids.includes(branchId)),
+    ),
   );
 }
 

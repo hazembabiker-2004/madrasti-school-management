@@ -4,6 +4,7 @@ import { Archive, Lock, Plus, Printer, RotateCcw, Save, Send, ShieldCheck } from
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { PrintFooter, PrintHeader } from "@/components/app/print";
 import { DistributionChart, PercentBar } from "@/components/app/report-ui";
 import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
 import { RequireOrg } from "@/components/org/RequireOrg";
@@ -31,10 +32,12 @@ import {
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { errorKey } from "@/lib/errors";
-import { fmtPercent, usePrefs } from "@/lib/prefs";
+import { fmtPercent, orgName as localizedOrgName, usePrefs } from "@/lib/prefs";
 import {
   ASSESSMENT_KINDS,
   assessmentActions,
+  canCreateAssessment,
+  canRecordAssessment,
   assessmentStatusVariant,
   bandVariant,
   dirtyScoreStudentIds,
@@ -55,17 +58,20 @@ import {
 import {
   archiveAssessment,
   approveAssessment,
+  assessmentTeacherOptions,
   assessmentsOptions,
   closeAssessment,
   correctScore,
   createAssessment,
+  ownPersonOptions,
   publishAssessment,
+  recordNotDeniedOptions,
   reopenAssessment,
   resultsOptions,
   saveScores,
   scoresOptions,
 } from "@/lib/grades-api";
-import { hasPerm, hasPermIn, ORG_PERMS } from "@/lib/org";
+import { ORG_PERMS, type OrgPerm } from "@/lib/org";
 import { branchesOptions } from "@/lib/org-api";
 import {
   enrollmentsOptions,
@@ -78,7 +84,7 @@ import {
   subjectsOptions,
   termsOptions,
 } from "@/lib/school-api";
-import { useOrgPerms } from "@/lib/session";
+import { useCtx, useOrgPerms } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/org/grades")({
@@ -90,18 +96,33 @@ const todayIso = () => new Date().toISOString().slice(0, 10);
 
 function GradesPage() {
   const { t } = useTranslation();
+  const { lang } = usePrefs();
   return (
     <RequireOrg
       title={t("grades.title")}
       subtitle={t("grades.subtitle")}
       perm={ORG_PERMS.gradesView}
     >
-      {(orgId) => <Grades orgId={orgId} />}
+      {(orgId, membership) => (
+        <Grades
+          orgId={orgId}
+          orgName={localizedOrgName(membership, lang)}
+          membershipId={membership.membership_id}
+        />
+      )}
     </RequireOrg>
   );
 }
 
-function Grades({ orgId }: { orgId: string }) {
+function Grades({
+  orgId,
+  orgName,
+  membershipId,
+}: {
+  orgId: string;
+  orgName: string;
+  membershipId: string;
+}) {
   const { t } = useTranslation();
   const [tab, setTab] = useState("entry");
   const [sectionId, setSectionId] = useState("");
@@ -125,6 +146,7 @@ function Grades({ orgId }: { orgId: string }) {
       <TabsContent value="entry">
         <Entry
           orgId={orgId}
+          membershipId={membershipId}
           sectionId={sectionId}
           setSectionId={setSectionId}
           termId={termId}
@@ -135,6 +157,7 @@ function Grades({ orgId }: { orgId: string }) {
       <TabsContent value="results">
         <Results
           orgId={orgId}
+          orgName={orgName}
           sectionId={sectionId}
           setSectionId={setSectionId}
           termId={termId}
@@ -283,12 +306,13 @@ function SectionTermPicker({
 
 function Entry({
   orgId,
+  membershipId,
   sectionId,
   setSectionId,
   termId,
   setTermId,
   onDirtyChange,
-}: PickerProps & { onDirtyChange: (dirty: boolean) => void }) {
+}: PickerProps & { membershipId: string; onDirtyChange: (dirty: boolean) => void }) {
   const { t } = useTranslation();
   const { lang } = usePrefs();
   const perms = useOrgPerms(orgId);
@@ -316,9 +340,10 @@ function Entry({
   const assessment = visibleAssessments.find((a) => a.id === assessmentId) ?? null;
   const scores = useQuery(scoresOptions(orgId, assessment?.id ?? null));
 
+  const hasAssessment = assessment !== null;
   const roster = useMemo(() => {
     const section = (names.sections.data ?? []).find((s) => s.id === sectionId);
-    if (!section || !assessment) return [];
+    if (!section || !hasAssessment) return [];
     const scoreByStudent = new Map((scores.data ?? []).map((s) => [s.student_id, s]));
     const enrolled = (enrollments.data ?? []).filter(
       (e) =>
@@ -336,12 +361,14 @@ function Entry({
         enrolled: enrolledIds.has(studentId),
       }))
       .sort((a, b) => studentName(a.studentId).localeCompare(studentName(b.studentId)));
-  }, [sectionId, assessment, enrollments.data, scores.data, names.sections.data, studentName]);
+  }, [sectionId, hasAssessment, enrollments.data, scores.data, names.sections.data, studentName]);
 
   const dirtyIds = dirtyScoreStudentIds(drafts, roster);
   const isDirty = dirtyIds.size > 0;
   const dirtyRef = useRef<ReadonlySet<string>>(dirtyIds);
-  dirtyRef.current = dirtyIds;
+  useEffect(() => {
+    dirtyRef.current = dirtyIds;
+  }, [dirtyIds]);
 
   // Refetches merge around unsaved edits instead of stomping them.
   useEffect(() => {
@@ -373,13 +400,36 @@ function Entry({
   };
 
   const section = (names.sections.data ?? []).find((s) => s.id === sectionId);
-  const branchId = section?.branch_id ?? "";
-  const canRecord =
-    hasPermIn(perms.rows, ORG_PERMS.gradesRecord, branchId) ||
-    hasPerm(perms.rows, ORG_PERMS.gradesRecord);
-  const canApprove = hasPermIn(perms.rows, ORG_PERMS.gradesApprove, branchId);
-  const canPublish = hasPermIn(perms.rows, ORG_PERMS.gradesPublish, branchId);
-  const canCorrect = hasPermIn(perms.rows, ORG_PERMS.gradesCorrect, branchId);
+  const branchId = assessment?.branch_id ?? section?.branch_id ?? "";
+  // Exact per-branch truth from my_permissions: branch_ids already
+  // excludes denied branches, unlike an org-wide grant flag (FE-G4-04).
+  const branchPerm = (key: OrgPerm) =>
+    Boolean(branchId) &&
+    perms.rows.some((row) => row.permission_key === key && row.branch_ids.includes(branchId));
+  const isTeacher = useQuery(assessmentTeacherOptions(orgId, assessment?.id ?? null));
+  const notDenied = useQuery(recordNotDeniedOptions(orgId, branchId));
+  const ownPerson = useQuery(ownPersonOptions(orgId, membershipId));
+  const selfStaff = (names.staff.data ?? []).find(
+    (member) =>
+      member.person_id === ownPerson.data &&
+      member.status === "active" &&
+      member.branch_id === branchId &&
+      branchId !== "",
+  );
+  const selfStaffInBranch = Boolean(selfStaff);
+  const canRecord = canRecordAssessment({
+    branchPerm: branchPerm(ORG_PERMS.gradesRecord),
+    anyPermNotDenied: notDenied.data ?? false,
+    isAssessmentTeacher: isTeacher.data ?? false,
+  });
+  const canCreate = canCreateAssessment({
+    branchPerm: branchPerm(ORG_PERMS.gradesRecord),
+    anyPermNotDenied: notDenied.data ?? false,
+    selfStaffInBranch,
+  });
+  const canApprove = branchPerm(ORG_PERMS.gradesApprove);
+  const canPublish = branchPerm(ORG_PERMS.gradesPublish);
+  const canCorrect = branchPerm(ORG_PERMS.gradesCorrect);
   const actions = assessment ? assessmentActions(assessment.status) : null;
   const editable = Boolean(assessment && actions?.canSave && canRecord);
   const maxScore = assessment?.max_score ?? 0;
@@ -481,7 +531,7 @@ function Entry({
           ]}
         />
         <div className="flex items-end">
-          <Button disabled={!canRecord || !sectionId || !termId} onClick={() => setCreating(true)}>
+          <Button disabled={!canCreate || !sectionId || !termId} onClick={() => setCreating(true)}>
             <Plus className="size-4" aria-hidden />
             {t("grades.newAssessment")}
           </Button>
@@ -524,6 +574,11 @@ function Entry({
             <EmptyState title={t("grades.emptyRoster")} hint={t("grades.emptyRosterHint")} />
           ) : (
             <>
+              {actions?.canSave && !canRecord && !isTeacher.isPending && !notDenied.isPending ? (
+                <Alert>
+                  <AlertDescription>{t("grades.recordForbidden")}</AlertDescription>
+                </Alert>
+              ) : null}
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant={assessmentStatusVariant(assessment.status)}>
                   {t(`grades.status.${assessment.status}`)}
@@ -881,6 +936,7 @@ function Entry({
           names={names}
           activeSubjects={activeSubjects}
           branchId={branchId}
+          selfTeacherId={branchPerm(ORG_PERMS.gradesRecord) ? null : (selfStaff?.id ?? null)}
           onClose={() => setCreating(false)}
           onDone={async (id) => {
             setCreating(false);
@@ -913,6 +969,7 @@ function CreateDialog({
   names,
   activeSubjects,
   branchId,
+  selfTeacherId,
   onClose,
   onDone,
   onError,
@@ -923,6 +980,8 @@ function CreateDialog({
   names: ReturnType<typeof useSchoolNames>;
   activeSubjects: { id: string; name: string }[];
   branchId: string;
+  /** Set on the self-teacher create path: the server only accepts self. */
+  selfTeacherId: string | null;
   onClose: () => void;
   onDone: (id: string) => Promise<void>;
   onError: (error: unknown) => void;
@@ -934,10 +993,13 @@ function CreateDialog({
   const [maxScore, setMaxScore] = useState("20");
   const [weight, setWeight] = useState("20");
   const [date, setDate] = useState(todayIso());
-  const [teacherId, setTeacherId] = useState("");
+  const [teacherId, setTeacherId] = useState(selfTeacherId ?? "");
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const activeStaff = (names.staff.data ?? []).filter(
-    (s) => s.status === "active" && (!s.branch_id || s.branch_id === branchId),
+    (s) =>
+      s.status === "active" &&
+      (!s.branch_id || s.branch_id === branchId) &&
+      (!selfTeacherId || s.id === selfTeacherId),
   );
   const mutation = useMutation({
     mutationFn: () =>
@@ -1021,7 +1083,7 @@ function CreateDialog({
             value={teacherId}
             onChange={setTeacherId}
             options={[
-              { value: "", label: t("grades.noTeacher") },
+              ...(selfTeacherId ? [] : [{ value: "", label: t("grades.noTeacher") }]),
               ...activeStaff.map((s) => ({ value: s.id, label: names.staffName(s.id) })),
             ]}
           />
@@ -1139,7 +1201,14 @@ function CorrectionDialog({
   );
 }
 
-function Results({ orgId, sectionId, setSectionId, termId, setTermId }: PickerProps) {
+function Results({
+  orgId,
+  orgName,
+  sectionId,
+  setSectionId,
+  termId,
+  setTermId,
+}: PickerProps & { orgName: string }) {
   const { t } = useTranslation();
   const { lang } = usePrefs();
   const names = useSchoolNames(orgId);
@@ -1149,6 +1218,12 @@ function Results({ orgId, sectionId, setSectionId, termId, setTermId }: PickerPr
   const ranked = useMemo(() => studentResults(results.data ?? []), [results.data]);
   const selected = ranked.find((r) => r.studentId === studentId) ?? null;
   const term = (names.terms.data ?? []).find((item) => item.id === termId);
+  const section = (names.sections.data ?? []).find((item) => item.id === sectionId);
+  const branchName =
+    (names.branches.data ?? []).find((branch) => branch.id === section?.branch_id)?.name ?? "";
+  const account = useCtx();
+  const issuedBy = account.data?.account?.display_name ?? account.data?.account?.email ?? undefined;
+  const printScope = [names.sectionLabel(sectionId), term?.name ?? ""].filter(Boolean).join(" · ");
 
   if (names.loading) return <LoadingState />;
   if (names.error) return <ErrorState title={t("grades.loadError")} />;
@@ -1176,7 +1251,13 @@ function Results({ orgId, sectionId, setSectionId, termId, setTermId }: PickerPr
           ]}
         />
         <div className="flex items-end gap-2">
-          <Button variant="outline" disabled={ranked.length === 0} onClick={() => window.print()}>
+          <Button
+            variant="outline"
+            disabled={
+              !sectionId || !termId || results.isLoading || results.isError || ranked.length === 0
+            }
+            onClick={() => window.print()}
+          >
             <Printer className="size-4" aria-hidden />
             {selected ? t("grades.print") : t("grades.printSection")}
           </Button>
@@ -1193,6 +1274,13 @@ function Results({ orgId, sectionId, setSectionId, termId, setTermId }: PickerPr
         <EmptyState title={t("grades.emptyResults")} hint={t("grades.emptyResultsHint")} />
       ) : selected ? (
         <div className="space-y-4 notebook-surface ledger-margin p-6">
+          <PrintHeader
+            title={t("grades.reportCard")}
+            organization={orgName}
+            branch={branchName}
+            scope={`${studentName(selected.studentId)} · ${printScope}`}
+            issuedBy={issuedBy}
+          />
           <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-4">
             <div>
               <h2 className="text-xl font-bold">{t("grades.reportCard")}</h2>
@@ -1257,9 +1345,17 @@ function Results({ orgId, sectionId, setSectionId, termId, setTermId }: PickerPr
             </TableBody>
           </Table>
           <p className="sign-line mt-10 text-xs text-muted-foreground">{t("common.signature")}</p>
+          <PrintFooter issuedBy={issuedBy} />
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="print-landscape space-y-3">
+          <PrintHeader
+            title={t("grades.resultsTitle")}
+            organization={orgName}
+            branch={branchName}
+            scope={printScope}
+            issuedBy={issuedBy}
+          />
           <h2 className="text-lg font-bold">
             {t("grades.resultsTitle")} · {names.sectionLabel(sectionId)} · {term?.name ?? ""}
           </h2>
@@ -1312,6 +1408,7 @@ function Results({ orgId, sectionId, setSectionId, termId, setTermId }: PickerPr
               </TableBody>
             </Table>
           </TableCard>
+          <PrintFooter issuedBy={issuedBy} />
         </div>
       )}
     </div>

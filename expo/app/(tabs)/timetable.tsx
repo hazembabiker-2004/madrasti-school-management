@@ -1,32 +1,69 @@
 import { useState } from "react";
 import { Text, View } from "react-native";
 
-import { Card, Chip, rtl, Screen, StateView, useMadrastiStyles } from "@/components/madrasti/ui";
-import { fetchSections, fetchSubjects, fetchTerms, fetchTimetable } from "@/lib/madrasti/api";
-import { t } from "@/lib/madrasti/i18n";
-import { dayName, formatNumber } from "@/lib/madrasti/logic";
+import {
+  Card,
+  Chip,
+  Field,
+  rtl,
+  Screen,
+  StateView,
+  useMadrastiStyles,
+} from "@/components/madrasti/ui";
+import {
+  fetchBranches,
+  fetchSections,
+  fetchSubjects,
+  fetchTeachers,
+  fetchTerms,
+  fetchTimetable,
+} from "@/lib/madrasti/api";
+import { t, type MessageKey } from "@/lib/madrasti/i18n";
+import { dayName, formatNumber, teacherLoadSummary, teacherWeek } from "@/lib/madrasti/logic";
 import { useSession } from "@/lib/madrasti/session";
 import { useAsync } from "@/lib/madrasti/use-async";
+
+const STAFF_TYPE_KEYS: Record<string, MessageKey> = {
+  teacher: "staffTypeTeacher",
+  employee: "staffTypeEmployee",
+  administrator: "staffTypeAdministrator",
+  other: "staffTypeOther",
+};
 
 export default function TimetableScreen() {
   const { org, locale, can } = useSession();
   const dir = rtl(locale);
   const styles = useMadrastiStyles();
   const orgId = org?.organization_id ?? "";
+  const [mode, setMode] = useState<"section" | "teacher">("section");
   const [sectionId, setSectionId] = useState("");
+  const [teacherId, setTeacherId] = useState("");
+  const [sectionQuery, setSectionQuery] = useState("");
+  const [teacherQuery, setTeacherQuery] = useState("");
   const [day, setDay] = useState(new Date().getDay());
+  const now = new Date();
+  const today = now.getDay();
+  // The teacher picker reads staff_members/persons, which RLS gates on
+  // staff.view (the web TeacherGrid contract). Without it the mode says so
+  // honestly instead of rendering an empty picker. There is no contract
+  // linking an auth account to a staff row (my_context exposes no
+  // person_id), so "my timetable" cannot be identified; the picker is the
+  // same contract the web uses.
+  const canViewTeachers = can("staff.view");
 
   const state = useAsync(async () => {
     if (!orgId) return null;
-    const [terms, sections, subjects] = await Promise.all([
+    const [terms, sections, subjects, teachers, branches] = await Promise.all([
       fetchTerms(orgId),
       fetchSections(orgId),
       fetchSubjects(orgId),
+      canViewTeachers ? fetchTeachers(orgId) : Promise.resolve([]),
+      fetchBranches(orgId).catch(() => []),
     ]);
     const term = terms.find((row) => row.status === "active") ?? terms[0];
     const entries = term ? await fetchTimetable(orgId, term.id) : [];
-    return { sections, subjects, entries };
-  }, [orgId]);
+    return { term: term ?? null, sections, subjects, teachers, branches, entries };
+  }, [orgId, canViewTeachers]);
 
   if (!can("timetable.view")) {
     return (
@@ -36,62 +73,228 @@ export default function TimetableScreen() {
     );
   }
 
-  const lessons = (state.data?.entries ?? [])
+  const entries = state.data?.entries ?? [];
+  const lessons = entries
     .filter((entry) => entry.day_of_week === day)
     .filter((entry) => !sectionId || entry.class_section_id === sectionId)
     .sort((a, b) => a.period - b.period);
+  const week = teacherWeek(entries, teacherId);
+  const load = teacherLoadSummary(
+    entries,
+    teacherId,
+    today,
+    now.getHours() * 60 + now.getMinutes(),
+  );
+  const subjectName = (id: string) =>
+    state.data?.subjects.find((s) => s.id === id)?.name ?? id.slice(0, 6);
+  const sectionName = (id: string) => state.data?.sections.find((s) => s.id === id)?.name ?? "";
+  const branchName = (id: string | null) =>
+    id ? (state.data?.branches.find((b) => b.id === id)?.name ?? "") : t(locale, "orgWide");
+  // Friday/Saturday chips only when the term actually teaches then
+  // (or today is one of them), mirroring the web weekend toggle.
+  const weekendTaught = entries.some((entry) => entry.day_of_week >= 5);
+  const visibleDays = weekendTaught || day >= 5 ? [0, 1, 2, 3, 4, 5, 6] : [0, 1, 2, 3, 4];
+  const visibleSections = (state.data?.sections ?? []).filter(
+    (section) =>
+      section.id === sectionId ||
+      section.name.toLowerCase().includes(sectionQuery.trim().toLowerCase()),
+  );
+  const visibleTeachers = (state.data?.teachers ?? [])
+    .filter(
+      (teacher) =>
+        teacher.status === "active" ||
+        entries.some((entry) => entry.teacher_staff_id === teacher.id),
+    )
+    .filter(
+      (teacher) =>
+        teacher.id === teacherId ||
+        teacher.name.toLowerCase().includes(teacherQuery.trim().toLowerCase()),
+    );
+  const teacherLabel = (teacher: (typeof visibleTeachers)[number]) =>
+    [
+      teacher.name,
+      t(locale, STAFF_TYPE_KEYS[teacher.staffType] ?? "staffTypeOther"),
+      branchName(teacher.branchId),
+    ]
+      .filter(Boolean)
+      .join(" · ");
 
   return (
     <Screen locale={locale} title={t(locale, "timetable")}>
       {state.loading ? <StateView locale={locale} kind="loading" /> : null}
       {state.error ? <StateView locale={locale} kind="error" onRetry={state.reload} /> : null}
-      {state.data ? (
+      {state.data && !state.data.term ? (
+        <StateView locale={locale} kind="empty" message={t(locale, "noTerm")} />
+      ) : null}
+      {state.data?.term ? (
         <>
+          <Text style={[styles.muted, dir.align]}>
+            {t(locale, "term")}: {state.data.term.name}
+          </Text>
           <Card>
-            <Text style={[styles.strong, dir.align]}>{t(locale, "section")}</Text>
             <View style={[dir.row, styles.rowWrap]}>
               <Chip
-                label={t(locale, "all")}
-                selected={!sectionId}
-                onPress={() => setSectionId("")}
+                label={t(locale, "bySection")}
+                selected={mode === "section"}
+                onPress={() => setMode("section")}
               />
-              {state.data.sections.map((section) => (
-                <Chip
-                  key={section.id}
-                  label={section.name}
-                  selected={sectionId === section.id}
-                  onPress={() => setSectionId(section.id)}
-                />
-              ))}
+              <Chip
+                label={t(locale, "byTeacher")}
+                selected={mode === "teacher"}
+                onPress={() => setMode("teacher")}
+              />
             </View>
-            <View style={[dir.row, styles.rowWrap]}>
-              {[0, 1, 2, 3, 4, 5, 6].map((value) => (
-                <Chip
-                  key={value}
-                  label={dayName(value, locale)}
-                  selected={day === value}
-                  onPress={() => setDay(value)}
-                />
+            {mode === "section" ? (
+              <>
+                <Text style={[styles.strong, dir.align]}>{t(locale, "section")}</Text>
+                {state.data.sections.length > 12 || sectionQuery ? (
+                  <Field
+                    label={t(locale, "searchSections")}
+                    value={sectionQuery}
+                    onChangeText={setSectionQuery}
+                    locale={locale}
+                  />
+                ) : null}
+                <View style={[dir.row, styles.rowWrap]}>
+                  <Chip
+                    label={t(locale, "all")}
+                    selected={!sectionId}
+                    onPress={() => setSectionId("")}
+                  />
+                  {visibleSections.map((section) => (
+                    <Chip
+                      key={section.id}
+                      label={
+                        section.branch_id
+                          ? `${section.name} · ${branchName(section.branch_id)}`
+                          : section.name
+                      }
+                      selected={sectionId === section.id}
+                      onPress={() => setSectionId(section.id)}
+                    />
+                  ))}
+                </View>
+                <View style={[dir.row, styles.rowWrap]}>
+                  {visibleDays.map((value) => (
+                    <Chip
+                      key={value}
+                      label={dayName(value, locale)}
+                      selected={day === value}
+                      onPress={() => setDay(value)}
+                    />
+                  ))}
+                </View>
+              </>
+            ) : !canViewTeachers ? (
+              <StateView locale={locale} kind="denied" message={t(locale, "teacherUnavailable")} />
+            ) : (
+              <>
+                <Text style={[styles.strong, dir.align]}>{t(locale, "teacher")}</Text>
+                {state.data.teachers.length > 12 || teacherQuery ? (
+                  <Field
+                    label={t(locale, "searchTeachers")}
+                    value={teacherQuery}
+                    onChangeText={setTeacherQuery}
+                    locale={locale}
+                  />
+                ) : null}
+                <View style={[dir.row, styles.rowWrap]}>
+                  {visibleTeachers.map((teacher) => (
+                    <Chip
+                      key={teacher.id}
+                      label={teacherLabel(teacher)}
+                      selected={teacherId === teacher.id}
+                      onPress={() => setTeacherId(teacher.id)}
+                    />
+                  ))}
+                </View>
+              </>
+            )}
+          </Card>
+          {mode === "section" ? (
+            <Card>
+              <Text style={[styles.strong, dir.align]}>{dayName(day, locale)}</Text>
+              {lessons.length === 0 ? <StateView locale={locale} kind="empty" /> : null}
+              {lessons.map((lesson) => (
+                <View key={lesson.id} style={[dir.row, { justifyContent: "space-between" }]}>
+                  <Text style={[styles.strong, dir.align]}>
+                    {t(locale, "period")} {formatNumber(lesson.period, locale)} ·{" "}
+                    {subjectName(lesson.subject_id)}
+                  </Text>
+                  <Text style={styles.muted}>
+                    {sectionName(lesson.class_section_id)}
+                    {lesson.starts_at ? ` · ${lesson.starts_at.slice(0, 5)}` : ""}
+                  </Text>
+                </View>
               ))}
-            </View>
-          </Card>
-          <Card>
-            <Text style={[styles.strong, dir.align]}>{dayName(day, locale)}</Text>
-            {lessons.length === 0 ? <StateView locale={locale} kind="empty" /> : null}
-            {lessons.map((lesson) => (
-              <View key={lesson.id} style={[dir.row, { justifyContent: "space-between" }]}>
-                <Text style={[styles.strong, dir.align]}>
-                  {t(locale, "period")} {formatNumber(lesson.period, locale)} ·{" "}
-                  {state.data?.subjects.find((s) => s.id === lesson.subject_id)?.name ??
-                    lesson.subject_id.slice(0, 6)}
-                </Text>
-                <Text style={styles.muted}>
-                  {state.data?.sections.find((s) => s.id === lesson.class_section_id)?.name ?? ""}
-                  {lesson.starts_at ? ` · ${lesson.starts_at.slice(0, 5)}` : ""}
-                </Text>
-              </View>
-            ))}
-          </Card>
+            </Card>
+          ) : canViewTeachers ? (
+            <Card>
+              {!teacherId ? (
+                <StateView locale={locale} kind="empty" message={t(locale, "chooseTeacher")} />
+              ) : week.length === 0 ? (
+                <StateView locale={locale} kind="empty" />
+              ) : (
+                <>
+                  <Text style={[styles.strong, dir.align]}>
+                    {t(locale, "weeklyLoad")}: {formatNumber(load.total, locale)}{" "}
+                    {t(locale, "lessonsCount")} · {t(locale, "freePeriods")}:{" "}
+                    {formatNumber(load.freePeriods, locale)}
+                  </Text>
+                  <Text style={[styles.muted, dir.align]}>
+                    {load.next
+                      ? `${t(locale, "nextLesson")}: ${subjectName(load.next.subject_id)} · ${dayName(load.next.day_of_week, locale)} · ${t(locale, "period")} ${formatNumber(load.next.period, locale)}`
+                      : t(locale, "noNextLesson")}
+                  </Text>
+                  {load.duplicates.length > 0 ? (
+                    <Text accessibilityRole="alert" style={[styles.muted, dir.align]}>
+                      {t(locale, "duplicateLessons")}:{" "}
+                      {load.duplicates
+                        .map(
+                          (slot) =>
+                            `${dayName(slot.day, locale)} · ${t(locale, "period")} ${formatNumber(slot.period, locale)} ×${formatNumber(slot.count, locale)}`,
+                        )
+                        .join("، ")}
+                    </Text>
+                  ) : null}
+                  {load.gaps.length > 0 ? (
+                    <Text style={[styles.muted, dir.align]}>
+                      {t(locale, "gaps")}:{" "}
+                      {load.gaps
+                        .map(
+                          (gap) =>
+                            `${dayName(gap.day, locale)}: ${gap.periods.map((period) => formatNumber(period, locale)).join("، ")}`,
+                        )
+                        .join(" · ")}
+                    </Text>
+                  ) : null}
+                  {week.map((group) => (
+                    <View key={group.day} style={{ gap: 6 }}>
+                      <Text style={[styles.strong, dir.align]}>
+                        {dayName(group.day, locale)}
+                        {group.day === today ? ` · ${t(locale, "today")}` : ""}
+                      </Text>
+                      {group.lessons.map((lesson) => (
+                        <View
+                          key={lesson.id}
+                          style={[dir.row, { justifyContent: "space-between" }]}
+                        >
+                          <Text style={[styles.strong, dir.align]}>
+                            {t(locale, "period")} {formatNumber(lesson.period, locale)} ·{" "}
+                            {subjectName(lesson.subject_id)}
+                          </Text>
+                          <Text style={styles.muted}>
+                            {sectionName(lesson.class_section_id)}
+                            {lesson.starts_at ? ` · ${lesson.starts_at.slice(0, 5)}` : ""}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  ))}
+                </>
+              )}
+            </Card>
+          ) : null}
         </>
       ) : null}
     </Screen>

@@ -141,27 +141,11 @@ describe("responsive register shell", () => {
   it("mounts the drawer only while open and closes it on Escape/navigation", () => {
     expect(shell).toContain("{drawerOpen ? (");
     expect(shell).toContain('event.key === "Escape"');
-    expect(shell).toContain("useEffect(() => setDrawerOpen(false), [pathname])");
+    expect(shell).toContain("if (drawerPathname !== pathname)");
     expect(shell).toContain("aria-expanded={drawerOpen}");
     expect(shell).not.toContain("aria-hidden={!drawerOpen}");
     expect(shell).toContain("w-[min(19rem,88vw)]");
     expect(shell).toContain("start-0");
-  });
-
-  it("treats the drawer as a modal: focus trap, focus return, breakpoint close", () => {
-    expect(shell).toContain('role="dialog"');
-    expect(shell).toContain('aria-modal="true"');
-    // Tab wraps inside the drawer instead of reaching the covered page.
-    expect(shell).toContain('event.key !== "Tab"');
-    expect(shell).toContain("last.focus()");
-    expect(shell).toContain("first.focus()");
-    // Closing returns focus to the index button that opened it.
-    expect(shell).toContain("drawerTriggerRef.current?.focus()");
-    expect(shell.match(/onClick=\{openDrawer\}/g)).toHaveLength(2);
-    // The backdrop is pointer-only; keyboard users use Escape/close.
-    expect(shell).toContain("tabIndex={-1}");
-    // Widening past the drawer breakpoint closes it and frees scroll.
-    expect(shell).toContain('matchMedia("(min-width: 1024px)")');
   });
 
   it("keeps short thumb labels and index names in both locales", () => {
@@ -176,5 +160,56 @@ describe("responsive register shell", () => {
     expect(ar.nav.index).toBe("فهرس الدفتر");
     expect(read("src/components/app/Brand.tsx")).toContain("hideTextOnTablet");
     expect(read("src/routes/org/grades.tsx")).toContain("<Table stickyFirstColumn>");
+  });
+});
+
+describe("index drawer focus trap", () => {
+  it("cycles Tab inside the drawer and never into the dimmed sheet", async () => {
+    const { trapTabWithin } = await import("@/lib/focus-trap");
+    const { container } = render(
+      <div>
+        <button type="button">outside</button>
+        <aside aria-label="drawer">
+          <button type="button">close</button>
+          <a href="/org/students">students</a>
+          <button type="button">last</button>
+        </aside>
+      </div>,
+    );
+    const drawer = container.querySelector("aside") as HTMLElement;
+    const [outside, close, , last] = Array.from(
+      container.querySelectorAll<HTMLElement>("button, a"),
+    ) as [HTMLElement, HTMLElement, HTMLElement, HTMLElement];
+    const tab = (shiftKey = false) =>
+      new KeyboardEvent("keydown", { key: "Tab", shiftKey, cancelable: true });
+
+    last.focus();
+    const forward = tab();
+    expect(trapTabWithin(forward, drawer)).toBe(true);
+    expect(forward.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(close);
+
+    const backward = tab(true);
+    expect(trapTabWithin(backward, drawer)).toBe(true);
+    expect(document.activeElement).toBe(last);
+
+    outside.focus();
+    expect(trapTabWithin(tab(), drawer)).toBe(true);
+    expect(document.activeElement).toBe(close);
+
+    close.focus();
+    const middle = tab();
+    expect(trapTabWithin(middle, drawer)).toBe(false);
+    expect(middle.defaultPrevented).toBe(false);
+  });
+
+  it("shell wires the trap, focus return and desktop-band close", () => {
+    const shell = read("src/components/app/AppShell.tsx");
+    expect(shell).toContain("trapTabWithin(event, drawerRef.current)");
+    expect(shell).toContain('role="dialog"');
+    expect(shell).toContain('aria-modal="true"');
+    expect(shell).toContain("openerRef.current?.focus()");
+    expect(shell).toContain('window.matchMedia("(min-width: 1024px)")');
+    expect(shell).toContain("inert={drawerOpen}");
   });
 });

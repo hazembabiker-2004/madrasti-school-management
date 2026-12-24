@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import { errorKey } from "@/lib/errors";
 import {
   assessmentActions,
+  canCreateAssessment,
+  canRecordAssessment,
   dirtyScoreStudentIds,
   draftErrors,
   entryTotals,
@@ -213,5 +215,49 @@ describe("grades entry logic", () => {
       { studentId: "b", status: null, score: "", note: "" },
       { studentId: "c", status: null, score: "", note: "" },
     ]);
+  });
+});
+
+describe("canRecord branch/teacher contract (FE-G4-04)", () => {
+  it("rejects a record holder from another branch who is not the teacher", () => {
+    expect(
+      canRecordAssessment({
+        branchPerm: false,
+        anyPermNotDenied: true,
+        isAssessmentTeacher: false,
+      }),
+    ).toBe(false);
+  });
+  it("allows the branch record holder and the assessment teacher", () => {
+    expect(
+      canRecordAssessment({
+        branchPerm: true,
+        anyPermNotDenied: false,
+        isAssessmentTeacher: false,
+      }),
+    ).toBe(true);
+    expect(
+      canRecordAssessment({ branchPerm: false, anyPermNotDenied: true, isAssessmentTeacher: true }),
+    ).toBe(true);
+  });
+  it("a branch deny stops the teacher path", () => {
+    expect(
+      canRecordAssessment({
+        branchPerm: false,
+        anyPermNotDenied: false,
+        isAssessmentTeacher: true,
+      }),
+    ).toBe(false);
+  });
+  it("creation needs the branch perm or self as staff of that branch", () => {
+    expect(
+      canCreateAssessment({ branchPerm: false, anyPermNotDenied: true, selfStaffInBranch: false }),
+    ).toBe(false);
+    expect(
+      canCreateAssessment({ branchPerm: false, anyPermNotDenied: true, selfStaffInBranch: true }),
+    ).toBe(true);
+    expect(
+      canCreateAssessment({ branchPerm: true, anyPermNotDenied: false, selfStaffInBranch: false }),
+    ).toBe(true);
   });
 });

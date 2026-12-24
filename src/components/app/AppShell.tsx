@@ -1,7 +1,7 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
   Award,
-  BarChart3,
+  ChartNoAxesColumn,
   Bell,
   BookOpen,
   Building2,
@@ -35,14 +35,23 @@ import { useTranslation } from "react-i18next";
 import { Brand } from "@/components/app/Brand";
 import { CommandSearch } from "@/components/app/CommandSearch";
 import { NotificationCenter } from "@/components/app/NotificationCenter";
+import { PrintFooter, PrintHeader } from "@/components/app/print";
 import { OrgSwitcher } from "@/components/org/OrgSwitcher";
 import { Button } from "@/components/ui/button";
-import { usePrefs } from "@/lib/prefs";
+import { useCurrentOrg } from "@/lib/current-org";
+import { orgName, usePrefs } from "@/lib/prefs";
 import { hasPlatformPerm, PLATFORM_PERMS } from "@/lib/platform";
 import { useCtx, useSignOut } from "@/lib/session";
+import { trapTabWithin } from "@/lib/focus-trap";
 import { cn } from "@/lib/utils";
 
 type NavItem = { to: string; key: string; shortKey?: string; icon: typeof LayoutDashboard };
+
+// Set when a drawer link is followed: the shell remounts with the new
+// route, so the closing shell cannot move focus itself -- the next
+// shell consumes this flag and focuses its main landmark instead of
+// leaving focus on <body> where the unmounted link was.
+const FOCUS_MAIN_AFTER_DRAWER_NAV = "madrasti.focusMainAfterDrawerNav";
 type NavGroup = { key: string; items: NavItem[] };
 
 function isActive(item: NavItem, pathname: string) {
@@ -80,68 +89,93 @@ export function AppShell({
   children: ReactNode;
 }) {
   const { t } = useTranslation();
-  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const routerPathname: unknown = useRouterState({ select: (s) => s.location.pathname });
+  const pathname = typeof routerPathname === "string" ? routerPathname : "";
   const { lang, theme, setLang, setTheme } = usePrefs();
   const signOut = useSignOut();
   const ctx = useCtx();
+  const { membership } = useCurrentOrg();
   const perms = ctx.data?.platform_permissions;
+  const issuedBy = ctx.data?.account?.display_name ?? ctx.data?.account?.email ?? undefined;
+  const onPlatformSurface =
+    typeof pathname === "string" && (pathname.startsWith("/platform") || pathname === "/setup");
+  const printOrganization =
+    !onPlatformSurface && membership ? orgName(membership, lang) : t("common.appName");
+  const printScope = subtitle ?? t(onPlatformSurface ? "nav.platform" : "nav.organization");
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const drawerRef = useRef<HTMLElement | null>(null);
-  const drawerTriggerRef = useRef<HTMLElement | null>(null);
-
-  // The drawer is a modal sheet: remember which index button opened
-  // it so focus returns there on close, trap Tab inside it while it
-  // covers the page, lock body scroll, and close on Escape,
-  // navigation, or widening past the drawer breakpoint (where the
-  // in-flow index takes over and a stuck scroll lock would strand
-  // the page). Mounted only while open, so its links can never be
-  // tabbed to while hidden.
+  const drawerRef = useRef<HTMLElement>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
+  const wasOpenRef = useRef(false);
+  // Why the drawer closed decides where focus lands: Escape/close/
+  // backdrop return to the opener, navigation moves to the new page's
+  // main landmark, and growing into the desktop band (where both
+  // openers are display:none) moves to main instead of dropping
+  // focus to <body> through a hidden button.
+  const [closeReason, setCloseReason] = useState<"opener" | "navigation" | "resize">("opener");
   const openDrawer = (event: { currentTarget: HTMLElement }) => {
-    drawerTriggerRef.current = event.currentTarget;
+    openerRef.current = event.currentTarget;
+    setCloseReason("opener");
     setDrawerOpen(true);
   };
-  const closeDrawer = () => {
+  const [drawerPathname, setDrawerPathname] = useState(pathname);
+  if (drawerPathname !== pathname) {
+    setDrawerPathname(pathname);
+    if (drawerOpen) setCloseReason("navigation");
     setDrawerOpen(false);
-    drawerTriggerRef.current?.focus();
-  };
-  useEffect(() => setDrawerOpen(false), [pathname]);
+  }
+
+  // Close the index drawer on navigation and on Escape, and lock body
+  // scroll while it is open so the sheet behind it does not drift
+  // under the thumb. The drawer is only mounted while open, so its
+  // links can never be tabbed to while hidden. While open it is
+  // modal: Tab cycles inside it, every region behind it (skip link,
+  // rail, header, main, thumb bar) is inert and aria-hidden, and
+  // closing returns focus by cause (opener / new page / desktop
+  // band). Growing to the desktop band closes it too, so the scroll
+  // lock can never outlive the hidden drawer.
   useEffect(() => {
-    if (!drawerOpen) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setDrawerOpen(false);
-        drawerTriggerRef.current?.focus();
+    if (!drawerOpen) {
+      if (sessionStorage.getItem(FOCUS_MAIN_AFTER_DRAWER_NAV)) {
+        sessionStorage.removeItem(FOCUS_MAIN_AFTER_DRAWER_NAV);
+        document.getElementById("main-content")?.focus();
+        wasOpenRef.current = false;
         return;
       }
-      if (event.key !== "Tab" || !drawerRef.current) return;
-      const focusable = drawerRef.current.querySelectorAll<HTMLElement>(
-        'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      );
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (!first || !last) return;
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
+      if (wasOpenRef.current) {
+        wasOpenRef.current = false;
+        const reason = closeReason;
+        const opener = openerRef.current;
+        if (reason === "opener" && opener?.isConnected && opener.getClientRects().length > 0) {
+          openerRef.current?.focus();
+        } else {
+          document.getElementById("main-content")?.focus();
+        }
+      }
+      return;
+    }
+    wasOpenRef.current = true;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setDrawerOpen(false);
+      else if (event.key === "Tab" && drawerRef.current) trapTabWithin(event, drawerRef.current);
+    };
+    const desktop = window.matchMedia("(min-width: 1024px)");
+    const onBand = () => {
+      if (desktop.matches) {
+        setCloseReason("resize");
+        setDrawerOpen(false);
       }
     };
-    const wide = window.matchMedia("(min-width: 1024px)");
-    const onWide = () => {
-      if (wide.matches) setDrawerOpen(false);
-    };
+    onBand();
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     window.addEventListener("keydown", onKey);
-    wide.addEventListener("change", onWide);
+    desktop.addEventListener("change", onBand);
     return () => {
       document.body.style.overflow = previousOverflow;
       window.removeEventListener("keydown", onKey);
-      wide.removeEventListener("change", onWide);
+      desktop.removeEventListener("change", onBand);
     };
-  }, [drawerOpen]);
+  }, [drawerOpen, closeReason]);
   const overviewNav: NavItem[] = [
     {
       to: "/dashboard",
@@ -191,7 +225,7 @@ export function AppShell({
         { to: "/org/grades", key: "nav.grades", icon: Award },
         { to: "/org/timetable", key: "nav.timetable", icon: CalendarDays },
         { to: "/org/fees", key: "nav.fees", shortKey: "nav.feesShort", icon: Wallet },
-        { to: "/org/reports", key: "nav.reports", icon: BarChart3 },
+        { to: "/org/reports", key: "nav.reports", icon: ChartNoAxesColumn },
         { to: "/org/notifications", key: "nav.notifications", icon: Bell },
         { to: "/org/registration", key: "nav.registration", icon: Hash },
         { to: "/org/subscription", key: "nav.subscription", icon: CreditCard },
@@ -217,13 +251,19 @@ export function AppShell({
     <div className="min-h-dvh overflow-x-clip bg-background text-foreground md:grid md:grid-cols-[4.75rem_minmax(0,1fr)] lg:grid-cols-[17rem_minmax(0,1fr)] print:block">
       <a
         href="#main-content"
+        aria-hidden={drawerOpen || undefined}
+        inert={drawerOpen}
         className="sr-only focus:not-sr-only focus:absolute focus:start-4 focus:top-4 focus:z-50 focus:inline-flex focus:min-h-11 focus:items-center focus:rounded-lg focus:bg-primary focus:px-4 focus:py-2 focus:font-semibold focus:text-primary-foreground"
       >
         {t("common.skipToContent")}
       </a>
 
       {/* Tablet icon rail / desktop index (in flow from md up). */}
-      <aside className="sticky top-0 hidden h-dvh min-w-0 flex-col border-e border-sidebar-border bg-sidebar text-sidebar-foreground md:flex print:hidden">
+      <aside
+        aria-hidden={drawerOpen || undefined}
+        inert={drawerOpen}
+        className="sticky top-0 hidden h-dvh min-w-0 flex-col border-e border-sidebar-border bg-sidebar text-sidebar-foreground md:flex print:hidden"
+      >
         <SidebarBody groups={groups} pathname={pathname} variant="rail-or-full" />
       </aside>
 
@@ -231,15 +271,14 @@ export function AppShell({
           the sheet. Mounted only while open. */}
       {drawerOpen ? (
         <>
-          <button
-            type="button"
-            aria-label={t("common.close")}
-            tabIndex={-1}
-            onClick={closeDrawer}
+          <div
+            aria-hidden="true"
+            onClick={() => setDrawerOpen(false)}
             className="fixed inset-0 z-30 bg-foreground/50 lg:hidden print:hidden"
           />
           <aside
             ref={drawerRef}
+            id="madrasti-index-drawer"
             role="dialog"
             aria-modal="true"
             aria-label={t("nav.index")}
@@ -249,25 +288,26 @@ export function AppShell({
               groups={groups}
               pathname={pathname}
               variant="drawer"
-              onClose={closeDrawer}
+              onClose={() => setDrawerOpen(false)}
             />
           </aside>
         </>
       ) : null}
 
-      <div className="min-w-0">
+      <div className="min-w-0" aria-hidden={drawerOpen || undefined} inert={drawerOpen}>
         <header className="pt-safe sticky top-0 z-20 flex items-center gap-1.5 border-b bg-background px-3 pb-3 sm:gap-2 sm:px-6 print:hidden">
           <Button
             variant="ghost"
             size="icon"
             aria-label={t("nav.index")}
             aria-expanded={drawerOpen}
+            aria-controls="madrasti-index-drawer"
             onClick={openDrawer}
             className="size-11 shrink-0 lg:hidden"
           >
             <Menu className="size-5" aria-hidden />
           </Button>
-          <CommandSearch />
+          <CommandSearch disabled={drawerOpen} />
           <div className="ms-auto flex shrink-0 items-center gap-0.5 sm:gap-1">
             <NotificationCenter />
             <Button
@@ -310,13 +350,21 @@ export function AppShell({
           tabIndex={-1}
           className="mx-auto w-full min-w-0 max-w-6xl scroll-mt-24 px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-5 outline-none sm:px-6 sm:pt-8 md:pb-10 lg:pb-12 print:max-w-none print:px-0 print:pb-0"
         >
-          <div className="double-rule mb-6 pb-4 print:mb-4">
+          <div className="double-rule mb-6 pb-4 print:hidden">
             <h1 className="text-2xl font-bold leading-tight sm:text-3xl">{title}</h1>
             {subtitle ? (
               <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">{subtitle}</p>
             ) : null}
           </div>
+          <PrintHeader
+            shell
+            title={title}
+            organization={printOrganization}
+            scope={printScope}
+            issuedBy={issuedBy}
+          />
           {children}
+          <PrintFooter shell issuedBy={issuedBy} />
         </main>
       </div>
 
@@ -324,6 +372,8 @@ export function AppShell({
           primary destinations within reach and the index at the end. */}
       <nav
         aria-label={t("nav.primary")}
+        aria-hidden={drawerOpen || undefined}
+        inert={drawerOpen}
         className="fixed inset-x-0 bottom-0 z-20 border-t-2 border-brass/60 bg-sidebar pb-[env(safe-area-inset-bottom)] text-sidebar-foreground md:hidden print:hidden"
       >
         <ul className="mx-auto flex max-w-md items-stretch px-1">
@@ -355,6 +405,7 @@ export function AppShell({
               type="button"
               aria-label={t("nav.index")}
               aria-expanded={drawerOpen}
+              aria-controls="madrasti-index-drawer"
               onClick={openDrawer}
               className="flex min-h-14 w-full flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1.5 text-[11px] font-medium leading-4 text-sidebar-foreground/80 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring active:bg-sidebar-accent/60 motion-reduce:transition-none"
             >
@@ -435,6 +486,7 @@ function SidebarBody({
                   pathname={pathname}
                   label={t(item.key)}
                   rail={!drawer}
+                  drawer={drawer}
                 />
               ))}
             </ul>
@@ -458,11 +510,13 @@ function NavLink({
   pathname,
   label,
   rail,
+  drawer,
 }: {
   item: NavItem;
   pathname: string;
   label: string;
   rail: boolean;
+  drawer: boolean;
 }) {
   const active = isActive(item, pathname);
   const Icon = item.icon;
@@ -470,6 +524,9 @@ function NavLink({
     <li>
       <Link
         to={item.to}
+        onClick={
+          drawer ? () => sessionStorage.setItem(FOCUS_MAIN_AFTER_DRAWER_NAV, "1") : undefined
+        }
         aria-current={active ? "page" : undefined}
         aria-label={label}
         title={label}

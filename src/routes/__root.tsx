@@ -96,10 +96,17 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   errorComponent: ErrorComponent,
 });
 
+// Applied before first paint so a saved English/dark preference never
+// flashes Arabic/light while SSR hydrates. Mirrors usePrefs.hydrate:
+// same storage keys, same system-scheme fallback, storage failures
+// ignored. The React store re-applies the identical values on mount.
+const PREFS_BOOT_SCRIPT = `(function(){try{var lang=localStorage.getItem("madrasti.lang")==="en"?"en":"ar";var saved=localStorage.getItem("madrasti.theme");var dark=saved==="dark"||(saved!=="light"&&window.matchMedia("(prefers-color-scheme: dark)").matches);var root=document.documentElement;root.lang=lang;root.dir=lang==="ar"?"rtl":"ltr";root.classList.toggle("dark",dark);root.style.colorScheme=dark?"dark":"light";}catch(e){}})();`;
+
 function RootShell({ children }: { children: ReactNode }) {
   return (
-    <html lang="ar" dir="rtl">
+    <html lang="ar" dir="rtl" suppressHydrationWarning>
       <head>
+        <script dangerouslySetInnerHTML={{ __html: PREFS_BOOT_SCRIPT }} />
         <HeadContent />
       </head>
       <body>

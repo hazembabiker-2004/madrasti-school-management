@@ -1,3 +1,4 @@
-// lovable-skill: supabase-auth-expo@1. A newer skill release replaces this file; extend behavior in app code.
-
+// Token provider for the generated api-contract client (lib/api.gen.ts
+// imports getAccessToken from here). Backed by the canonical Supabase
+// client through ./supabase-auth; never construct a second client.
 export { getAccessToken } from "./supabase-auth";

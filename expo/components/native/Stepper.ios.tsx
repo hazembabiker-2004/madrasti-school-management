@@ -13,6 +13,7 @@ import {
 } from "@expo/ui/swift-ui/modifiers";
 
 import { tick } from "@/lib/haptics";
+import { useReduceMotion } from "@/lib/motion";
 import { useThemeColors } from "@/lib/theme";
 
 import { NativeHost } from "./NativeHost";
@@ -30,6 +31,7 @@ export function Stepper({
   format = String,
 }: StepperProps) {
   const c = useThemeColors();
+  const reduceMotion = useReduceMotion();
   const shown = format(value);
   return (
     <NativeHost matchContents={{ vertical: true }} style={{ width: "100%" }}>
@@ -56,8 +58,9 @@ export function Stepper({
             font({ size: 17, weight: "semibold" }),
             foregroundStyle(c.foreground),
             monospacedDigit(),
-            contentTransition("numericText"),
-            animation(Animation.snappy(), value),
+            ...(reduceMotion
+              ? []
+              : [contentTransition("numericText"), animation(Animation.snappy(), value)]),
           ]}
         >
           {shown}

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import {
-  AlertTriangle,
+  TriangleAlert,
   BadgePercent,
   Ban,
   FileText,
@@ -22,6 +22,7 @@ import {
   SemanticProgress,
   type ChartTone,
 } from "@/components/app/charts";
+import { PrintFooter, PrintHeader } from "@/components/app/print";
 import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
 import { RequireOrg } from "@/components/org/RequireOrg";
 import { ConfirmAction } from "@/components/org/shared";
@@ -66,6 +67,7 @@ import {
   linesSubtotal,
   PAYMENT_METHODS,
   splitInstallments,
+  statementBalance,
   studentBalances,
   validateDiscount,
   validateFeeItem,
@@ -106,8 +108,8 @@ import {
   termsOptions,
   yearsOptions,
 } from "@/lib/school-api";
-import { fmtPercent } from "@/lib/prefs";
-import { useOrgPerms } from "@/lib/session";
+import { fmtDate, fmtPercent, orgName as localizedOrgName, usePrefs } from "@/lib/prefs";
+import { useCtx, useOrgPerms } from "@/lib/session";
 
 export const Route = createFileRoute("/org/fees")({
   head: () => ({ meta: [{ title: "الرسوم والمالية | مدرستي" }] }),
@@ -116,19 +118,23 @@ export const Route = createFileRoute("/org/fees")({
 
 function FeesPage() {
   const { t } = useTranslation();
+  const { lang } = usePrefs();
   return (
     <RequireOrg
       title={t("finance.title")}
       subtitle={t("finance.subtitle")}
       perm={ORG_PERMS.financeView}
     >
-      {(orgId) => <Fees orgId={orgId} />}
+      {(orgId, membership) => <Fees orgId={orgId} orgName={localizedOrgName(membership, lang)} />}
     </RequireOrg>
   );
 }
 
 type Ctx = {
   orgId: string;
+  orgName: string;
+  yearName: string;
+  issuedBy?: string | undefined;
   currency: string;
   locale: string;
   today: string;
@@ -155,6 +161,44 @@ function statusVariant(status: string): "default" | "secondary" | "destructive" 
   if (status === "partially_paid" || status === "partial" || status === "issued")
     return "secondary";
   return "outline";
+}
+
+/**
+ * Print isolation for finance dialogs (receipt slip, student
+ * statement): while such a dialog is open, paper shows only its
+ * `.finance-print-area` — never the fees page/table behind it.
+ * Everything else at body level (app shell, dialog overlay, toasts)
+ * is display:none in print, which also collapses its height so no
+ * blank pages follow; the area itself is un-fixed and un-clipped.
+ * Radix portals the dialog content straight onto <body>, so the area
+ * IS a body child: `:has()` alone would not match it (it only sees
+ * descendants) and would hide the slip itself — hence the explicit
+ * `:not(.finance-print-area)` guard, plus the ancestor form in case
+ * the portal target ever gains a wrapper. The dialog's own close (X)
+ * button is a direct child of the area and never reaches paper.
+ * Screen rendering is untouched, and the style unmounts with the
+ * dialog, restoring normal whole-page printing.
+ */
+function FinancePrintIsolation() {
+  return (
+    <style>{`@media print {
+      body > *:not(.finance-print-area):not(:has(.finance-print-area)) { display: none !important; }
+      body > *:has(.finance-print-area) > *:not(.finance-print-area):not(:has(.finance-print-area)) { display: none !important; }
+      .finance-print-area {
+        position: static !important;
+        inset: auto !important;
+        transform: none !important;
+        translate: none !important;
+        width: 100% !important;
+        max-width: none !important;
+        max-height: none !important;
+        overflow: visible !important;
+        border: none !important;
+        box-shadow: none !important;
+      }
+      .finance-print-area > button { display: none !important; }
+    }`}</style>
+  );
 }
 
 /**
@@ -195,10 +239,11 @@ function useDirtyGuard(dirty: boolean, pending: boolean, onClose: () => void) {
   return { requestClose, discardConfirm, unsavedBadge };
 }
 
-function Fees({ orgId }: { orgId: string }) {
+function Fees({ orgId, orgName }: { orgId: string; orgName: string }) {
   const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
   const perms = useOrgPerms(orgId);
+  const account = useCtx();
   const [tab, setTab] = useState("dashboard");
   const [yearId, setYearId] = useState("");
   const years = useQuery(yearsOptions(orgId));
@@ -220,6 +265,9 @@ function Fees({ orgId }: { orgId: string }) {
     const personName = new Map((persons.data ?? []).map((p) => [p.id, p.full_name]));
     return {
       orgId,
+      orgName,
+      yearName: (years.data ?? []).find((y) => y.id === effectiveYear)?.name ?? "",
+      issuedBy: account.data?.account?.display_name ?? account.data?.account?.email ?? undefined,
       currency: summary.data?.currency_code ?? invoices.data?.[0]?.currency_code ?? "SDG",
       locale: i18n.language === "ar" ? "ar" : "en",
       today: new Date().toISOString().slice(0, 10),
@@ -237,6 +285,10 @@ function Fees({ orgId }: { orgId: string }) {
     };
   }, [
     orgId,
+    orgName,
+    years.data,
+    effectiveYear,
+    account.data,
     summary.data,
     invoices.data,
     persons.data,
@@ -280,83 +332,114 @@ function Fees({ orgId }: { orgId: string }) {
     yearInvoices.some((i) => i.id === p.invoice_id),
   );
 
-  return (
-    <Tabs value={tab} onValueChange={setTab} className="space-y-5">
-      <div className="flex flex-wrap items-end gap-3 print:hidden">
-        <TabsList className="flex-wrap">
-          <TabsTrigger value="dashboard">{t("finance.tabs.dashboard")}</TabsTrigger>
-          <TabsTrigger value="invoices">{t("finance.tabs.invoices")}</TabsTrigger>
-          <TabsTrigger value="payments">{t("finance.tabs.payments")}</TabsTrigger>
-          <TabsTrigger value="items">{t("finance.tabs.items")}</TabsTrigger>
-          <TabsTrigger value="discounts">{t("finance.tabs.discounts")}</TabsTrigger>
-          <TabsTrigger value="arrears">{t("finance.tabs.arrears")}</TabsTrigger>
-        </TabsList>
-        <div className="min-w-52">
-          <SelectField
-            id="fin-year"
-            label={t("finance.year")}
-            value={effectiveYear}
-            onChange={setYearId}
-            options={(years.data ?? []).map((y) => ({ value: y.id, label: y.name }))}
-          />
-        </div>
-        <Button variant="outline" className="ms-auto" onClick={() => window.print()}>
-          <Printer className="me-2 size-4" />
-          {t("finance.print")}
-        </Button>
-      </div>
+  const arrearsCount = studentBalances(yearInvoices, installments.data ?? [], ctx.today).filter(
+    (row) => row.balance > 0,
+  ).length;
+  const tabHasPaper =
+    tab === "dashboard"
+      ? Boolean(effectiveYear)
+      : tab === "invoices"
+        ? yearInvoices.length > 0
+        : tab === "payments"
+          ? yearPayments.length > 0
+          : tab === "items"
+            ? (feeItems.data ?? []).length > 0
+            : tab === "discounts"
+              ? (discounts.data ?? []).length > 0
+              : arrearsCount > 0;
 
-      <TabsContent value="dashboard">
-        <Dashboard
-          ctx={ctx}
-          invoices={yearInvoices}
-          installments={installments.data ?? []}
-          payments={yearPayments}
-          summary={summary.data}
-        />
-      </TabsContent>
-      <TabsContent value="invoices">
-        <InvoicesTab
-          ctx={ctx}
-          yearId={effectiveYear}
-          invoices={yearInvoices}
-          installments={installments.data ?? []}
-          payments={payments.data ?? []}
-          feeItems={feeItems.data ?? []}
-          discounts={discounts.data ?? []}
-          students={(students.data ?? []).filter((s) => s.status !== "archived")}
-          terms={(terms.data ?? []).filter((term) => term.academic_year_id === effectiveYear)}
-        />
-      </TabsContent>
-      <TabsContent value="payments">
-        <PaymentsTab ctx={ctx} payments={yearPayments} invoices={yearInvoices} />
-      </TabsContent>
-      <TabsContent value="items">
-        <ItemsTab
-          ctx={ctx}
-          items={feeItems.data ?? []}
-          branches={branches.data ?? []}
-          gradeLevels={gradeLevels.data ?? []}
-          years={years.data ?? []}
-        />
-      </TabsContent>
-      <TabsContent value="discounts">
-        <DiscountsTab
-          ctx={ctx}
-          discounts={discounts.data ?? []}
-          students={(students.data ?? []).filter((s) => s.status !== "archived")}
-          years={years.data ?? []}
-        />
-      </TabsContent>
-      <TabsContent value="arrears">
-        <ArrearsTab
-          ctx={ctx}
-          invoices={yearInvoices}
-          installments={installments.data ?? []}
-          payments={payments.data ?? []}
-        />
-      </TabsContent>
-    </Tabs>
+  return (
+    <div className="print-landscape">
+      <PrintHeader
+        title={`${t("finance.title")} · ${t(`finance.tabs.${tab}`)}`}
+        organization={orgName}
+        branch={t("finance.allBranches")}
+        scope={ctx.yearName}
+        issuedBy={ctx.issuedBy}
+      />
+      <Tabs value={tab} onValueChange={setTab} className="space-y-5">
+        <div className="flex flex-wrap items-end gap-3 print:hidden">
+          <TabsList className="flex-wrap">
+            <TabsTrigger value="dashboard">{t("finance.tabs.dashboard")}</TabsTrigger>
+            <TabsTrigger value="invoices">{t("finance.tabs.invoices")}</TabsTrigger>
+            <TabsTrigger value="payments">{t("finance.tabs.payments")}</TabsTrigger>
+            <TabsTrigger value="items">{t("finance.tabs.items")}</TabsTrigger>
+            <TabsTrigger value="discounts">{t("finance.tabs.discounts")}</TabsTrigger>
+            <TabsTrigger value="arrears">{t("finance.tabs.arrears")}</TabsTrigger>
+          </TabsList>
+          <div className="min-w-52">
+            <SelectField
+              id="fin-year"
+              label={t("finance.year")}
+              value={effectiveYear}
+              onChange={setYearId}
+              options={(years.data ?? []).map((y) => ({ value: y.id, label: y.name }))}
+            />
+          </div>
+          <Button
+            variant="outline"
+            className="ms-auto"
+            disabled={!tabHasPaper}
+            onClick={() => window.print()}
+          >
+            <Printer className="me-2 size-4" />
+            {t("finance.print")}
+          </Button>
+        </div>
+
+        <TabsContent value="dashboard">
+          <Dashboard
+            ctx={ctx}
+            invoices={yearInvoices}
+            installments={installments.data ?? []}
+            payments={yearPayments}
+            summary={summary.data}
+          />
+        </TabsContent>
+        <TabsContent value="invoices">
+          <InvoicesTab
+            ctx={ctx}
+            yearId={effectiveYear}
+            invoices={yearInvoices}
+            installments={installments.data ?? []}
+            payments={payments.data ?? []}
+            feeItems={feeItems.data ?? []}
+            discounts={discounts.data ?? []}
+            students={(students.data ?? []).filter((s) => s.status !== "archived")}
+            terms={(terms.data ?? []).filter((term) => term.academic_year_id === effectiveYear)}
+          />
+        </TabsContent>
+        <TabsContent value="payments">
+          <PaymentsTab ctx={ctx} payments={yearPayments} invoices={yearInvoices} />
+        </TabsContent>
+        <TabsContent value="items">
+          <ItemsTab
+            ctx={ctx}
+            items={feeItems.data ?? []}
+            branches={branches.data ?? []}
+            gradeLevels={gradeLevels.data ?? []}
+            years={years.data ?? []}
+          />
+        </TabsContent>
+        <TabsContent value="discounts">
+          <DiscountsTab
+            ctx={ctx}
+            discounts={discounts.data ?? []}
+            students={(students.data ?? []).filter((s) => s.status !== "archived")}
+            years={years.data ?? []}
+          />
+        </TabsContent>
+        <TabsContent value="arrears">
+          <ArrearsTab
+            ctx={ctx}
+            invoices={yearInvoices}
+            installments={installments.data ?? []}
+            payments={payments.data ?? []}
+          />
+        </TabsContent>
+      </Tabs>
+      <PrintFooter issuedBy={ctx.issuedBy} />
+    </div>
   );
 }
 
@@ -475,7 +558,7 @@ function Dashboard({
     {
       label: t("finance.kpi.overdue"),
       value: money(ctx, s.overdue_total),
-      icon: AlertTriangle,
+      icon: TriangleAlert,
       tone: "destructive",
       hint: `${s.overdue_students} ${t("finance.kpi.overdueStudents")}`,
     },
@@ -772,6 +855,7 @@ function InvoicesTab({
           ctx={ctx}
           studentId={statementStudent}
           invoices={invoices.filter((i) => i.student_id === statementStudent)}
+          installments={installments}
           payments={payments.filter((p) => p.student_id === statementStudent)}
           onClose={() => setStatementStudent(null)}
         />
@@ -917,7 +1001,7 @@ function InvoiceDialog({
             <div className="space-y-3">
               <Label>{t("finance.lines")}</Label>
               {lines.map((line, index) => (
-                <div key={index} className="grid gap-2 rounded-xl border p-3 sm:grid-cols-4">
+                <div key={index} className="grid gap-2 rounded-lg border p-3 sm:grid-cols-4">
                   <SelectField
                     id={`line-item-${index}`}
                     label={t("finance.feeItem")}
@@ -1002,7 +1086,7 @@ function InvoiceDialog({
                 onChange={setIntervalMonths}
               />
             </div>
-            <div className="flex items-center justify-between rounded-xl border p-3">
+            <div className="flex items-center justify-between rounded-lg border p-3">
               <Label htmlFor="inv-issue">{t("finance.issueNow")}</Label>
               <Switch id="inv-issue" checked={issueNow} onCheckedChange={setIssueNow} />
             </div>
@@ -1012,7 +1096,7 @@ function InvoiceDialog({
               value={notes}
               onChange={setNotes}
             />
-            <div className="space-y-1 rounded-xl bg-muted/50 p-4 text-sm">
+            <div className="space-y-1 rounded-lg bg-muted/50 p-4 text-sm">
               <p className="flex justify-between">
                 <span>{t("finance.subtotal")}</span>
                 <span className="tabular-nums">{money(ctx, subtotal)}</span>
@@ -1340,14 +1424,39 @@ function PaymentsTab({
       ) : null}
       {receipt ? (
         <Dialog open onOpenChange={(open) => !open && setReceipt(null)}>
-          <DialogContent className="sm:max-w-md">
-            <DialogHeader>
+          <DialogContent className="finance-print-area sm:max-w-md">
+            <FinancePrintIsolation />
+            <DialogHeader className="print:hidden">
               <DialogTitle>
                 {t("finance.receiptTitle")} · {receipt.receipt_number}
               </DialogTitle>
               <DialogDescription>{ctx.studentName.get(receipt.student_id) ?? ""}</DialogDescription>
             </DialogHeader>
+            <PrintHeader
+              title={`${t("finance.receiptTitle")} · ${receipt.receipt_number}`}
+              organization={ctx.orgName}
+              branch={ctx.branchName.get(receipt.branch_id) ?? ""}
+              scope={`${ctx.studentName.get(receipt.student_id) ?? ""} · ${ctx.yearName}`}
+              issuedBy={ctx.issuedBy}
+            />
             <div className="receipt-slip space-y-2 p-4 text-sm">
+              {receipt.status === "voided" ? (
+                <p className="pb-1 text-center">
+                  <span className="stamp-outline inline-block -rotate-6 px-4 py-1 text-base font-bold text-destructive">
+                    {t("finance.paymentStatus.voided")}
+                  </span>
+                </p>
+              ) : null}
+              <p className="flex justify-between">
+                <span>{t("finance.columns.student")}</span>
+                <span>{ctx.studentName.get(receipt.student_id) ?? ""}</span>
+              </p>
+              <p className="flex justify-between">
+                <span>{t("finance.columns.status")}</span>
+                <Badge variant={statusVariant(receipt.status)}>
+                  {t(`finance.paymentStatus.${receipt.status}`)}
+                </Badge>
+              </p>
               <p className="flex justify-between">
                 <span>{t("finance.columns.amount")}</span>
                 <strong className="tabular-nums">{money(ctx, receipt.amount)}</strong>
@@ -1358,7 +1467,7 @@ function PaymentsTab({
               </p>
               <p className="flex justify-between">
                 <span>{t("finance.columns.date")}</span>
-                <span>{receipt.received_on}</span>
+                <span>{fmtDate(receipt.received_on, ctx.locale === "ar" ? "ar" : "en")}</span>
               </p>
               <p className="flex justify-between">
                 <span>{t("finance.columns.number")}</span>
@@ -1370,10 +1479,19 @@ function PaymentsTab({
                   <span>{receipt.reference}</span>
                 </p>
               ) : null}
+              {receipt.status === "voided" && receipt.void_reason ? (
+                <p className="flex justify-between gap-4">
+                  <span>{t("finance.columns.reason")}</span>
+                  <span className="text-end font-medium text-destructive">
+                    {receipt.void_reason}
+                  </span>
+                </p>
+              ) : null}
               <p className="sign-line mt-8 text-xs text-muted-foreground">
                 {t("common.receivedBy")} · {t("common.signature")}
               </p>
             </div>
+            <PrintFooter issuedBy={ctx.issuedBy} />
             <DialogFooter className="print:hidden">
               <Button variant="outline" onClick={() => setReceipt(null)}>
                 {t("finance.close")}
@@ -1438,6 +1556,7 @@ function ItemsTab({
                 <TableHead>{t("finance.columns.code")}</TableHead>
                 <TableHead>{t("finance.itemCategory")}</TableHead>
                 <TableHead>{t("finance.columns.branch")}</TableHead>
+                <TableHead>{t("finance.year")}</TableHead>
                 <TableHead>{t("finance.columns.amount")}</TableHead>
                 <TableHead>{t("finance.columns.status")}</TableHead>
                 <TableHead className="print:hidden">{t("finance.columns.actions")}</TableHead>
@@ -1453,6 +1572,11 @@ function ItemsTab({
                     {item.branch_id
                       ? (ctx.branchName.get(item.branch_id) ?? "")
                       : t("finance.allBranches")}
+                  </TableCell>
+                  <TableCell>
+                    {item.academic_year_id
+                      ? (years.find((y) => y.id === item.academic_year_id)?.name ?? "")
+                      : t("finance.allYears")}
                   </TableCell>
                   <TableCell className="tabular-nums">{money(ctx, item.amount)}</TableCell>
                   <TableCell>
@@ -1709,6 +1833,7 @@ function DiscountsTab({
             <TableHeader>
               <TableRow>
                 <TableHead>{t("finance.columns.student")}</TableHead>
+                <TableHead>{t("finance.year")}</TableHead>
                 <TableHead>{t("finance.columns.kind")}</TableHead>
                 <TableHead>{t("finance.columns.value")}</TableHead>
                 <TableHead>{t("finance.columns.reason")}</TableHead>
@@ -1721,6 +1846,11 @@ function DiscountsTab({
                 <TableRow key={discount.id}>
                   <TableCell className="font-medium">
                     {ctx.studentName.get(discount.student_id) ?? ""}
+                  </TableCell>
+                  <TableCell>
+                    {discount.academic_year_id
+                      ? (years.find((y) => y.id === discount.academic_year_id)?.name ?? "")
+                      : t("finance.allYears")}
                   </TableCell>
                   <TableCell>{t(`finance.discountKind.${discount.kind}`)}</TableCell>
                   <TableCell className="tabular-nums">
@@ -1848,16 +1978,32 @@ function DiscountDialog({
             {guard.unsavedBadge}
           </DialogHeader>
           <fieldset disabled={save.isPending} className="grid gap-4 sm:grid-cols-2">
-            <SelectField
-              id="disc-student"
-              label={t("finance.student")}
-              value={studentId}
-              onChange={setStudentId}
-              options={students.map((s) => ({
-                value: s.id,
-                label: ctx.studentName.get(s.id) ?? s.id,
-              }))}
-            />
+            {discount ? (
+              // The RPC refuses a student change on edit, so the student
+              // is shown as a fixed name — never an editable selector
+              // that only fails at save time.
+              <div className="space-y-2">
+                <Label htmlFor="disc-student-fixed">{t("finance.student")}</Label>
+                <p
+                  id="disc-student-fixed"
+                  aria-readonly="true"
+                  className="flex min-h-10 items-center rounded-md border border-input bg-muted/50 px-3 text-sm font-medium"
+                >
+                  {ctx.studentName.get(discount.student_id) ?? ""}
+                </p>
+              </div>
+            ) : (
+              <SelectField
+                id="disc-student"
+                label={t("finance.student")}
+                value={studentId}
+                onChange={setStudentId}
+                options={students.map((s) => ({
+                  value: s.id,
+                  label: ctx.studentName.get(s.id) ?? s.id,
+                }))}
+              />
+            )}
             <SelectField
               id="disc-year"
               label={t("finance.yearOptional")}
@@ -1983,6 +2129,7 @@ function ArrearsTab({
           ctx={ctx}
           studentId={statementStudent}
           invoices={invoices.filter((i) => i.student_id === statementStudent)}
+          installments={installments}
           payments={payments.filter((p) => p.student_id === statementStudent)}
           onClose={() => setStatementStudent(null)}
         />
@@ -1995,54 +2142,104 @@ function StatementDialog({
   ctx,
   studentId,
   invoices,
+  installments,
   payments,
   onClose,
 }: {
   ctx: Ctx;
   studentId: string;
   invoices: StudentInvoice[];
+  installments: InvoiceInstallment[];
   payments: StudentPayment[];
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const [selected, setSelected] = useState(invoices[0]?.id ?? "");
+  const [selected, setSelected] = useState(
+    invoices.find((i) => i.status !== "draft" && i.status !== "cancelled")?.id ??
+      invoices[0]?.id ??
+      "",
+  );
   const lines = useQuery(invoiceLinesOptions(ctx.orgId, selected));
-  const totalBalance = invoices
-    .filter((i) => i.status !== "cancelled")
-    .reduce((sum, i) => sum + i.balance, 0);
+  // Same figure as the arrears board: studentBalances via
+  // statementBalance (drafts/cancelled excluded, cent-rounded).
+  const totalBalance = statementBalance(invoices, installments, ctx.today, studentId);
+  const studentName = ctx.studentName.get(studentId) ?? "";
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader>
+      <DialogContent className="finance-print-area max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
+        <FinancePrintIsolation />
+        <DialogHeader className="print:hidden">
           <DialogTitle>
-            {t("finance.statementTitle")} · {ctx.studentName.get(studentId) ?? ""}
+            {t("finance.statementTitle")} · {studentName}
           </DialogTitle>
           <DialogDescription>
             {t("finance.columns.balance")}: {money(ctx, totalBalance)}
           </DialogDescription>
         </DialogHeader>
+        <PrintHeader
+          title={t("finance.statementTitle")}
+          organization={ctx.orgName}
+          branch={
+            [...new Set(invoices.map((i) => ctx.branchName.get(i.branch_id) ?? ""))]
+              .filter(Boolean)
+              .join(" · ") || t("finance.allBranches")
+          }
+          scope={`${studentName} · ${ctx.yearName}`}
+          issuedBy={ctx.issuedBy}
+        />
         <div className="space-y-5">
+          <p className="flex items-center justify-between rounded-lg border p-3 text-sm">
+            <span>
+              {t("finance.columns.student")}: <strong>{studentName}</strong>
+            </span>
+            <span>
+              {t("finance.columns.balance")}:{" "}
+              <strong className="tabular-nums">{money(ctx, totalBalance)}</strong>
+            </span>
+          </p>
           <div>
             <h3 className="mb-2 font-semibold">{t("finance.statementInvoices")}</h3>
-            <div className="space-y-2">
-              {invoices.map((invoice) => (
-                <button
-                  key={invoice.id}
-                  type="button"
-                  onClick={() => setSelected(invoice.id)}
-                  className={`flex w-full items-center justify-between rounded-xl border p-3 text-start text-sm ${selected === invoice.id ? "border-primary bg-primary/5" : ""}`}
-                >
-                  <span>
-                    {invoice.invoice_number} · {t(`finance.invoiceStatus.${invoice.status}`)}
-                  </span>
-                  <span className="tabular-nums">
-                    {money(ctx, invoice.paid_total)} / {money(ctx, invoice.total)}
-                  </span>
-                </button>
-              ))}
-            </div>
-            {lines.data && lines.data.length > 0 ? (
-              <div className="mt-3 space-y-1 rounded-xl bg-muted/50 p-3 text-sm">
+            {invoices.length === 0 ? (
+              <EmptyState title={t("finance.noInvoices")} />
+            ) : (
+              <div className="space-y-2">
+                {invoices.map((invoice) => (
+                  <button
+                    key={invoice.id}
+                    type="button"
+                    onClick={() => setSelected(invoice.id)}
+                    aria-pressed={selected === invoice.id}
+                    className={`flex w-full items-center justify-between rounded-lg border p-3 text-start text-sm print:hidden ${selected === invoice.id ? "border-primary bg-primary/5" : ""}`}
+                  >
+                    <span className="flex items-center gap-2">
+                      {invoice.invoice_number}
+                      <Badge variant={statusVariant(invoice.status)}>
+                        {t(`finance.invoiceStatus.${invoice.status}`)}
+                      </Badge>
+                    </span>
+                    <span className="tabular-nums">
+                      {money(ctx, invoice.paid_total)} / {money(ctx, invoice.total)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {selected ? (
+              <p className="mt-3 hidden text-sm font-semibold print:block">
+                {t("finance.lines")} ·{" "}
+                {invoices.find((i) => i.id === selected)?.invoice_number ?? ""}
+              </p>
+            ) : null}
+            {selected && lines.isPending ? (
+              <LoadingState variant="list" rows={3} className="mt-3" />
+            ) : selected && lines.isError ? (
+              <ErrorState
+                title={t("finance.lines")}
+                className="mt-3"
+                onRetry={() => void lines.refetch()}
+              />
+            ) : lines.data && lines.data.length > 0 ? (
+              <div className="mt-3 space-y-1 rounded-lg bg-muted/50 p-3 text-sm">
                 {lines.data.map((line) => (
                   <p key={line.id} className="flex justify-between">
                     <span>
@@ -2052,34 +2249,59 @@ function StatementDialog({
                   </p>
                 ))}
               </div>
+            ) : selected ? (
+              <EmptyState title={t("finance.noData")} className="mt-3" />
             ) : null}
           </div>
           <div>
             <h3 className="mb-2 font-semibold">{t("finance.statementPayments")}</h3>
             <div className="space-y-2">
-              {payments.map((payment) => (
-                <div
-                  key={payment.id}
-                  className="flex items-center justify-between rounded-xl border p-3 text-sm"
-                >
-                  <span>
-                    {payment.receipt_number} · {payment.received_on} ·{" "}
-                    {t(`finance.method.${payment.method}`)}
-                  </span>
-                  <span className="font-semibold tabular-nums">{money(ctx, payment.amount)}</span>
-                </div>
-              ))}
-              {payments.length === 0 ? (
-                <p className="text-sm text-muted-foreground">{t("finance.noPayments")}</p>
-              ) : null}
+              {payments.map((payment) => {
+                const voided = payment.status === "voided";
+                return (
+                  <div
+                    key={payment.id}
+                    className="flex items-center justify-between gap-3 rounded-lg border p-3 text-sm"
+                  >
+                    <span className="space-y-1">
+                      <span className="flex flex-wrap items-center gap-2">
+                        {payment.receipt_number} ·{" "}
+                        {fmtDate(payment.received_on, ctx.locale === "ar" ? "ar" : "en")} ·{" "}
+                        {t(`finance.method.${payment.method}`)}
+                        <Badge variant={statusVariant(payment.status)}>
+                          {t(`finance.paymentStatus.${payment.status}`)}
+                        </Badge>
+                      </span>
+                      {voided && payment.void_reason ? (
+                        <span className="block text-xs font-medium text-destructive">
+                          {t("finance.columns.reason")}: {payment.void_reason}
+                        </span>
+                      ) : null}
+                    </span>
+                    <span
+                      className={`font-semibold tabular-nums ${voided ? "text-muted-foreground line-through" : ""}`}
+                    >
+                      {money(ctx, payment.amount)}
+                    </span>
+                  </div>
+                );
+              })}
+              {payments.length === 0 ? <EmptyState title={t("finance.noPayments")} /> : null}
             </div>
           </div>
         </div>
+        <PrintFooter issuedBy={ctx.issuedBy} />
         <DialogFooter className="print:hidden">
           <Button variant="outline" onClick={onClose}>
             {t("finance.close")}
           </Button>
-          <Button onClick={() => window.print()}>
+          <Button
+            disabled={
+              (invoices.length === 0 && payments.length === 0) ||
+              (Boolean(selected) && (lines.isPending || lines.isError))
+            }
+            onClick={() => window.print()}
+          >
             <Printer className="me-2 size-4" />
             {t("finance.print")}
           </Button>

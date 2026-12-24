@@ -61,10 +61,17 @@ export function StatCard({
   );
 }
 
-export function FieldError({ message }: { message?: string | undefined }) {
+export function FieldError({
+  id,
+  message,
+}: {
+  id?: string | undefined;
+  message?: string | undefined;
+}) {
   if (!message) return null;
   return (
     <p
+      {...(id ? { id } : {})}
       role="alert"
       className="flex items-start gap-1.5 text-[0.8125rem] font-medium leading-5 text-destructive"
     >

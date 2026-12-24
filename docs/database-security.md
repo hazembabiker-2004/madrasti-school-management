@@ -6,13 +6,14 @@
   named `<14-digit UTC timestamp>_<snake_case>.sql`.
 - `docs/sql/phase01_*.sql` and their `drizzle/migrations/000*_*.sql` copies are
   the frozen phase-01 baseline. They must stay byte-identical to each other;
-  `bun run check:sql` (run in CI) fails on drift or on new SQL added to the
+  `bun run check:sql` (local quality gate today; in CI once the
+  workflow is pushed and green) fails on drift or on new SQL added to the
   legacy locations.
-- Apply order on a fresh database: phase-01 core, phase-01 grants, then
-  `supabase/migrations/*.sql` in filename order. The unified gate
-  `scripts/ci-db.sh` (`bun run quality:db`) does exactly this against a
-  throwaway Postgres — baseline from `supabase/migrations/` once those
-  migrations land, otherwise the frozen pair — with
+- Apply order on a fresh database: `supabase/migrations/*.sql` in
+  filename order (the phase-01 baseline and grants are the first
+  canonical migrations there). The unified gate `scripts/ci-db.sh`
+  (`bun run quality:db`) does exactly this against a throwaway
+  Postgres, with
   `supabase/tests/ci_bootstrap.sql` standing in for the Supabase-managed
   `auth`/`storage` schemas, then runs every suite in `supabase/tests/`
   against its pinned `TESTS_PASSED` count in
@@ -24,19 +25,25 @@
 `claim_platform_admin()` fails closed. Before anyone can claim the role, the
 operator allowlists exactly one email through a privileged channel (Supabase
 dashboard SQL editor or service role — never through the app API, and the
-allowlisted value is not readable by authenticated users):
+allowlisted value is not readable by authenticated users). The address is
+passed only through that privileged parameter channel: it is never written
+in this repository, in shell commands, in logs, or in chat, and no example
+address is documented here on purpose.
 
-```sql
-update public.platform_settings
-set bootstrap_admin_email = 'owner@example.com';
-```
+The account itself is created or invited through the same privileged
+channel with a **confirmed email** (public sign-up is closed; there is no
+sign-up screen), and its owner chooses the password personally — a
+password is never sent in chat or stored in a file. That person then signs
+in at `/login`, is routed to `/setup`, and claims the role there. The
+function verifies the confirmed email against `auth.users`, clears the
+allowlist, and stamps `setup_completed_at`. Once any platform role exists,
+further claims raise `ALREADY_CLAIMED`. Public sign-up stays closed and
+email confirmation stays enabled after setup; verify a non-admin is denied
+in the UI and by direct API alike.
 
-Then that person signs up / signs in with the **same email, confirmed**, and
-claims the role from `/setup`. The function verifies the confirmed email
-against `auth.users`, clears the allowlist, and stamps
-`setup_completed_at`. Once any platform role exists, further claims raise
-`ALREADY_CLAIMED`. After setup, close or restrict public sign-up in Supabase
-Auth settings and keep email confirmation enabled.
+Current state (2026-12-24): this path is built and locally tested but has
+**not** been executed live; it is deferred by the owner's decision, and
+the live project still has zero users and zero platform admins.
 
 If the admin account is ever lost, recovery is an operator action in the SQL
 editor (insert a `user_roles` row for the `platform_super_admin` role), not a
@@ -73,9 +80,17 @@ re-opened bootstrap.
   organization's own logo object; `platform_settings.logo_path` stays null
   until a platform-logo bucket and policies ship. The app signs logo URLs
   for 15 minutes and only for the organization's own logo path, validates
-  type/size/file signature before upload, and — on each logo upload or
-  removal, with no scheduled retry — sweeps unreferenced logo objects
-  older than one hour, surfacing any cleanup it could not complete. Any
+  type/size/file signature before upload, and sweeps unreferenced logo
+  objects older than one hour on each logo upload or removal and when an
+  admin opens the branding page, re-reading `organizations.logo_path` at
+  sweep time and surfacing any cleanup it could not complete (objects
+  whose `created_at` is unprovable are reported, never deleted).
+  `scripts/sweep-logo-orphans.ts` is the schedulable server-side sweep for
+  idle organizations (dry-run by default, `--apply` to delete, operator
+  environment credentials only, pinned-project HTTPS destination,
+  `logo_path` re-read per organization before planning, removals
+  confirmed from the Storage response); it is not scheduled live yet — wiring it
+  to cron/a scheduled function is an operator step. Any
   future file type (student documents, attachments) needs its own bucket,
   limits, and policies — never reuse `org-assets`.
 
@@ -121,36 +136,46 @@ direct API callers cannot bypass them (tenant-isolation suite T14):
 - **Audit & activity:** rows are readable only with organization-wide
   `audit_logs.view` in that organization (platform audit viewers keep
   platform-level entities only); `correlation_id` is not exposed;
-  metadata is sanitized on write so credential/PII-shaped keys
-  (`password`, `token`, `email`, `phone`, …) never enter the trail,
-  and activity metadata is capped at 2 KiB.
+  metadata is sanitized on write by an allowlist (110000, V-02):
+  only the audit producer's own keys (`changed`, `status_from`,
+  `name`, `code`, `key`, `status`, `permission_key`, the id keys,
+  `scope_type`, `branch_id`, `plan_id`, `effect`, `period_end`)
+  survive, each in its strict operational shape with total-digit
+  accounting across keys/arrays, so split or separator-hidden PII
+  never enters the trail; activity metadata is capped at 2 KiB.
 - **org-assets:** private bucket, 2 MiB, PNG/JPEG/WebP only; object
-  policies pin the exact `<organization id>/<file>` shape with a
-  raster extension and no nested folders, writes need
-  `organizations.update`, and `organizations.logo_path` must point
-  inside the organization's own folder.
+  names are pinned to `<organization uuid>/logo-<digits>.(png|jpg|webp)`
+  with at most 10 logo objects per organization and no other permissive
+  policy on `storage.objects`, writes need `organizations.update`, and
+  `organizations.logo_path` must point at the organization's own logo.
 
 ## ما يزال على المشغّل — Operator responsibilities
 
 - Rotate any real secrets that were ever committed (historical `.env`) and
-  decide on Git-history cleanup; code cannot rotate credentials.
-- Verify live Supabase Auth settings (email confirmation on; public sign-up
-  is already closed live, `disable_signup=true` verified 2026-12-24) and
-  that migrations were applied to the live
-  project; the database gate proves the SQL on a throwaway database, not
-  on production.
-- Backups with a proven restore trial and PITR are launch gates, not
-  optional hardening; the full list is in
+  run the coordinated Git-history cleanup after rotation; code cannot
+  rotate credentials. Owner-approved, not yet executed.
+- Re-verify live Supabase Auth settings after every config push (email
+  confirmation on, public sign-up closed); the database gate proves the
+  SQL on a throwaway database, not on production.
+- A first actual backup with a proven, documented restore trial is a
+  launch gate, not optional hardening (daily backups instead of PITR for
+  first launch, by owner decision); the full list is in
   [launch-checklist.md](launch-checklist.md).
 
-## بوابة إعدادات Auth الحية — Live Auth settings gate (NO-GO until done)
+## بوابة إعدادات Auth الحية — Live Auth settings gate
 
-Verified live state (2026-12-24, read-only): the project is empty and clean
-(no users, no platform admin claimed) and public sign-up is closed
-(`disable_signup=true`, verified read-only 2026-12-24), **but** `site_url`
-is still `http://localhost:3000`, the redirect allow-list is empty, and
-there are no backups/PITR — those items remain open. No live write may happen
-until this gate passes; the required settings are codified in
+Verified live state (2026-12-24, read-only): all 16 canonical migrations
+applied stage by stage (60 tables, all RLS; 99 policies; 172 functions;
+zero table grants to `anon`/`PUBLIC`; private `org-assets` bucket),
+public sign-up **closed** (`disable_signup=true`), anonymous users off,
+email confirmation on, and still zero users, zero organizations, and no
+platform admin claimed (deferred by the owner's decision). Still open:
+`site_url` is local and the redirect allow-list is empty pending the
+production domain, and there is no actual backup yet and PITR is off —
+the live application proceeded under the owner's documented bypass of the
+actual-backup condition, which does not close the backup gate. No launch
+to users until the open items in [launch-checklist.md](launch-checklist.md)
+close with evidence. The required settings are codified in
 `supabase/config.toml` (`[auth]` / `[auth.email]`) and pinned by
 `src/test/auth-config.test.ts`:
 
@@ -166,25 +191,41 @@ until this gate passes; the required settings are codified in
   (no wildcards beyond the app's own paths) before pushing.
 - Refresh-token rotation on, JWT expiry 3600s.
 
-Operator checklist, in order, before any live migration or launch:
+Operator checklist, in order, before launch to users (items already done
+are marked; the rest remain open gates):
 
-1. `project_id` in `supabase/config.toml` was fixed to the verified live ref
-   (PR #38); confirm no linked CLI command targets another project.
-2. Set `SITE_URL` + redirect URLs, push Auth config, then re-read the live
-   Auth settings and confirm: sign-up closed, anonymous off, confirmation
-   on, site/redirect URLs are production HTTPS (no localhost).
-3. Create the first admin account through the privileged channel with a
-   confirmed email, allowlist that exact email in `bootstrap_admin_email`,
-   claim once from `/setup`, and verify the allowlist was cleared and
-   `setup_completed_at` stamped. A second claim must raise
-   `ALREADY_CLAIMED`.
-4. Enable backups (and PITR if the plan allows) and prove a restore on a
-   throwaway project before real tenant data exists.
-5. Rotate every secret that was ever committed (historical `.env`).
-6. Known gap to close before inviting real users: there is no
-   set-password / password-reset screen yet, so invited users cannot set a
-   password from the invite link inside the app; until that screen ships,
-   the operator sets initial passwords through the privileged channel.
+1. [x] `project_id` in `supabase/config.toml` points at the verified live
+       project; confirm no linked CLI command targets another project.
+2. [x] Public sign-up closed live and re-read verified: sign-up closed,
+       anonymous off, confirmation on. Still open in this item: set
+       `SITE_URL` + redirect URLs to the production HTTPS origin once the
+       owner provides the domain, push Auth config, and re-read to confirm
+       no localhost remains.
+3. [ ] Create the first admin account through the privileged channel with
+       a confirmed email, allowlist that exact email in
+       `bootstrap_admin_email` through the privileged parameter channel only,
+       claim once from `/setup`, and verify the allowlist was cleared and
+       `setup_completed_at` stamped. A second claim must raise
+       `ALREADY_CLAIMED`. Deferred by the owner's decision.
+4. [ ] First actual daily backup present, and a documented restore trial
+       proven on a throwaway project before real tenant data exists.
+5. [ ] Rotate every secret that was ever committed (historical `.env`),
+       then run the coordinated Git-history cleanup in an announced window.
+6. The set-password / password-recovery screen ships at `/set-password`
+   (invite and recovery links land there; without a session it requests a
+   recovery link). Both clients use PKCE with `detectSessionInUrl` off:
+   credential links are parsed strictly (scheme/host/path/type, V-01),
+   scrubbed from the URL, and confirmed explicitly — showing both
+   e-mails — before replacing an active session of a different or
+   unknown account; admin invitations (fragment tokens, `type=invite`)
+   keep working through the same path, and the Expo screen applies the
+   same rules to `madrasti://set-password`. It only works end-to-end once the production domain is
+   allow-listed in the Auth redirect URLs below and SMTP can send; until
+   then the operator still sets initial passwords through the privileged
+   channel. Captcha code likewise ships behind optional configuration
+   (web `VITE_CAPTCHA_*`, Expo `EXPO_PUBLIC_CAPTCHA_URL`, both off by
+   default): set the client configuration first, verify the widget, and
+   only then enable Captcha in the Supabase dashboard.
 
 ### SMTP + domain execution plan (ready to run, awaiting Hazem's domain decision)
 
@@ -198,8 +239,8 @@ single sitting once he decides. Nothing in this section is executed live yet.
    verify the sender identity in the provider before sending anything.
 2. **Config values:** set `SITE_URL=https://<PROD_DOMAIN>`,
    `additional_redirect_urls = ["https://<PROD_DOMAIN>/login",
-"https://<PROD_DOMAIN>/setup"]` (add the set-password route when it
-   ships; no localhost, no bare wildcards), and the `SMTP_*` environment
+"https://<PROD_DOMAIN>/setup", "https://<PROD_DOMAIN>/set-password"]`
+   (no localhost, no bare wildcards), and the `SMTP_*` environment
    values named in the commented `[auth.email.smtp]` template in
    `supabase/config.toml`. Secrets live only in the operator environment /
    Secure Vault, never in git or chat.
@@ -213,5 +254,7 @@ single sitting once he decides. Nothing in this section is executed live yet.
    enabled. Send one invite + one confirmation to an operator mailbox and
    complete both flows end to end. Rollback = re-push the previous config
    values; no schema or data is touched by this gate.
-5. **Then** the bootstrap claim (checklist item 3 above) and only after it
-   the staged migrations, per the migration-gates plan.
+5. **Then** the bootstrap claim (checklist item 3 above), followed by
+   full live QA across roles on web, mobile, API, and storage with zero
+   test-data residue. The staged migrations themselves are already
+   applied and verified; this plan gates launch, not schema.

@@ -367,8 +367,26 @@ body {
    * text is never printed light-on-white.
    */
   @page {
-    size: A4;
+    size: A4 portrait;
     margin: 14mm;
+  }
+  /*
+   * Wall timetable / wide ledger page. A document that wraps its
+   * letterhead, body and footer in .print-landscape prints whole on
+   * A4 landscape (277mm printable width at 10mm margins) instead of
+   * overflowing the 182mm portrait measure and being cut or split
+   * across horizontal sheets. The print rules below additionally pin
+   * such tables to the page width (fixed layout, wrapping cells,
+   * smaller register type) so even a 7-day grid with a period column
+   * fits without scaling below legibility, and browsers without
+   * named-page support still get a fitted, uncut table.
+   */
+  @page madrasti-landscape {
+    size: A4 landscape;
+    margin: 10mm;
+  }
+  .print-landscape {
+    page: madrasti-landscape;
   }
   @media print {
     :root,
@@ -434,6 +452,46 @@ body {
     }
     tr {
       break-inside: avoid;
+    }
+    /*
+     * One letterhead per sheet: AppShell prints a fallback letterhead
+     * and footer on every surface, but a document with its own
+     * (receipt, statement, timetable, report, register…) replaces it.
+     */
+    main:has(.print-letterhead:not(.shell-print-letterhead)) .shell-print-letterhead,
+    main:has(.print-footer:not(.shell-print-footer)) .shell-print-footer {
+      display: none !important;
+    }
+    /*
+     * No table may run off the paper: register tables fit the page
+     * measure, head/body cells wrap instead of forcing their screen
+     * min-widths, and cell padding tightens to form density.
+     */
+    table {
+      width: 100%;
+      max-width: 100%;
+    }
+    th,
+    td {
+      min-width: 0 !important;
+      white-space: normal !important;
+      overflow-wrap: anywhere;
+      padding-inline: 0.375rem !important;
+    }
+    .print-landscape table {
+      table-layout: fixed;
+      font-size: 11px !important;
+      line-height: 1.45 !important;
+    }
+    .print-landscape th,
+    .print-landscape td {
+      padding: 0.25rem !important;
+      vertical-align: top;
+    }
+    /* The period column stays narrow; day columns share the rest. */
+    .print-landscape .timetable-grid th:first-child,
+    .print-landscape .timetable-grid td:first-child {
+      width: 4.5rem;
     }
   }
 }

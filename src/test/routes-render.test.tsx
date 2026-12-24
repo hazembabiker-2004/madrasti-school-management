@@ -46,7 +46,19 @@ const fake = vi.hoisted(() => {
   };
 
   type RpcResult = { data: unknown; error: null };
-  function rpc(name: string): Promise<RpcResult> {
+  // Set-returning RPCs chain .order().range() (SUPA-G4-06 paging).
+  function rpc(name: string) {
+    const pending = rpcResult(name);
+    const builder: Record<string, unknown> = {};
+    builder["order"] = () => builder;
+    builder["range"] = () => builder;
+    builder["then"] = (
+      onFulfilled: (value: RpcResult) => unknown,
+      onRejected?: (reason: unknown) => unknown,
+    ) => pending.then(onFulfilled, onRejected);
+    return builder;
+  }
+  function rpcResult(name: string): Promise<RpcResult> {
     const ok = (data: unknown): Promise<RpcResult> => Promise.resolve({ data, error: null });
     switch (name) {
       case "my_context":

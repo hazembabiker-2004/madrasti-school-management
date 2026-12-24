@@ -2,7 +2,7 @@ import {
   Check,
   Inbox,
   ListChecks,
-  Loader2,
+  LoaderCircle,
   LockKeyhole,
   RotateCcw,
   SearchX,
@@ -189,7 +189,7 @@ export function LoadingState({
       aria-busy="true"
     >
       <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden />
+        <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden />
         {label ?? t("common.loading")}
       </div>
       <div aria-hidden>
@@ -296,7 +296,10 @@ export function ErrorState({
             aria-busy={retrying || undefined}
           >
             {retrying ? (
-              <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden />
+              <LoaderCircle
+                className="size-4 animate-spin motion-reduce:animate-none"
+                aria-hidden
+              />
             ) : (
               <RotateCcw className="size-4 rtl:-scale-x-100" aria-hidden />
             )}

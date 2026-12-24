@@ -244,6 +244,21 @@ export function studentBalances(
   return [...byStudent.values()].sort((a, b) => b.balance - a.balance);
 }
 
+/**
+ * Statement balance for one student: exactly the arrears-board figure
+ * (studentBalances, so drafts and cancelled invoices never count),
+ * cent-rounded; zero when the student has no countable invoice.
+ */
+export function statementBalance(
+  invoices: readonly StudentInvoice[],
+  installments: readonly InvoiceInstallment[],
+  today: string,
+  studentId: string,
+): number {
+  const row = studentBalances(invoices, installments, today).find((r) => r.studentId === studentId);
+  return roundMoney(row?.balance ?? 0);
+}
+
 /** Collection rate 0..100, null when nothing was invoiced. */
 export function collectionRate(
   summary: Pick<FinanceSummary, "invoiced_total" | "collected_total">,

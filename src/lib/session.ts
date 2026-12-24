@@ -61,7 +61,12 @@ export function useOrgPerms(orgId: string) {
     canAll: (key: string) => rows.some((r) => r.permission_key === key && r.org_wide),
     /** Holds the permission for this branch. */
     canIn: (key: string, branchId: string) =>
-      rows.some((r) => r.permission_key === key && (r.org_wide || r.branch_ids.includes(branchId))),
+      rows.some(
+        (r) =>
+          r.permission_key === key &&
+          !r.denied_branch_ids?.includes(branchId) &&
+          (r.org_wide || r.branch_ids.includes(branchId)),
+      ),
   };
 }
 

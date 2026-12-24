@@ -1,7 +1,20 @@
 import { describe, expect, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import { join, relative } from "node:path";
+
+import {
+  captchaOptions as expoCaptchaOptions,
+  captchaTokenFromRedirect,
+  captchaUrlWithState,
+  parseCaptchaUrl,
+} from "./captcha";
+import { resolveDirection } from "./direction";
 
 import {
   attendanceTotals,
+  authLinkNeedsConfirmation,
+  decodeAuthTokenIdentity,
+  looksLikeAuthLink,
   averagePercent,
   can,
   canCloseRegister,
@@ -14,6 +27,12 @@ import {
   isOverdue,
   markError,
   markLetter,
+  mayAcceptInvitations,
+  MIN_PASSWORD_LENGTH,
+  parseAuthLink,
+  teacherLoadSummary,
+  teacherWeek,
+  validateNewPassword,
   type Mark,
 } from "./logic";
 
@@ -147,8 +166,322 @@ describe("permissions and days", () => {
     expect(can(rows, "grades.view")).toBe(false);
   });
 
+  test("org-wide grant with a branch deny hides the denied branch (BE-G1-05)", () => {
+    const denied = [
+      {
+        permission_key: "finance.view",
+        org_wide: true,
+        branch_ids: ["b1"],
+        denied_branch_ids: ["b2"],
+      },
+    ];
+    expect(canIn(denied, "finance.view", "b1")).toBe(true);
+    expect(canIn(denied, "finance.view", "b2")).toBe(false);
+  });
+
   test("sunday-start week names", () => {
     expect(dayName(0, "ar")).toBe("الأحد");
     expect(dayName(6, "en")).toBe("Saturday");
+  });
+});
+
+describe("auth contracts", () => {
+  test("invitations are claimed only for a confirmed email", () => {
+    expect(mayAcceptInvitations({ email_confirmed_at: "2026-12-24T00:00:00Z" })).toBe(true);
+    expect(mayAcceptInvitations({ email_confirmed_at: null })).toBe(false);
+    expect(mayAcceptInvitations({})).toBe(false);
+    expect(mayAcceptInvitations(null)).toBe(false);
+    expect(mayAcceptInvitations(undefined)).toBe(false);
+  });
+
+  test("new passwords follow the 10-character policy and must match", () => {
+    expect(MIN_PASSWORD_LENGTH).toBe(10);
+    expect(validateNewPassword("short", "short")).toBe("shortPassword");
+    expect(validateNewPassword("123456789", "123456789")).toBe("shortPassword");
+    expect(validateNewPassword("1234567890", "123456789X")).toBe("passwordMismatch");
+    expect(validateNewPassword("1234567890", "1234567890")).toBeNull();
+  });
+
+  test("auth return links parse tokens and PKCE codes, nothing else", () => {
+    expect(
+      parseAuthLink("madrasti://set-password#access_token=a&refresh_token=r&type=recovery"),
+    ).toEqual({ kind: "tokens", accessToken: "a", refreshToken: "r", type: "recovery" });
+    expect(
+      parseAuthLink("madrasti://set-password#access_token=a&refresh_token=r&type=invite"),
+    ).toEqual({ kind: "tokens", accessToken: "a", refreshToken: "r", type: "invite" });
+    expect(parseAuthLink("madrasti://set-password?code=pkce-1")).toEqual({
+      kind: "code",
+      code: "pkce-1",
+      type: null,
+    });
+    expect(parseAuthLink("madrasti://set-password?token_hash=h&type=invite")).toEqual({
+      kind: "tokenHash",
+      tokenHash: "h",
+      type: "invite",
+    });
+    expect(parseAuthLink("madrasti://set-password")).toBeNull();
+    expect(parseAuthLink("madrasti://set-password#access_token=only&type=invite")).toBeNull();
+    expect(parseAuthLink(null)).toBeNull();
+    expect(parseAuthLink(undefined)).toBeNull();
+    expect(parseAuthLink("")).toBeNull();
+  });
+
+  test("auth links reject wrong scheme, host, path and type (V-01)", () => {
+    const tokens = "#access_token=a&refresh_token=r&type=invite";
+    expect(parseAuthLink(`evil://set-password${tokens}`)).toBeNull();
+    expect(parseAuthLink(`https://school.example/set-password${tokens}`)).toBeNull();
+    expect(parseAuthLink(`madrasti://login${tokens}`)).toBeNull();
+    expect(parseAuthLink(`madrasti://set-password/extra${tokens}`)).toBeNull();
+    expect(
+      parseAuthLink("madrasti://set-password#access_token=a&refresh_token=r&type=magiclink"),
+    ).toBeNull();
+    expect(parseAuthLink("madrasti://set-password#access_token=a&refresh_token=r")).toBeNull();
+    expect(
+      parseAuthLink("madrasti://set-password?access_token=a&refresh_token=r&type=invite"),
+    ).toBeNull();
+    expect(parseAuthLink("madrasti://set-password#code=x")).toBeNull();
+    expect(parseAuthLink("madrasti://set-password?code=x&code=y")).toBeNull();
+    expect(parseAuthLink("madrasti://set-password?token_hash=h")).toBeNull();
+    expect(parseAuthLink("madrasti://set-password?code=x&error=access_denied")).toBeNull();
+    expect(looksLikeAuthLink(`evil://set-password${tokens}`)).toBe(true);
+    expect(looksLikeAuthLink("madrasti://captcha?token=abc")).toBe(false);
+    expect(looksLikeAuthLink("madrasti://set-password")).toBe(false);
+  });
+
+  test("identity change requires confirmation before replacing a session", () => {
+    const payload = Buffer.from(
+      JSON.stringify({ sub: "user-b", email: "b@school.example" }),
+    ).toString("base64url");
+    const incoming = decodeAuthTokenIdentity(`header.${payload}.signature`);
+    expect(incoming).toEqual({ userId: "user-b", email: "b@school.example" });
+    expect(decodeAuthTokenIdentity("not-a-jwt")).toBeNull();
+    expect(authLinkNeedsConfirmation(null, incoming)).toBe(true);
+    expect(authLinkNeedsConfirmation("user-b", incoming)).toBe(false);
+    expect(authLinkNeedsConfirmation("user-a", incoming)).toBe(true);
+    expect(authLinkNeedsConfirmation("user-a", null)).toBe(true);
+    expect(authLinkNeedsConfirmation(null, null)).toBe(true);
+  });
+});
+
+describe("teacher timetable", () => {
+  const entry = (id: string, teacher: string | null, day: number, period: number) => ({
+    id,
+    teacher_staff_id: teacher,
+    day_of_week: day,
+    period,
+  });
+
+  test("groups one teacher's week by day, ordered, empty days dropped", () => {
+    const week = teacherWeek(
+      [
+        entry("a", "t1", 2, 3),
+        entry("b", "t1", 0, 2),
+        entry("c", "t2", 0, 1),
+        entry("d", null, 0, 1),
+        entry("e", "t1", 2, 1),
+      ],
+      "t1",
+    );
+    expect(week.map((g) => g.day)).toEqual([0, 2]);
+    expect(week[1].lessons.map((l) => l.id)).toEqual(["e", "a"]);
+    expect(teacherWeek([entry("a", "t1", 0, 1)], "")).toEqual([]);
+  });
+});
+
+// Architecture guards for the team150 Expo/Auth fixes. File scans, because
+// the defects were structural (a second client, an unmounted sync, missing
+// lineHeight) and no device is available to observe them at runtime.
+const expoRoot = join(import.meta.dir, "..", "..");
+function expoSources(dir: string): { path: string; body: string }[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return entry.name === "node_modules" ? [] : expoSources(path);
+    return /\.(ts|tsx)$/.test(entry.name)
+      ? [{ path: relative(expoRoot, path), body: readFileSync(path, "utf8") }]
+      : [];
+  });
+}
+const sources = expoSources(expoRoot).filter(
+  (f) =>
+    !f.path.endsWith(".test.ts") &&
+    !f.path.endsWith(".test.tsx") &&
+    f.path !== "integrations/supabase/types.ts", // generated; mentions createClient in a comment
+);
+
+describe("architecture: one Supabase client", () => {
+  test("createClient is called in exactly one Expo file", () => {
+    const callers = sources
+      .filter((f) => /createClient\s*(<[^>]*>)?\s*\(/.test(f.body))
+      .map((f) => f.path);
+    expect(callers).toEqual(["lib/madrasti/supabase.ts"]);
+  });
+
+  test("the integrations client is a shim and auth helpers use the canonical client", () => {
+    const shim = sources.find((f) => f.path === "integrations/supabase/client.ts");
+    expect(shim?.body).toContain('from "../../lib/madrasti/supabase"');
+    const auth = sources.find((f) => f.path === "lib/supabase-auth.ts");
+    expect(auth?.body).toContain('from "./madrasti/supabase"');
+    expect(auth?.body).not.toContain('from "../integrations/supabase/client"');
+    const apiAuth = sources.find((f) => f.path === "lib/api-auth.ts");
+    expect(apiAuth?.body).toContain('export { getAccessToken } from "./supabase-auth"');
+  });
+});
+
+describe("architecture: reduce motion", () => {
+  test("ReduceMotionSync is mounted in the root layout", () => {
+    const layout = sources.find((f) => f.path === "app/_layout.tsx");
+    expect(layout?.body).toContain("<ReduceMotionSync />");
+  });
+
+  test("Meter and Stepper iOS animations are guarded by useReduceMotion", () => {
+    for (const path of ["components/native/Meter.ios.tsx", "components/native/Stepper.ios.tsx"]) {
+      const body = sources.find((f) => f.path === path)?.body ?? "";
+      expect(body).toContain("useReduceMotion()");
+      // No unguarded animation modifier: every animation( sits behind the
+      // reduceMotion ternary spread.
+      for (const match of body.matchAll(/animation\(Animation\./g)) {
+        expect(body.slice(Math.max(0, match.index - 140), match.index)).toContain("reduceMotion");
+      }
+    }
+  });
+});
+
+describe("architecture: Arabic lineHeight", () => {
+  test("every madrasti text style pairs fontSize with lineHeight >= 1.5x", () => {
+    const files = [
+      "components/madrasti/ui.tsx",
+      "app/login.tsx",
+      "app/set-password.tsx",
+      "app/(tabs)/_layout.tsx",
+      "app/(tabs)/index.tsx",
+      "components/os/NotificationPrimer.tsx",
+    ];
+    for (const path of files) {
+      const body = sources.find((f) => f.path === path)?.body ?? "";
+      const sizes = [...body.matchAll(/fontSize:\s*(\d+)/g)];
+      expect(sizes.length).toBeGreaterThan(0);
+      for (const size of sizes) {
+        const window = body.slice(size.index, size.index + 220);
+        const lineHeight = /lineHeight:\s*(\d+)/.exec(window);
+        expect(lineHeight, `${path} fontSize ${size[1]}`).not.toBeNull();
+        expect(Number(lineHeight?.[1])).toBeGreaterThanOrEqual(Math.floor(Number(size[1]) * 1.5));
+      }
+    }
+  });
+});
+
+describe("captcha configuration", () => {
+  test("off when unset, so sign-in is unchanged", () => {
+    expect(parseCaptchaUrl(undefined)).toEqual({ kind: "off" });
+    expect(parseCaptchaUrl("  ")).toEqual({ kind: "off" });
+    expect(expoCaptchaOptions(null)).toBeUndefined();
+  });
+
+  test("accepts only an HTTPS captcha page", () => {
+    expect(parseCaptchaUrl("https://school.example/captcha")).toEqual({
+      kind: "on",
+      url: "https://school.example/captcha",
+    });
+    expect(parseCaptchaUrl("http://school.example/captcha")).toEqual({ kind: "invalid" });
+    expect(parseCaptchaUrl("not a url")).toEqual({ kind: "invalid" });
+    // V-08: exactly /captcha, no preset query/hash/credentials.
+    expect(parseCaptchaUrl("https://school.example/other")).toEqual({ kind: "invalid" });
+    expect(parseCaptchaUrl("https://school.example/captcha?x=1")).toEqual({ kind: "invalid" });
+    expect(parseCaptchaUrl("https://user@school.example/captcha")).toEqual({ kind: "invalid" });
+  });
+
+  test("reads the token only from the fixed app redirect", () => {
+    expect(captchaTokenFromRedirect("madrasti://captcha?token=abc%20123")).toBe("abc 123");
+    expect(captchaTokenFromRedirect("madrasti://captcha")).toBeNull();
+    expect(captchaTokenFromRedirect("madrasti://other?token=abc")).toBeNull();
+    expect(captchaTokenFromRedirect("https://evil.example/captcha?token=abc")).toBeNull();
+    expect(expoCaptchaOptions("abc")).toEqual({ captchaToken: "abc" });
+  });
+
+  test("binds the token to the one-time attempt state (V-08)", () => {
+    const state = "123e4567-e89b-12d3-a456-426614174000";
+    expect(captchaUrlWithState("https://school.example/captcha", state)).toBe(
+      `https://school.example/captcha?state=${state}`,
+    );
+    expect(captchaUrlWithState("https://school.example/captcha", "short")).toBeNull();
+    expect(captchaTokenFromRedirect(`madrasti://captcha?token=abc&state=${state}`, state)).toBe(
+      "abc",
+    );
+    expect(captchaTokenFromRedirect("madrasti://captcha?token=abc", state)).toBeNull();
+    expect(
+      captchaTokenFromRedirect("madrasti://captcha?token=abc&state=other-state-123456", state),
+    ).toBeNull();
+  });
+});
+
+describe("unified direction (final UI gate blocker 4)", () => {
+  test("app locale alone decides, whatever the device direction", () => {
+    // Arabic app x Arabic device, Arabic app x English device,
+    // English app x Arabic device: identical per locale.
+    expect(resolveDirection("ar", true)).toEqual(resolveDirection("ar", false));
+    expect(resolveDirection("en", true)).toEqual(resolveDirection("en", false));
+    expect(resolveDirection("ar", false)).toMatchObject({
+      direction: "rtl",
+      marginEdge: "right",
+      align: { textAlign: "right" },
+      writing: { writingDirection: "rtl" },
+    });
+    expect(resolveDirection("en", true)).toMatchObject({
+      direction: "ltr",
+      marginEdge: "left",
+      align: { textAlign: "left" },
+      writing: { writingDirection: "ltr" },
+    });
+  });
+
+  test("rows are never hand-reversed (no double inversion)", () => {
+    expect(resolveDirection("ar").row).toEqual({ flexDirection: "row" });
+    expect(resolveDirection("en").row).toEqual({ flexDirection: "row" });
+    const ui = readFileSync(join(import.meta.dir, "../../components/madrasti/ui.tsx"), "utf8");
+    expect(ui).not.toContain("row-reverse");
+    expect(ui).not.toContain("borderStartWidth");
+    expect(ui).toContain("borderRightWidth");
+    expect(ui).toContain("borderLeftWidth");
+    const layout = readFileSync(join(import.meta.dir, "../../app/_layout.tsx"), "utf8");
+    expect(layout).toContain("direction: dir.direction");
+    // Root provider: Card margin edge follows the app locale even on
+    // screens that do not render through Screen (login/set-password).
+    expect(layout).toContain("<DirectionProvider locale={locale}>");
+    const setPassword = readFileSync(join(import.meta.dir, "../../app/set-password.tsx"), "utf8");
+    // Credential links are serialized so racing links cannot both
+    // skip the identity confirmation (V-01).
+    expect(setPassword).toContain("linkQueue.current = linkQueue.current.then");
+  });
+});
+
+describe("teacher load summary", () => {
+  const lesson = (id: string, day: number, period: number, starts: string | null = null) => ({
+    id,
+    teacher_staff_id: "t1",
+    day_of_week: day,
+    period,
+    starts_at: starts,
+    subject_id: "math",
+    class_section_id: "sec",
+    ends_at: null,
+  });
+
+  test("duplicates, gaps, free periods and next lesson", () => {
+    const entries = [
+      lesson("a", 0, 1, "08:00"),
+      lesson("b", 0, 1, "08:00"),
+      lesson("c", 0, 4, "11:00"),
+      lesson("d", 2, 2),
+      { ...lesson("e", 0, 2, "09:00"), teacher_staff_id: "other" },
+    ];
+    const load = teacherLoadSummary(entries, "t1", 0, 9 * 60);
+    expect(load.total).toBe(4);
+    expect(load.duplicates).toEqual([{ day: 0, period: 1, count: 2 }]);
+    expect(load.gaps).toEqual([{ day: 0, periods: [2, 3] }]);
+    expect(load.freePeriods).toBe(5 * 4 - 3);
+    expect(load.next?.id).toBe("c");
+    const tomorrow = teacherLoadSummary(entries, "t1", 0, 23 * 60);
+    expect(tomorrow.next?.id).toBe("d");
+    expect(teacherLoadSummary(entries, "", 0, 0).total).toBe(0);
   });
 });

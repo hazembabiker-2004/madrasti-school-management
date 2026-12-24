@@ -1,10 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { Eye, EyeOff, KeyRound, ScrollText, ShieldCheck } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Brand } from "@/components/app/Brand";
+import { useCaptchaField } from "@/components/app/CaptchaField";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -35,6 +36,8 @@ function LoginPage() {
   const [fieldErrors, setFieldErrors] = useState<LoginErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  // Inert unless Captcha is configured (see src/lib/captcha.ts).
+  const captcha = useCaptchaField();
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -42,11 +45,16 @@ function LoginPage() {
     setFieldErrors(errors);
     setFormError(null);
     if (Object.keys(errors).length > 0) return;
+    if (captcha.blocked && captcha.blockedKey) {
+      setFormError(t(captcha.blockedKey));
+      return;
+    }
     setSubmitting(true);
     try {
       const { data, error } = await supabase.auth.signInWithPassword({
         email: email.trim(),
         password,
+        ...(captcha.options ? { options: captcha.options } : {}),
       });
       if (error) throw error;
       // Drop any previous account's cached context/permissions (shared
@@ -66,6 +74,8 @@ function LoginPage() {
       }
       await navigate({ to: "/", replace: true });
     } catch (error) {
+      // Captcha tokens are single-use; re-arm the widget for the retry.
+      captcha.reset();
       const message = (error as { message?: string })?.message ?? "";
       setFormError(
         /Missing Supabase environment/i.test(message) ? t("auth.configError") : t(errorKey(error)),
@@ -178,6 +188,7 @@ function LoginPage() {
                 </p>
               ) : null}
             </div>
+            {captcha.element}
             <Button
               type="submit"
               size="lg"
@@ -186,6 +197,14 @@ function LoginPage() {
             >
               {submitting ? t("auth.signingIn") : t("auth.signIn")}
             </Button>
+            <p className="text-center text-sm">
+              <Link
+                to="/set-password"
+                className="text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+              >
+                {t("auth.forgotPassword")}
+              </Link>
+            </p>
           </form>
         </div>
       </section>

@@ -39,6 +39,8 @@ import { hasPerm, hasPermIn, ORG_PERMS } from "@/lib/org";
 import { branchesOptions } from "@/lib/org-api";
 import {
   ENROLLMENT_STATUSES,
+  enrolledSectionError,
+  enrolledSectionOptions,
   enrollmentTransitions,
   filterRows,
   paginate,
@@ -107,6 +109,8 @@ function Enrollments({ orgId }: { orgId: string }) {
   const [page, setPage] = useState(1);
   const [creating, setCreating] = useState(false);
   const [confirm, setConfirm] = useState<{ enrollment: Enrollment; next: string } | null>(null);
+  const [enrollSectionId, setEnrollSectionId] = useState("");
+  const [enrollSectionErrorKey, setEnrollSectionErrorKey] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -164,8 +168,23 @@ function Enrollments({ orgId }: { orgId: string }) {
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ["org", orgId, "school"] });
 
   const transitionMutation = useMutation({
-    mutationFn: (args: { enrollment: Enrollment; next: string }) =>
-      setEnrollmentStatus(args.enrollment.id, args.next),
+    mutationFn: (args: { enrollment: Enrollment; next: string; classSectionId?: string }) => {
+      if (args.next === "enrolled") {
+        const sectionError = enrolledSectionError(
+          args.enrollment,
+          args.classSectionId ?? "",
+          sections.data ?? [],
+          enrollments.data ?? [],
+        );
+        if (sectionError) throw new Error(sectionError);
+        return setEnrollmentStatus(
+          args.enrollment.id,
+          args.next,
+          args.classSectionId || args.enrollment.class_section_id || undefined,
+        );
+      }
+      return setEnrollmentStatus(args.enrollment.id, args.next);
+    },
     onSuccess: async () => {
       setConfirm(null);
       setNotice(t("school.saved"));
@@ -303,7 +322,19 @@ function Enrollments({ orgId }: { orgId: string }) {
                               key={next}
                               variant={next === "enrolled" ? "default" : "ghost"}
                               size="sm"
-                              onClick={() => setConfirm({ enrollment, next })}
+                              onClick={() => {
+                                setEnrollSectionId(
+                                  enrolledSectionOptions(
+                                    enrollment,
+                                    sections.data ?? [],
+                                    enrollments.data ?? [],
+                                  ).some((section) => section.id === enrollment.class_section_id)
+                                    ? (enrollment.class_section_id ?? "")
+                                    : "",
+                                );
+                                setEnrollSectionErrorKey(null);
+                                setConfirm({ enrollment, next });
+                              }}
                             >
                               {t(`school.enrollmentStatus.${next}`)}
                             </Button>
@@ -342,21 +373,118 @@ function Enrollments({ orgId }: { orgId: string }) {
         }}
       />
 
-      <ConfirmAction
-        open={confirm !== null}
-        onOpenChange={(open) => {
-          if (!open) setConfirm(null);
-        }}
-        title={t("school.transitionTitle", {
-          status: confirm ? t(`school.enrollmentStatus.${confirm.next}`) : "",
-        })}
-        body={t("school.transitionBody")}
-        confirmLabel={t("school.confirm")}
-        pending={transitionMutation.isPending}
-        onConfirm={() => {
-          if (confirm) transitionMutation.mutate(confirm);
-        }}
-      />
+      {confirm?.next === "enrolled" ? (
+        <Dialog
+          open
+          onOpenChange={(next) => {
+            if (!next) setConfirm(null);
+          }}
+        >
+          <DialogContent className="sm:max-w-lg">
+            <DialogHeader>
+              <DialogTitle>
+                {t("school.transitionTitle", { status: t("school.enrollmentStatus.enrolled") })}
+              </DialogTitle>
+              <DialogDescription>{t("school.enrolledNeedsSection")}</DialogDescription>
+            </DialogHeader>
+            {sections.isLoading ? (
+              <LoadingState />
+            ) : sections.isError ? (
+              <ErrorState title={t("school.listError")} onRetry={() => void sections.refetch()} />
+            ) : (
+              <div className="space-y-4">
+                {enrolledSectionOptions(
+                  confirm.enrollment,
+                  sections.data ?? [],
+                  enrollments.data ?? [],
+                ).length === 0 ? (
+                  <Alert variant="destructive">
+                    <AlertDescription>{t("school.enrolledNoSection")}</AlertDescription>
+                  </Alert>
+                ) : (
+                  <SelectField
+                    id="enrollment-enrolled-section"
+                    label={t("school.sectionField")}
+                    value={enrollSectionId}
+                    hint={t("school.enrolledSectionHint")}
+                    error={
+                      enrollSectionErrorKey
+                        ? t(`school.validation.${enrollSectionErrorKey}`)
+                        : undefined
+                    }
+                    options={enrolledSectionOptions(
+                      confirm.enrollment,
+                      sections.data ?? [],
+                      enrollments.data ?? [],
+                    ).map((section) => ({
+                      value: section.id,
+                      label: `${sectionLabel(section.id)} · ${t("school.colSeats")}: ${sectionSeats(section, enrollments.data ?? [])}`,
+                    }))}
+                    onChange={(v) => {
+                      setEnrollSectionId(v);
+                      setEnrollSectionErrorKey(null);
+                    }}
+                  />
+                )}
+                <p className="text-sm text-muted-foreground">{t("school.transitionBody")}</p>
+              </div>
+            )}
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={transitionMutation.isPending}
+                onClick={() => setConfirm(null)}
+              >
+                {t("school.cancel")}
+              </Button>
+              <Button
+                type="button"
+                disabled={
+                  transitionMutation.isPending ||
+                  sections.isLoading ||
+                  sections.isError ||
+                  !enrollSectionId
+                }
+                onClick={() => {
+                  const sectionError = enrolledSectionError(
+                    confirm.enrollment,
+                    enrollSectionId,
+                    sections.data ?? [],
+                    enrollments.data ?? [],
+                  );
+                  if (sectionError) {
+                    setEnrollSectionErrorKey(sectionError);
+                    return;
+                  }
+                  transitionMutation.mutate({
+                    ...confirm,
+                    classSectionId: enrollSectionId,
+                  });
+                }}
+              >
+                {transitionMutation.isPending ? t("school.saving") : t("school.confirm")}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      ) : (
+        <ConfirmAction
+          open={confirm !== null}
+          onOpenChange={(open) => {
+            if (!open) setConfirm(null);
+          }}
+          title={t("school.transitionTitle", {
+            status: confirm ? t(`school.enrollmentStatus.${confirm.next}`) : "",
+          })}
+          body={t("school.transitionBody")}
+          confirmLabel={t("school.confirm")}
+          pending={transitionMutation.isPending}
+          onConfirm={() => {
+            if (confirm) transitionMutation.mutate(confirm);
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   cleanupOrphanLogos,
+  countOrThrow,
   LOGO_SIGNED_URL_SECONDS,
   removeLogo,
   signedLogoUrl,
@@ -27,6 +28,10 @@ const mock = vi.hoisted(() => {
     uploadError: null as StorageError,
     rowResult: {
       data: [{ logo_path: "set" }] as { logo_path: string | null }[] | null,
+      error: null as StorageError,
+    },
+    currentLogo: {
+      data: null as { logo_path: string | null } | null,
       error: null as StorageError,
     },
   };
@@ -62,6 +67,7 @@ const mock = vi.hoisted(() => {
     state.removeError = null;
     state.uploadError = null;
     state.rowResult = { data: [{ logo_path: "set" }], error: null };
+    state.currentLogo = { data: null, error: null };
   };
   return { state, bucket, reset };
 });
@@ -78,6 +84,11 @@ vi.mock("@/integrations/supabase/client", () => ({
           }),
         };
       },
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () => mock.state.currentLogo,
+        }),
+      }),
     }),
     rpc: async () => ({ data: null, error: null }),
   },
@@ -195,6 +206,8 @@ describe("cleanupOrphanLogos", () => {
     await expect(cleanupOrphanLogos(ORG, `${ORG}/logo-9.png`)).resolves.toEqual({
       pending: true,
       failed: [],
+      skipped: [],
+      candidates: [],
     });
     expect(mock.state.removeCalls).toEqual([]);
   });
@@ -212,6 +225,8 @@ describe("cleanupOrphanLogos", () => {
     await expect(cleanupOrphanLogos(ORG, `${ORG}/logo-2.png`)).resolves.toEqual({
       pending: false,
       failed: [],
+      skipped: [],
+      candidates: [`${ORG}/logo-1.png`],
     });
     expect(mock.state.removeCalls).toEqual([[`${ORG}/logo-1.png`]]);
 
@@ -224,7 +239,59 @@ describe("cleanupOrphanLogos", () => {
     await expect(cleanupOrphanLogos(ORG, null)).resolves.toEqual({
       pending: true,
       failed: [`${ORG}/logo-1.png`],
+      skipped: [],
+      candidates: [`${ORG}/logo-1.png`],
     });
+  });
+
+  it("keeps the logo_path re-read from the database, not only the caller's word", async () => {
+    // Another admin replaced the logo after this caller read it: the sweep
+    // must keep the database's current path even though keepPath is stale.
+    mock.state.currentLogo = { data: { logo_path: `${ORG}/logo-7.png` }, error: null };
+    mock.state.listResult = {
+      data: [
+        { name: "logo-1.png", created_at: hoursAgo(2) },
+        { name: "logo-7.png", created_at: hoursAgo(2) },
+      ],
+      error: null,
+    };
+    const result = await cleanupOrphanLogos(ORG, `${ORG}/logo-2.png`);
+    expect(result.candidates).toEqual([`${ORG}/logo-1.png`]);
+    expect(mock.state.removeCalls).toEqual([[`${ORG}/logo-1.png`]]);
+  });
+
+  it("deletes nothing when the referenced path cannot be re-read", async () => {
+    mock.state.currentLogo = { data: null, error: { message: "read failed" } };
+    mock.state.listResult = {
+      data: [{ name: "logo-1.png", created_at: hoursAgo(2) }],
+      error: null,
+    };
+    await expect(cleanupOrphanLogos(ORG, null)).resolves.toEqual({
+      pending: true,
+      failed: [],
+      skipped: [],
+      candidates: [],
+    });
+    expect(mock.state.removeCalls).toEqual([]);
+    expect(mock.state.listCalls).toEqual([]);
+  });
+
+  it("reports invalid created_at objects as skipped and dry-runs without deleting", async () => {
+    mock.state.listResult = {
+      data: [
+        { name: "logo-1.png", created_at: hoursAgo(2) },
+        { name: "logo-2.png", created_at: null },
+        { name: "logo-3.png", created_at: "not-a-date" },
+      ],
+      error: null,
+    };
+    await expect(cleanupOrphanLogos(ORG, null, { dryRun: true })).resolves.toEqual({
+      pending: false,
+      failed: [],
+      skipped: [`${ORG}/logo-2.png`, `${ORG}/logo-3.png`],
+      candidates: [`${ORG}/logo-1.png`],
+    });
+    expect(mock.state.removeCalls).toEqual([]);
   });
 });
 
@@ -253,5 +320,18 @@ describe("removeLogo", () => {
     mock.state.listResult = { data: null, error: { message: "list failed" } };
     const result = await removeLogo(ORG, `${ORG}/logo-9.png`);
     expect(result).toEqual({ path: null, cleanupFailed: [], cleanupPending: true });
+  });
+});
+
+describe("countOrThrow (FE-G2-04)", () => {
+  it("returns the count, and 0 only for a successful empty count", () => {
+    expect(countOrThrow({ count: 7, error: null })).toBe(7);
+    expect(countOrThrow({ count: null, error: null })).toBe(0);
+  });
+
+  it("rethrows a failed count instead of swallowing it as 0 used", () => {
+    const failure = new Error("count failed");
+    expect(() => countOrThrow({ count: null, error: failure })).toThrow(failure);
+    expect(() => countOrThrow({ count: 0, error: failure })).toThrow(failure);
   });
 });

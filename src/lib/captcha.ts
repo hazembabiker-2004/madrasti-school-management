@@ -1,0 +1,132 @@
+/**
+ * Optional Captcha for Supabase Auth (sign-in, password reset).
+ *
+ * The widget code ships behind configuration only: with neither
+ * VITE_CAPTCHA_PROVIDER nor VITE_CAPTCHA_SITE_KEY set, nothing renders, no
+ * provider script loads, and auth calls go out exactly as before — so this
+ * code can land long before Captcha is enabled on the server. The safe
+ * enablement order is: set both variables (provider + public site key) in
+ * the deployment, verify the widget renders, and only then enable Captcha
+ * in the Supabase dashboard with the matching secret. Enabling it on the
+ * server first would break sign-in for every client without a token.
+ *
+ * A half-set configuration (provider without site key, or an unknown
+ * provider) is treated as broken, not as "off": silently dropping a
+ * Captcha the operator meant to enable would be worse than a clear
+ * configuration error on the sign-in form.
+ */
+
+export type CaptchaProvider = "hcaptcha" | "turnstile";
+
+export type CaptchaConfig = { provider: CaptchaProvider; siteKey: string };
+
+export type CaptchaState =
+  { kind: "off" } | { kind: "on"; config: CaptchaConfig } | { kind: "invalid" };
+
+export function parseCaptchaConfig(
+  provider: string | undefined,
+  siteKey: string | undefined,
+): CaptchaState {
+  const name = provider?.trim().toLowerCase() ?? "";
+  const key = siteKey?.trim() ?? "";
+  if (!name && !key) return { kind: "off" };
+  if ((name === "hcaptcha" || name === "turnstile") && key) {
+    return { kind: "on", config: { provider: name, siteKey: key } };
+  }
+  return { kind: "invalid" };
+}
+
+/** Web configuration from build-time environment (names only in .env.example). */
+export function webCaptchaState(): CaptchaState {
+  return parseCaptchaConfig(
+    import.meta.env["VITE_CAPTCHA_PROVIDER"] as string | undefined,
+    import.meta.env["VITE_CAPTCHA_SITE_KEY"] as string | undefined,
+  );
+}
+
+/**
+ * The options fragment Supabase Auth expects. Absent token (Captcha off)
+ * yields undefined so the call is byte-for-byte the pre-Captcha call.
+ */
+export function captchaOptions(token: string | null): { captchaToken: string } | undefined {
+  return token ? { captchaToken: token } : undefined;
+}
+
+const SCRIPT_URL: Record<CaptchaProvider, string> = {
+  hcaptcha: "https://js.hcaptcha.com/1/api.js?render=explicit",
+  turnstile: "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit",
+};
+
+type CaptchaApi = {
+  render: (
+    container: HTMLElement,
+    options: {
+      sitekey: string;
+      callback: (token: string) => void;
+      "expired-callback": () => void;
+      "error-callback": () => void;
+    },
+  ) => string;
+  reset: (widgetId: string) => void;
+  remove?: (widgetId: string) => void;
+};
+
+function providerApi(provider: CaptchaProvider): CaptchaApi | undefined {
+  const scope = window as unknown as Record<string, CaptchaApi | undefined>;
+  return scope[provider];
+}
+
+const scriptLoads = new Map<CaptchaProvider, Promise<CaptchaApi>>();
+
+/** Loads the provider script once; only ever called when configured. */
+export function loadCaptchaApi(provider: CaptchaProvider): Promise<CaptchaApi> {
+  const existing = providerApi(provider);
+  if (existing) return Promise.resolve(existing);
+  const pending = scriptLoads.get(provider);
+  if (pending) return pending;
+  const load = new Promise<CaptchaApi>((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = SCRIPT_URL[provider];
+    script.async = true;
+    script.onload = () => {
+      const api = providerApi(provider);
+      if (api) resolve(api);
+      else reject(new Error(`captcha provider ${provider} did not initialise`));
+    };
+    script.onerror = () => {
+      scriptLoads.delete(provider);
+      reject(new Error(`captcha provider ${provider} failed to load`));
+    };
+    document.head.appendChild(script);
+  });
+  scriptLoads.set(provider, load);
+  return load;
+}
+
+export type CaptchaWidget = { reset: () => void; destroy: () => void };
+
+/**
+ * Renders the widget into `container`. Tokens are single-use: the caller
+ * resets after every auth attempt (success or failure) and treats expiry
+ * or provider errors as "no token" via onToken(null).
+ */
+export async function renderCaptcha(
+  container: HTMLElement,
+  config: CaptchaConfig,
+  onToken: (token: string | null) => void,
+): Promise<CaptchaWidget> {
+  const api = await loadCaptchaApi(config.provider);
+  const widgetId = api.render(container, {
+    sitekey: config.siteKey,
+    callback: (token) => onToken(token),
+    "expired-callback": () => onToken(null),
+    "error-callback": () => onToken(null),
+  });
+  return {
+    reset: () => {
+      onToken(null);
+      api.reset(widgetId);
+    },
+    destroy: () => api.remove?.(widgetId),
+  };
+}

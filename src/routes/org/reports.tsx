@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { BarChart3, Download } from "lucide-react";
+import { ChartNoAxesColumn, Download } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -35,8 +35,8 @@ import {
 import { advancedReportOptions } from "@/lib/notifications-api";
 import { ORG_PERMS } from "@/lib/org";
 import { branchesOptions } from "@/lib/org-api";
-import { usePrefs } from "@/lib/prefs";
-import { useOrgPerms } from "@/lib/session";
+import { fmtDate, orgName as localizedOrgName, usePrefs } from "@/lib/prefs";
+import { useCtx, useOrgPerms } from "@/lib/session";
 
 export const Route = createFileRoute("/org/reports")({
   head: () => ({ meta: [{ title: "التقارير المتقدمة | مدرستي" }] }),
@@ -45,13 +45,16 @@ export const Route = createFileRoute("/org/reports")({
 
 function ReportsPage() {
   const { t } = useTranslation();
+  const { lang } = usePrefs();
   return (
     <RequireOrg
       title={t("reports.title")}
       subtitle={t("reports.subtitle")}
       perm={ORG_PERMS.reportsView}
     >
-      {(orgId) => <Reports orgId={orgId} />}
+      {(orgId, membership) => (
+        <Reports orgId={orgId} orgName={localizedOrgName(membership, lang)} />
+      )}
     </RequireOrg>
   );
 }
@@ -69,10 +72,12 @@ const NUMERIC_TOTALS: Record<ReportKind, readonly string[]> = {
   admissions: ["applications", "enrolled"],
 };
 
-function Reports({ orgId }: { orgId: string }) {
+function Reports({ orgId, orgName }: { orgId: string; orgName: string }) {
   const { t } = useTranslation();
   const { lang } = usePrefs();
   const perms = useOrgPerms(orgId);
+  const account = useCtx();
+  const issuedBy = account.data?.account?.display_name ?? account.data?.account?.email ?? undefined;
   const [kind, setKind] = useState<ReportKind>("attendance");
   const [from, setFrom] = useState(isoDaysAgo(90));
   const [to, setTo] = useState(isoDaysAgo(0));
@@ -161,14 +166,23 @@ function Reports({ orgId }: { orgId: string }) {
               <Download className="size-4" aria-hidden />
               {t("reports.exportCsv")}
             </Button>
-            <PrintButton label={t("reports.print")} />
+            <PrintButton
+              label={t("reports.print")}
+              disabled={
+                !canKind ||
+                Boolean(rangeProblem) ||
+                report.isLoading ||
+                report.isError ||
+                rows.length === 0
+              }
+            />
           </div>
         </div>
       </div>
 
       {!canKind ? (
         <Alert>
-          <BarChart3 className="size-4" aria-hidden />
+          <ChartNoAxesColumn className="size-4" aria-hidden />
           <AlertDescription>{t("reports.kindForbidden")}</AlertDescription>
         </Alert>
       ) : report.isLoading ? (
@@ -178,8 +192,19 @@ function Reports({ orgId }: { orgId: string }) {
       ) : rows.length === 0 ? (
         <EmptyState title={t("reports.empty")} hint={t("reports.emptyHint")} />
       ) : (
-        <>
-          <PrintHeader title={t(`reports.kinds.${kind}`)} subtitle={t("reports.title")} />
+        <div className="print-landscape space-y-6">
+          <PrintHeader
+            title={t(`reports.kinds.${kind}`)}
+            subtitle={t("reports.title")}
+            organization={orgName}
+            branch={
+              branchId
+                ? ((branches.data ?? []).find((b) => b.id === branchId)?.name ?? "")
+                : t("reports.allBranches")
+            }
+            scope={`${fmtDate(from, lang)} – ${fmtDate(to, lang)}`}
+            issuedBy={issuedBy}
+          />
           <div className="notebook-surface ledger-margin grid sm:grid-cols-2 lg:grid-cols-4 lg:[&>*]:border-s lg:[&>*:first-child]:border-s-0">
             {NUMERIC_TOTALS[kind].map((column) => (
               <div key={column} className="space-y-1 border-border p-5">
@@ -243,9 +268,9 @@ function Reports({ orgId }: { orgId: string }) {
               </TableBody>
             </Table>
           </TableCard>
-          <p className="text-xs text-muted-foreground print:hidden">{t("reports.scopeNote")}</p>
-          <PrintFooter />
-        </>
+          <p className="text-xs text-muted-foreground">{t("reports.scopeNote")}</p>
+          <PrintFooter issuedBy={issuedBy} />
+        </div>
       )}
     </div>
   );

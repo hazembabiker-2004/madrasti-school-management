@@ -51,13 +51,15 @@ db_guard_shape() {
 
 # Query/keyword parameter allowlist: connection tuning only. Anything
 # that can name a destination or a file (host, hostaddr, service,
-# passfile, sslpassword, ...) is absent and therefore refused; the
-# checked authority/keyword host is the only destination.
+# passfile, sslpassword, ...) is absent and therefore refused, and so
+# is options (arbitrary session GUCs are outside the one-checked-
+# destination contract, I-01); the checked authority/keyword host is
+# the only destination.
 db_guard_param_allowed() {
   case "$1" in
   application_name | connect_timeout | dbname | fallback_application_name | \
     keepalives | keepalives_count | keepalives_idle | keepalives_interval | \
-    load_balance_mode | options | password | port | sslcert | sslcompression | \
+    load_balance_mode | password | port | sslcert | sslcompression | \
     sslkey | sslmode | sslrootcert | target_session_attrs | user)
     return 0
     ;;
@@ -107,6 +109,15 @@ esac
 # so a socket-path first entry must not hide a remote second entry.
 if [ -n "${PGSERVICE:-}" ]; then
   db_guard_refuse "PGSERVICE: a libpq service file can redirect this gate to an unchecked host; unset it"
+fi
+# PGOPTIONS sets arbitrary session GUCs and PGDATABASE can name a
+# database the checked connection string never mentioned (I-01);
+# both are outside the one-checked-destination contract.
+if [ -n "${PGOPTIONS:-}" ]; then
+  db_guard_refuse "PGOPTIONS: session GUCs from the environment are not checked; unset it"
+fi
+if [ -n "${PGDATABASE:-}" ]; then
+  db_guard_refuse "PGDATABASE: name the database in DATABASE_URL itself; unset it"
 fi
 for db_env_host in "${PGHOST:-}" "${PGHOSTADDR:-}"; do
   [ -n "$db_env_host" ] || continue

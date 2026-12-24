@@ -1,9 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { CalendarDays, DoorOpen, GripVertical, Plus, Printer, Trash2 } from "lucide-react";
+import {
+  TriangleAlert,
+  CalendarDays,
+  DoorOpen,
+  GripVertical,
+  Plus,
+  Printer,
+  Trash2,
+} from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { PrintFooter, PrintHeader } from "@/components/app/print";
 import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
 import { RequireOrg } from "@/components/org/RequireOrg";
 import { ConfirmAction } from "@/components/org/shared";
@@ -39,22 +48,27 @@ import {
   termsOptions,
   yearsOptions,
 } from "@/lib/school-api";
-import type { AcademicTerm } from "@/lib/school";
-import { useOrgPerms } from "@/lib/session";
+import { STAFF_TYPES, type AcademicTerm } from "@/lib/school";
+import { orgName as localizedOrgName, usePrefs } from "@/lib/prefs";
+import { useCtx, useOrgPerms } from "@/lib/session";
 import {
   DAYS,
   dragTargetState,
-  entryAt,
+  duplicateSlots,
+  entriesAt,
   gridPeriods,
   isRoomDraftDirty,
   isSlotDraftDirty,
   MAX_PERIOD,
+  nextLesson,
   pickDefaultTerm,
   roomUsage,
   SCHOOL_DAYS,
   sectionsForTerm,
   slotConflicts,
-  subjectHue,
+  subjectInkIndex,
+  teacherLoad,
+  teacherPickerRows,
   subjectLoads,
   validateRoom,
   validateSlot,
@@ -85,13 +99,16 @@ export const Route = createFileRoute("/org/timetable")({
 
 function TimetablePage() {
   const { t } = useTranslation();
+  const { lang } = usePrefs();
   return (
     <RequireOrg
       title={t("timetable.title")}
       subtitle={t("timetable.subtitle")}
       perm={ORG_PERMS.timetableView}
     >
-      {(orgId) => <Timetable orgId={orgId} />}
+      {(orgId, membership) => (
+        <Timetable orgId={orgId} orgName={localizedOrgName(membership, lang)} />
+      )}
     </RequireOrg>
   );
 }
@@ -103,10 +120,17 @@ type Lookups = {
   sectionName: Map<string, string>;
 };
 
-function Timetable({ orgId }: { orgId: string }) {
+function Timetable({ orgId, orgName }: { orgId: string; orgName: string }) {
   const { t } = useTranslation();
   const [tab, setTab] = useState("grid");
   const [termId, setTermId] = useState("");
+  // Lifted so switching term never clears the chosen teacher (FE-G4-10).
+  const [teacherId, setTeacherId] = useState("");
+  // Lifted so the print button can refuse a blank sheet before a
+  // section is chosen, exactly as it already did for the teacher tab.
+  const [sectionId, setSectionId] = useState("");
+  const ctx = useCtx();
+  const issuedBy = ctx.data?.account?.display_name ?? ctx.data?.account?.email ?? undefined;
   const terms = useQuery(termsOptions(orgId));
   const years = useQuery(yearsOptions(orgId));
   const branches = useQuery(branchesOptions(orgId));
@@ -123,9 +147,7 @@ function Timetable({ orgId }: { orgId: string }) {
   const term = (terms.data ?? []).find((row) => row.id === effectiveTerm);
   const yearName = new Map((years.data ?? []).map((y) => [y.id, y.name]));
   const branchName = new Map((branches.data ?? []).map((b) => [b.id, b.name]));
-  const printMeta = term
-    ? `${term.name} · ${yearName.get(term.academic_year_id) ?? ""} · ${t("timetable.printedOn", { date: today })}`
-    : "";
+  const printMeta = term ? `${term.name} · ${yearName.get(term.academic_year_id) ?? ""}` : "";
 
   const lookups: Lookups = useMemo(() => {
     const personName = new Map((persons.data ?? []).map((p) => [p.id, p.full_name]));
@@ -171,7 +193,21 @@ function Timetable({ orgId }: { orgId: string }) {
             }))}
           />
         </div>
-        <Button variant="outline" className="ms-auto min-h-11" onClick={() => window.print()}>
+        <Button
+          variant="outline"
+          className="ms-auto min-h-11"
+          disabled={
+            tab === "rooms"
+              ? (rooms.data ?? []).length === 0
+              : !effectiveTerm ||
+                termEntries.isLoading ||
+                (tab === "grid" && !sectionId) ||
+                (tab === "teacher" &&
+                  (!teacherId ||
+                    !(termEntries.data ?? []).some((e) => e.teacher_staff_id === teacherId)))
+          }
+          onClick={() => window.print()}
+        >
           <Printer className="me-2 size-4" />
           {t("timetable.print")}
         </Button>
@@ -180,6 +216,7 @@ function Timetable({ orgId }: { orgId: string }) {
         <SectionGrid
           key={effectiveTerm}
           orgId={orgId}
+          orgName={orgName}
           termId={effectiveTerm}
           term={term}
           branchName={branchName}
@@ -187,35 +224,64 @@ function Timetable({ orgId }: { orgId: string }) {
           entries={termEntries.data ?? []}
           entriesPending={termEntries.isLoading}
           lookups={lookups}
+          sectionId={sectionId}
+          setSectionId={setSectionId}
+          issuedBy={issuedBy}
         />
       </TabsContent>
       <TabsContent value="teacher">
         <TeacherGrid
-          key={effectiveTerm}
           orgId={orgId}
+          orgName={orgName}
+          termId={effectiveTerm}
+          teacherId={teacherId}
+          setTeacherId={setTeacherId}
+          branchName={branchName}
+          branches={(branches.data ?? []).filter((branch) => branch.status !== "archived")}
           printMeta={printMeta}
           entries={termEntries.data ?? []}
           entriesPending={termEntries.isLoading}
           lookups={lookups}
+          issuedBy={issuedBy}
         />
       </TabsContent>
       <TabsContent value="rooms">
         <Rooms
           orgId={orgId}
+          orgName={orgName}
           rooms={rooms.data ?? []}
           usage={roomUsage(usage.data ?? [])}
           pending={false}
+          issuedBy={issuedBy}
         />
       </TabsContent>
     </Tabs>
   );
 }
 
+/** Margin-rule ink per subject index (see subjectInkIndex). */
+const SUBJECT_INK_CLASSES = [
+  "border-s-[3px] border-s-chart-1",
+  "border-s-[3px] border-s-chart-2",
+  "border-s-[3px] border-s-chart-3",
+  "border-s-[3px] border-s-chart-4",
+  "border-s-[3px] border-s-chart-5",
+] as const;
+
+const SUBJECT_INK_DOT_CLASSES = [
+  "bg-chart-1",
+  "bg-chart-2",
+  "bg-chart-3",
+  "bg-chart-4",
+  "bg-chart-5",
+] as const;
+
 function LessonCard({
   entry,
   lookups,
   showSection,
   draggable,
+  duplicateCount,
   ariaLabel,
   onClick,
   onDragStart,
@@ -225,31 +291,25 @@ function LessonCard({
   lookups: Lookups;
   showSection?: boolean | undefined;
   draggable?: boolean | undefined;
+  duplicateCount?: number | undefined;
   ariaLabel?: string | undefined;
   onClick?: (() => void) | undefined;
   onDragStart?: (() => void) | undefined;
   onDragEnd?: (() => void) | undefined;
 }) {
-  const hue = subjectHue(entry.subject_id);
-  return (
-    <button
-      type="button"
-      draggable={draggable}
-      aria-label={ariaLabel}
-      onClick={onClick}
-      onDragStart={(e) => {
-        e.dataTransfer.setData("text/timetable-entry", entry.id);
-        e.dataTransfer.effectAllowed = "move";
-        onDragStart?.();
-      }}
-      onDragEnd={() => onDragEnd?.()}
-      className="group min-h-11 w-full rounded-xl border p-2.5 text-start transition-colors focus-visible:outline-2 print:[print-color-adjust:exact]"
-      style={{
-        backgroundColor: `hsl(${hue} 85% 94%)`,
-        borderColor: `hsl(${hue} 60% 78%)`,
-        color: `hsl(${hue} 45% 22%)`,
-      }}
-    >
+  const { t } = useTranslation();
+  const actionable = Boolean(onClick || draggable);
+  // Paper card, ink margin rule: one of the five notebook inks
+  // (--chart-1..5), so light, «حبر ليلي» and print all read from the
+  // same tokens. No pastel fill, no algorithmic hue.
+  const className = cn(
+    "group min-h-11 w-full rounded-lg border bg-card p-2.5 text-start text-card-foreground print:[print-color-adjust:exact]",
+    SUBJECT_INK_CLASSES[subjectInkIndex(entry.subject_id)],
+    actionable && "transition-colors hover:bg-accent focus-visible:outline-2",
+    (duplicateCount ?? 0) > 1 && "border-destructive outline-2 outline-destructive",
+  );
+  const body = (
+    <>
       <span className="flex items-center gap-1 font-semibold">
         {draggable ? <GripVertical className="size-3.5 shrink-0 opacity-50 print:hidden" /> : null}
         <span className="truncate">{lookups.subjectName.get(entry.subject_id) ?? "—"}</span>
@@ -263,11 +323,39 @@ function LessonCard({
         {entry.room_id ? ` · ${lookups.roomName.get(entry.room_id) ?? ""}` : ""}
       </span>
       {entry.starts_at ? (
-        <span className="block text-[11px] tabular-nums opacity-70" dir="ltr">
+        <span className="block text-[11px] tabular-nums opacity-80" dir="ltr">
           {entry.starts_at.slice(0, 5)}
           {entry.ends_at ? `–${entry.ends_at.slice(0, 5)}` : ""}
         </span>
       ) : null}
+      {(duplicateCount ?? 0) > 1 ? (
+        <span className="mt-1 flex items-center gap-1 text-[11px] font-bold text-destructive">
+          <TriangleAlert className="size-3.5 shrink-0" aria-hidden />
+          {t("timetable.duplicateSlot", { count: duplicateCount })}
+        </span>
+      ) : null}
+    </>
+  );
+  // Read-only cards are plain content, never focusable buttons with no
+  // action behind them (FE-G4-10).
+  if (!actionable) {
+    return <div className={className}>{body}</div>;
+  }
+  return (
+    <button
+      type="button"
+      draggable={draggable}
+      aria-label={ariaLabel}
+      onClick={onClick}
+      onDragStart={(e) => {
+        e.dataTransfer.setData("text/timetable-entry", entry.id);
+        e.dataTransfer.effectAllowed = "move";
+        onDragStart?.();
+      }}
+      onDragEnd={() => onDragEnd?.()}
+      className={className}
+    >
+      {body}
     </button>
   );
 }
@@ -307,6 +395,8 @@ function WeekGrid({
   const days = weekend ? DAYS : SCHOOL_DAYS;
   const periods = gridPeriods(entries, extra);
   const dayNames = t("timetable.days", { returnObjects: true }) as string[];
+  const todayDay = new Date().getDay();
+  const duplicates = duplicateSlots(entries);
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2 print:hidden">
@@ -325,7 +415,7 @@ function WeekGrid({
             </Badge>
           ) : null}
         </Button>
-        {periods.length < MAX_PERIOD ? (
+        {canManage && periods.length < MAX_PERIOD ? (
           <Button
             variant="outline"
             size="sm"
@@ -340,14 +430,36 @@ function WeekGrid({
           <span className="text-xs text-muted-foreground">{t("timetable.dragHint")}</span>
         ) : null}
       </div>
+      {duplicates.length ? (
+        <Alert variant="destructive" role="alert">
+          <AlertDescription>{t("timetable.duplicateWarning")}</AlertDescription>
+        </Alert>
+      ) : null}
+      {weekendLessons > 0 && !weekend ? (
+        <p className="hidden text-sm font-medium print:block">
+          {t("timetable.weekendHidden", { count: weekendLessons })}
+        </p>
+      ) : null}
       <TableCard>
-        <Table>
+        <Table className="timetable-grid">
           <TableHeader>
             <TableRow>
               <TableHead className="w-24" />
               {days.map((day) => (
-                <TableHead key={day} className="min-w-36 text-center font-semibold">
+                <TableHead
+                  key={day}
+                  aria-current={day === todayDay ? "date" : undefined}
+                  className={cn(
+                    "min-w-36 text-center font-semibold",
+                    day === todayDay && "bg-primary/10 text-primary",
+                  )}
+                >
                   {dayNames[day]}
+                  {day === todayDay ? (
+                    <Badge variant="default" className="ms-2">
+                      {t("timetable.today")}
+                    </Badge>
+                  ) : null}
                 </TableHead>
               ))}
             </TableRow>
@@ -359,7 +471,7 @@ function WeekGrid({
                   {t("timetable.period", { n: period })}
                 </TableCell>
                 {days.map((day) => {
-                  const entry = entryAt(entries, day, period);
+                  const cellEntries = entriesAt(entries, day, period);
                   const target =
                     dragged && hover?.day === day && hover?.period === period
                       ? dragTargetState(allEntries ?? entries, dragged, day, period)
@@ -369,9 +481,10 @@ function WeekGrid({
                       key={day}
                       className={cn(
                         "p-1.5 align-top",
-                        target === "ok" && "rounded-xl bg-primary/10 outline-2 outline-primary",
+                        day === todayDay && "bg-primary/5",
+                        target === "ok" && "rounded-lg bg-primary/10 outline-2 outline-primary",
                         target === "conflict" &&
-                          "rounded-xl bg-destructive/10 outline-2 outline-destructive",
+                          "rounded-lg bg-destructive/10 outline-2 outline-destructive",
                       )}
                       onDragOver={
                         canManage && !movePending
@@ -409,26 +522,32 @@ function WeekGrid({
                           : undefined
                       }
                     >
-                      {entry ? (
-                        <LessonCard
-                          entry={entry}
-                          lookups={lookups}
-                          showSection={showSection}
-                          draggable={canManage && !movePending}
-                          ariaLabel={t("timetable.cellLabel", {
-                            day: dayNames[day],
-                            period: t("timetable.period", { n: period }),
-                            subject: lookups.subjectName.get(entry.subject_id) ?? "—",
-                          })}
-                          onDragStart={() => setDragId(entry.id)}
-                          onDragEnd={() => {
-                            setDragId(null);
-                            setHover(null);
-                          }}
-                          onClick={
-                            canManage && onCell ? () => onCell(day, period, entry) : undefined
-                          }
-                        />
+                      {cellEntries.length ? (
+                        <div className="space-y-1.5">
+                          {cellEntries.map((entry) => (
+                            <LessonCard
+                              key={entry.id}
+                              entry={entry}
+                              lookups={lookups}
+                              showSection={showSection}
+                              duplicateCount={cellEntries.length}
+                              draggable={canManage && !movePending}
+                              ariaLabel={t("timetable.cellLabel", {
+                                day: dayNames[day],
+                                period: t("timetable.period", { n: period }),
+                                subject: lookups.subjectName.get(entry.subject_id) ?? "—",
+                              })}
+                              onDragStart={() => setDragId(entry.id)}
+                              onDragEnd={() => {
+                                setDragId(null);
+                                setHover(null);
+                              }}
+                              onClick={
+                                canManage && onCell ? () => onCell(day, period, entry) : undefined
+                              }
+                            />
+                          ))}
+                        </div>
                       ) : (canAssign ?? canManage) && onCell ? (
                         <button
                           type="button"
@@ -437,13 +556,13 @@ function WeekGrid({
                             period: t("timetable.period", { n: period }),
                           })}
                           onClick={() => onCell(day, period, null)}
-                          className="flex min-h-14 w-full items-center justify-center rounded-xl border border-dashed text-xs text-muted-foreground transition hover:border-primary/50 hover:bg-primary/5 hover:text-primary print:hidden"
+                          className="flex min-h-14 w-full items-center justify-center rounded-lg border border-dashed text-xs text-muted-foreground transition hover:border-primary/50 hover:bg-primary/5 hover:text-primary print:hidden"
                         >
                           <Plus className="me-1 size-3.5" />
                           {t("timetable.emptyCell")}
                         </button>
                       ) : (
-                        <div className="min-h-14 rounded-xl bg-muted/30" />
+                        <div className="min-h-14 rounded-lg bg-muted/30" />
                       )}
                     </TableCell>
                   );
@@ -459,6 +578,7 @@ function WeekGrid({
 
 function SectionGrid({
   orgId,
+  orgName,
   termId,
   term,
   branchName,
@@ -466,8 +586,12 @@ function SectionGrid({
   entries,
   entriesPending,
   lookups,
+  sectionId,
+  setSectionId,
+  issuedBy,
 }: {
   orgId: string;
+  orgName: string;
   termId: string;
   term: AcademicTerm | undefined;
   branchName: Map<string, string>;
@@ -475,6 +599,9 @@ function SectionGrid({
   entries: TimetableEntry[];
   entriesPending: boolean;
   lookups: Lookups;
+  sectionId: string;
+  setSectionId: (value: string) => void;
+  issuedBy?: string | undefined;
 }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -483,7 +610,6 @@ function SectionGrid({
   const subjects = useQuery(subjectsOptions(orgId));
   const staff = useQuery(staffOptions(orgId));
   const rooms = useQuery(roomsOptions(orgId));
-  const [sectionId, setSectionId] = useState("");
   const [dialog, setDialog] = useState<{
     entry: TimetableEntry | null;
     draft: SlotDraft;
@@ -626,18 +752,21 @@ function SectionGrid({
           <AlertDescription>{t("timetable.sectionInactive")}</AlertDescription>
         </Alert>
       ) : null}
-      {!sectionId || !termId ? (
+      {!termId ? (
+        <EmptyState title={t("timetable.noTerm")} />
+      ) : !sectionId ? (
         <EmptyState title={t("timetable.chooseSection")} />
       ) : entriesPending ? (
         <LoadingState />
       ) : (
-        <>
-          <div className="hidden print:block">
-            <h2 className="text-lg font-bold">
-              {section?.name} · {branchName.get(section?.branch_id ?? "")} · {t("timetable.title")}
-            </h2>
-            <p className="text-sm">{printMeta}</p>
-          </div>
+        <div className="print-landscape space-y-4">
+          <PrintHeader
+            title={t("timetable.title")}
+            organization={orgName}
+            branch={branchName.get(section?.branch_id ?? "") ?? ""}
+            scope={[section?.name ?? "", printMeta].filter(Boolean).join(" · ")}
+            issuedBy={issuedBy}
+          />
           <WeekGrid
             entries={mine}
             allEntries={entries}
@@ -666,8 +795,10 @@ function SectionGrid({
                     className="gap-1.5 px-3 py-1.5 text-xs"
                   >
                     <span
-                      className="size-2 rounded-full"
-                      style={{ backgroundColor: `hsl(${subjectHue(load.subjectId)} 70% 55%)` }}
+                      className={cn(
+                        "size-2 rounded-full",
+                        SUBJECT_INK_DOT_CLASSES[subjectInkIndex(load.subjectId)],
+                      )}
                     />
                     {lookups.subjectName.get(load.subjectId)} ·{" "}
                     {load.target === null
@@ -688,7 +819,8 @@ function SectionGrid({
               </div>
             </div>
           ) : null}
-        </>
+          <PrintFooter issuedBy={issuedBy} />
+        </div>
       )}
 
       <Dialog open={Boolean(dialog)} onOpenChange={(open) => !open && requestCloseDialog()}>
@@ -907,58 +1039,178 @@ function SectionGrid({
 
 function TeacherGrid({
   orgId,
+  orgName,
+  termId,
+  teacherId,
+  setTeacherId,
+  branchName,
+  branches,
   printMeta,
   entries,
   entriesPending,
   lookups,
+  issuedBy,
 }: {
   orgId: string;
+  orgName: string;
+  termId: string;
+  teacherId: string;
+  setTeacherId: (value: string) => void;
+  branchName: Map<string, string>;
+  branches: { id: string; name: string }[];
   printMeta: string;
   entries: TimetableEntry[];
   entriesPending: boolean;
   lookups: Lookups;
+  issuedBy?: string | undefined;
 }) {
   const { t } = useTranslation();
   const staff = useQuery(staffOptions(orgId));
-  const [teacherId, setTeacherId] = useState("");
+  const [typeFilter, setTypeFilter] = useState("");
+  const [branchFilter, setBranchFilter] = useState("");
   const mine = entries.filter((e) => e.teacher_staff_id === teacherId);
+  const teacher = (staff.data ?? []).find((row) => row.id === teacherId);
+  const load = teacherLoad(mine);
+  const now = new Date();
+  const todayDay = now.getDay();
+  const upcoming = nextLesson(mine, todayDay, now.getHours() * 60 + now.getMinutes());
+  const dayNames = t("timetable.days", { returnObjects: true }) as string[];
+  const teacherBranches = [
+    ...new Set(
+      mine
+        .map((entry) => branchName.get(entry.branch_id))
+        .filter((name): name is string => Boolean(name)),
+    ),
+  ];
+  const branchLabel = teacher
+    ? teacher.branch_id
+      ? (branchName.get(teacher.branch_id) ?? "")
+      : t("timetable.orgWide")
+    : "";
+  const printBranches = teacherBranches.length ? teacherBranches.join(" · ") : branchLabel;
+  const pickerRows = teacherPickerRows(staff.data ?? [], entries, {
+    type: typeFilter,
+    branchId: branchFilter,
+    selectedId: teacherId,
+  });
   return (
     <div className="space-y-4">
-      <div className="max-w-sm print:hidden">
+      <div className="grid gap-3 print:hidden sm:grid-cols-3">
+        <SelectField
+          id="tt-teacher-type"
+          label={t("school.staffTypeField")}
+          value={typeFilter}
+          onChange={setTypeFilter}
+          options={[
+            { value: "", label: t("timetable.allTypes") },
+            ...STAFF_TYPES.map((type) => ({
+              value: type,
+              label: t(`school.staffType.${type}`),
+            })),
+          ]}
+        />
+        <SelectField
+          id="tt-teacher-branch"
+          label={t("timetable.branch")}
+          value={branchFilter}
+          onChange={setBranchFilter}
+          options={[
+            { value: "", label: t("timetable.allBranches") },
+            ...branches.map((branch) => ({ value: branch.id, label: branch.name })),
+          ]}
+        />
         <SelectField
           id="tt-teacher-view"
           label={t("timetable.teacher")}
           value={teacherId}
           onChange={setTeacherId}
-          options={(staff.data ?? [])
-            .filter(
-              (row) =>
-                row.status === "active" || entries.some((e) => e.teacher_staff_id === row.id),
-            )
-            .map((row) => ({
-              value: row.id,
-              label: `${lookups.teacherName.get(row.id) ?? row.id.slice(0, 8)}${
-                row.status !== "active" ? ` ${t("timetable.inactiveSuffix")}` : ""
-              }`,
-            }))}
+          options={pickerRows.map((row) => ({
+            value: row.id,
+            label: `${lookups.teacherName.get(row.id) ?? row.id.slice(0, 8)} · ${t(
+              `school.staffType.${row.staff_type}`,
+            )} · ${
+              row.branch_id ? (branchName.get(row.branch_id) ?? "") : t("timetable.orgWide")
+            }${row.status !== "active" ? ` ${t("timetable.inactiveSuffix")}` : ""}`,
+          }))}
         />
       </div>
-      {!teacherId ? (
+      {!termId ? (
+        <EmptyState title={t("timetable.noTerm")} />
+      ) : !teacherId ? (
         <EmptyState title={t("timetable.chooseTeacher")} />
       ) : entriesPending ? (
         <LoadingState />
       ) : mine.length === 0 ? (
         <EmptyState title={t("timetable.noEntries")} />
       ) : (
-        <>
-          <div className="hidden print:block">
-            <h2 className="text-lg font-bold">
-              {lookups.teacherName.get(teacherId)} · {t("timetable.title")}
-            </h2>
-            <p className="text-sm">{printMeta}</p>
+        <div className="print-landscape space-y-4">
+          <PrintHeader
+            title={t("timetable.title")}
+            organization={orgName}
+            branch={printBranches}
+            scope={`${lookups.teacherName.get(teacherId) ?? ""} · ${printMeta} · ${t(
+              "timetable.loadWeekly",
+              { count: load.total },
+            )}`}
+            issuedBy={issuedBy}
+          />
+          <div className="notebook-surface space-y-3 p-4">
+            <div className="flex flex-wrap gap-2">
+              <Badge variant="secondary">{t("timetable.loadWeekly", { count: load.total })}</Badge>
+              <Badge variant="outline">
+                {t("timetable.teachingDays", { count: load.teachingDays })}
+              </Badge>
+              <Badge variant="outline">
+                {t("timetable.freePeriods", { count: load.freePeriods })}
+              </Badge>
+              <Badge variant="outline">
+                {t("timetable.todayLessons", { count: load.perDay[todayDay] ?? 0 })}
+              </Badge>
+              <Badge variant="outline">
+                {upcoming
+                  ? t("timetable.nextLesson", {
+                      subject: lookups.subjectName.get(upcoming.entry.subject_id) ?? "—",
+                      day: dayNames[upcoming.entry.day_of_week],
+                      period: t("timetable.period", { n: upcoming.entry.period }),
+                    })
+                  : t("timetable.noNextLesson")}
+              </Badge>
+            </div>
+            <div
+              className="flex flex-wrap gap-2"
+              aria-label={t("timetable.loadWeekly", { count: load.total })}
+            >
+              {load.perDay.map((count, day) =>
+                // Weekend badges only when taught then (or today).
+                day >= 5 && count === 0 && day !== todayDay ? null : (
+                  <Badge
+                    key={day}
+                    variant={day === todayDay ? "default" : count ? "secondary" : "outline"}
+                    className="tabular-nums"
+                  >
+                    {dayNames[day]}: {count}
+                    {day === todayDay ? ` · ${t("timetable.today")}` : ""}
+                  </Badge>
+                ),
+              )}
+            </div>
+            <p className="text-sm text-muted-foreground">
+              <span className="font-semibold text-foreground">{t("timetable.gaps")}: </span>
+              {load.gaps.length
+                ? load.gaps
+                    .map((gap) =>
+                      t("timetable.gapDay", {
+                        day: dayNames[gap.day],
+                        periods: gap.periods.join("، "),
+                      }),
+                    )
+                    .join(" · ")
+                : t("timetable.noGaps")}
+            </p>
           </div>
           <WeekGrid entries={mine} lookups={lookups} showSection canManage={false} />
-        </>
+          <PrintFooter issuedBy={issuedBy} />
+        </div>
       )}
     </div>
   );
@@ -966,14 +1218,18 @@ function TeacherGrid({
 
 function Rooms({
   orgId,
+  orgName,
   rooms,
   usage,
   pending,
+  issuedBy,
 }: {
   orgId: string;
+  orgName: string;
   rooms: TimetableRoom[];
   usage: Map<string, number>;
   pending: boolean;
+  issuedBy?: string | undefined;
 }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -1029,6 +1285,13 @@ function Rooms({
   if (pending) return <LoadingState />;
   return (
     <div className="space-y-4">
+      <PrintHeader
+        title={t("timetable.roomsTitle")}
+        organization={orgName}
+        branch={t("timetable.allBranches")}
+        scope={t("timetable.title")}
+        issuedBy={issuedBy}
+      />
       <div className="flex items-center justify-between print:hidden">
         <h3 className="flex items-center gap-2 font-semibold">
           <DoorOpen className="size-5" />
@@ -1151,6 +1414,7 @@ function Rooms({
           </Table>
         </TableCard>
       )}
+      <PrintFooter issuedBy={issuedBy} />
       <Dialog open={Boolean(dialog)} onOpenChange={(open) => !open && requestCloseDialog()}>
         <DialogContent>
           <DialogHeader>

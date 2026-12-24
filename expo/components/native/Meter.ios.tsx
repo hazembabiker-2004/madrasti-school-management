@@ -14,6 +14,7 @@ import {
   tint,
 } from "@expo/ui/swift-ui/modifiers";
 
+import { useReduceMotion } from "@/lib/motion";
 import { useThemeColors } from "@/lib/theme";
 
 import { NativeHost } from "./NativeHost";
@@ -41,6 +42,7 @@ export function Meter({
   bare,
 }: MeterProps) {
   const c = useThemeColors();
+  const reduceMotion = useReduceMotion();
   const tone = color ?? c.primary;
   const clamped = Math.min(Math.max(value, min), max);
   const share = max > min ? (clamped - min) / (max - min) : 0;
@@ -61,7 +63,7 @@ export function Meter({
         modifiers={[
           progressViewStyle("linear"),
           tint(tone),
-          animation(Animation.smooth(), share),
+          ...(reduceMotion ? [] : [animation(Animation.smooth(), share)]),
           // A timer bar draws its own time label under the bar; the screen shows the time already.
           ...(bare ? [labelsHidden(), ...spoken] : []),
         ]}
@@ -121,7 +123,7 @@ export function Meter({
         modifiers={[
           gaugeStyle(GAUGE_STYLE[kind]),
           tint(tone),
-          animation(Animation.smooth(), share),
+          ...(reduceMotion ? [] : [animation(Animation.smooth(), share)]),
           ...oneElement,
         ]}
       >

@@ -5,7 +5,7 @@ import {
   FileText,
   GitBranch,
   GraduationCap,
-  Loader2,
+  LoaderCircle,
   School,
   Search,
   Users,
@@ -43,7 +43,7 @@ const KIND_ICONS: Record<SearchKind, typeof Search> = {
  * pages are matched locally against the caller's permissions.
  * Arrow keys move, Enter opens, Escape closes.
  */
-export function CommandSearch() {
+export function CommandSearch({ disabled = false }: { disabled?: boolean }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { membership, memberships, setOrg } = useCurrentOrg();
@@ -53,20 +53,25 @@ export function CommandSearch() {
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
   const [active, setActive] = useState(0);
+  const [activeQuery, setActiveQuery] = useState(debounced);
+  if (activeQuery !== debounced) {
+    setActiveQuery(debounced);
+    setActive(0);
+  }
   const listRef = useRef<HTMLUListElement>(null);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       // event.code, not event.key: on an Arabic keyboard layout the
       // physical K key reports "ن", so a key check never fires.
-      if ((event.metaKey || event.ctrlKey) && event.code === "KeyK") {
+      if (!disabled && (event.metaKey || event.ctrlKey) && event.code === "KeyK") {
         event.preventDefault();
         setOpen((value) => !value);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [disabled]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebounced(query.trim()), 250);
@@ -85,7 +90,6 @@ export function CommandSearch() {
     return rankHits([...(remote.data ?? []), ...pages], debounced).slice(0, 30);
   }, [debounced, remote.data, perms, memberships.length, t]);
 
-  useEffect(() => setActive(0), [debounced]);
   useEffect(() => {
     listRef.current
       ?.querySelector<HTMLElement>(`[data-index="${active}"]`)
@@ -120,7 +124,7 @@ export function CommandSearch() {
         type="button"
         onClick={() => setOpen(true)}
         aria-label={t("search.open")}
-        className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-xl border bg-card px-3 text-sm text-muted-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:max-w-md"
+        className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-lg border bg-card px-3 text-sm text-muted-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:max-w-md"
       >
         <Search className="size-4 shrink-0" aria-hidden />
         <span className="truncate">{t("common.search")}</span>
@@ -144,6 +148,7 @@ export function CommandSearch() {
               placeholder={t("search.placeholder")}
               aria-label={t("search.title")}
               role="combobox"
+              aria-autocomplete="list"
               aria-expanded={hits.length > 0}
               aria-controls="command-search-results"
               aria-activedescendant={
@@ -152,7 +157,10 @@ export function CommandSearch() {
               className="h-14 border-0 bg-transparent text-base shadow-none focus-visible:ring-0"
             />
             {remote.isFetching ? (
-              <Loader2 className="size-4 shrink-0 animate-spin text-muted-foreground" aria-hidden />
+              <LoaderCircle
+                className="size-4 shrink-0 animate-spin text-muted-foreground"
+                aria-hidden
+              />
             ) : null}
           </div>
           <div className="max-h-[55dvh] overflow-y-auto p-2">
@@ -184,9 +192,10 @@ export function CommandSearch() {
                   {hits.map((hit, index) => {
                     const Icon = KIND_ICONS[hit.kind];
                     return (
-                      <li key={`${hit.kind}-${hit.id}`}>
+                      <li key={`${hit.kind}-${hit.id}`} role="presentation">
                         <button
                           type="button"
+                          tabIndex={-1}
                           id={`command-search-option-${index}`}
                           role="option"
                           aria-selected={index === active}
@@ -194,7 +203,7 @@ export function CommandSearch() {
                           onMouseEnter={() => setActive(index)}
                           onClick={() => choose(hit)}
                           className={cn(
-                            "flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-start transition-colors",
+                            "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-start transition-colors",
                             index === active ? "bg-accent text-accent-foreground" : "",
                           )}
                         >

@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { ErrorState, LoadingState } from "@/components/app/states";
 import { RequireOrg } from "@/components/org/RequireOrg";
 import { ConfirmAction } from "@/components/org/shared";
+import { readableTextOn } from "@/components/platform/contrast";
 import { FieldError } from "@/components/platform/shared";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -15,8 +16,20 @@ import { Label } from "@/components/ui/label";
 import { errorKey } from "@/lib/errors";
 import { hasPermAll, ORG_PERMS } from "@/lib/org";
 import { orgProfileOptions } from "@/lib/org-api";
-import { readBranding, validateBranding, validateLogoFile, type Branding } from "@/lib/phase5";
-import { removeLogo, signedLogoUrl, updateBranding, uploadLogo } from "@/lib/phase5-api";
+import {
+  DEFAULT_BRANDING,
+  readBranding,
+  validateBranding,
+  validateLogoFile,
+  type Branding,
+} from "@/lib/phase5";
+import {
+  cleanupOrphanLogos,
+  removeLogo,
+  signedLogoUrl,
+  updateBranding,
+  uploadLogo,
+} from "@/lib/phase5-api";
 import { useOrgPerms } from "@/lib/session";
 
 export const Route = createFileRoute("/org/branding")({
@@ -61,10 +74,17 @@ function Branding({ orgId }: { orgId: string }) {
     staleTime: 10 * 60_000,
   });
 
+  // Opportunistic orphan sweep: an idle organization otherwise keeps its
+  // orphaned logos until the next upload/removal or the operator's
+  // scheduled sweep (scripts/sweep-logo-orphans.ts). Runs once per visit
+  // for admins who may update the organization; failures stay silent here
+  // because the upload/remove paths already surface cleanupPending.
+  const sweptFor = useRef<string | null>(null);
   useEffect(() => {
-    if (settings && colors === null) setColors(readBranding(settings.branding));
-  }, [settings, colors]);
-
+    if (!canUpdate || sweptFor.current === orgId) return;
+    sweptFor.current = orgId;
+    void cleanupOrphanLogos(orgId, logoPath).catch(() => undefined);
+  }, [canUpdate, orgId, logoPath]);
   const invalidate = () =>
     Promise.all([
       queryClient.invalidateQueries({ queryKey: ["org", orgId, "profile"] }),
@@ -131,6 +151,16 @@ function Branding({ orgId }: { orgId: string }) {
     if (Object.keys(errors).length > 0) return;
     colorsMutation.mutate(shownColors);
   }
+
+  // Paint only valid hex in the preview (an invalid in-progress value would
+  // otherwise drop the background while keeping derived text), and derive
+  // the text colour so any chosen colour stays AA-readable.
+  const previewPrimary = /^#[0-9a-fA-F]{6}$/.test(shownColors.primaryColor.trim())
+    ? shownColors.primaryColor.trim()
+    : DEFAULT_BRANDING.primaryColor;
+  const previewAccent = /^#[0-9a-fA-F]{6}$/.test(shownColors.accentColor.trim())
+    ? shownColors.accentColor.trim()
+    : DEFAULT_BRANDING.accentColor;
 
   return (
     <div className="space-y-6">
@@ -232,7 +262,14 @@ function Branding({ orgId }: { orgId: string }) {
               value={shownColors.primaryColor}
               disabled={!canUpdate}
               error={colorErrors.primaryColor ? t("branding.validation.color") : undefined}
-              onChange={(value) => setColors({ ...shownColors, primaryColor: value })}
+              onChange={(value) => {
+                setColors({ ...shownColors, primaryColor: value });
+                setColorErrors((prev) => {
+                  const next = { ...prev };
+                  delete next.primaryColor;
+                  return next;
+                });
+              }}
             />
             <ColorField
               id="branding-accent"
@@ -240,7 +277,14 @@ function Branding({ orgId }: { orgId: string }) {
               value={shownColors.accentColor}
               disabled={!canUpdate}
               error={colorErrors.accentColor ? t("branding.validation.color") : undefined}
-              onChange={(value) => setColors({ ...shownColors, accentColor: value })}
+              onChange={(value) => {
+                setColors({ ...shownColors, accentColor: value });
+                setColorErrors((prev) => {
+                  const next = { ...prev };
+                  delete next.accentColor;
+                  return next;
+                });
+              }}
             />
           </div>
 
@@ -253,8 +297,11 @@ function Branding({ orgId }: { orgId: string }) {
             <div className="p-4">
               <div className="double-rule flex flex-wrap items-center gap-3 pb-3">
                 <span
-                  className="grid size-11 place-items-center rounded-lg text-white"
-                  style={{ backgroundColor: shownColors.primaryColor }}
+                  className="grid size-11 place-items-center rounded-lg"
+                  style={{
+                    backgroundColor: previewPrimary,
+                    color: readableTextOn(previewPrimary),
+                  }}
                   aria-hidden
                 >
                   <Building2 className="size-5" />
@@ -264,14 +311,20 @@ function Branding({ orgId }: { orgId: string }) {
                 </span>
                 <span
                   className="stamp-outline px-2.5 py-1 text-xs font-semibold"
-                  style={{ color: shownColors.accentColor }}
+                  style={{
+                    backgroundColor: previewAccent,
+                    color: readableTextOn(previewAccent),
+                  }}
                 >
                   {t("branding.previewAccent")}
                 </span>
               </div>
               <span
-                className="mt-4 inline-block rounded-lg px-4 py-2.5 text-sm font-semibold text-white"
-                style={{ backgroundColor: shownColors.primaryColor }}
+                className="mt-4 inline-block rounded-lg px-4 py-2.5 text-sm font-semibold"
+                style={{
+                  backgroundColor: previewPrimary,
+                  color: readableTextOn(previewPrimary),
+                }}
               >
                 {t("branding.previewButton")}
               </span>
@@ -333,11 +386,12 @@ function ColorField({
           maxLength={7}
           disabled={disabled}
           aria-invalid={Boolean(error)}
+          aria-describedby={error ? `${id}-error` : undefined}
           className="h-11 rounded-lg font-mono uppercase"
           onChange={(e) => onChange(e.target.value)}
         />
       </div>
-      <FieldError message={error} />
+      <FieldError id={`${id}-error`} message={error} />
     </div>
   );
 }
