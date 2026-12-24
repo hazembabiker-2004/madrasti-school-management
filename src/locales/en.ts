@@ -1390,6 +1390,13 @@ export const en = {
       timePair: "Enter both start and end times, or leave both empty.",
     },
   },
+  dataviz: {
+    empty: "No data to chart yet.",
+    increasedBy: "Increased by",
+    decreasedBy: "Decreased by",
+    unchanged: "Unchanged",
+    fromTo: "from {{from}} to {{to}}",
+  },
   finance: {
     title: "Fees and finance",
     subtitle:
@@ -1418,6 +1425,13 @@ export const en = {
       invoices: "invoices",
       paidInvoices: "paid invoices",
       overdueStudents: "students overdue",
+    },
+    charts: {
+      collectionMix: "Collection mix",
+      outstandingNotOverdue: "Outstanding (not overdue)",
+      invoiceStatus: "Invoices by status",
+      vsLastMonth: "this month vs last month",
+      monthlyCollected: "Collected per month",
     },
     recentInvoices: "Latest invoices",
     recentPayments: "Latest payments",
