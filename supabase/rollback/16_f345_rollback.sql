@@ -560,9 +560,6 @@ end $$;
 revoke execute on function public.record_student_payment(uuid, numeric, text, text, date, uuid) from public, anon;
 grant execute on function public.record_student_payment(uuid, numeric, text, text, date, uuid) to authenticated, service_role;
 
-do $$
-begin
-  raise notice 'ROLLBACK_F345100000_OK';
-end $$;
-
 commit;
+
+select 'ROLLBACK_F345100000_OK' as rollback_marker;

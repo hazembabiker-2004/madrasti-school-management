@@ -20,3 +20,7 @@ rls_p0 44
 # source-feature gates, role audience, rate limit).
 # F3/F4/F5 corrective (20261224100000): +13 assertions (T28..T28m:
 # grade-fee enrollment proof, finance UUID oracle, broadcast lock).
+# Pre-live hardening suite salvaged from PR #39 (H1-H4 = 40) plus the
+# PR #31 t19 / PR #39 t20 privilege probes renumbered H5/H6 (+11),
+# adapted to the 16-migration stack (60 public tables): 51.
+pre_live_hardening 51

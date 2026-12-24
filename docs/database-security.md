@@ -134,8 +134,9 @@ direct API callers cannot bypass them (tenant-isolation suite T14):
 
 - Rotate any real secrets that were ever committed (historical `.env`) and
   decide on Git-history cleanup; code cannot rotate credentials.
-- Verify live Supabase Auth settings (email confirmation on, public sign-up
-  restricted after setup) and that migrations were applied to the live
+- Verify live Supabase Auth settings (email confirmation on; public sign-up
+  is already closed live, `disable_signup=true` verified 2026-12-24) and
+  that migrations were applied to the live
   project; the database gate proves the SQL on a throwaway database, not
   on production.
 - Backups with a proven restore trial and PITR are launch gates, not
@@ -145,9 +146,10 @@ direct API callers cannot bypass them (tenant-isolation suite T14):
 ## بوابة إعدادات Auth الحية — Live Auth settings gate (NO-GO until done)
 
 Verified live state (2026-12-24, read-only): the project is empty and clean
-(no users, no platform admin claimed), **but** public sign-up is open
-(`disable_signup=false`), `site_url` is `http://localhost:3000`, the redirect
-allow-list is empty, and there are no backups/PITR. No live write may happen
+(no users, no platform admin claimed) and public sign-up is closed
+(`disable_signup=true`, verified read-only 2026-12-24), **but** `site_url`
+is still `http://localhost:3000`, the redirect allow-list is empty, and
+there are no backups/PITR — those items remain open. No live write may happen
 until this gate passes; the required settings are codified in
 `supabase/config.toml` (`[auth]` / `[auth.email]`) and pinned by
 `src/test/auth-config.test.ts`:

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { chartStyleCss } from "@/lib/chart-style";
 import { safeInternalPath as safeInternalPathFromNotifications } from "@/lib/notifications";
 import { sniffLogoType } from "@/lib/phase5";
-import { safeInternalPath } from "@/lib/url-safety";
+import { productionAuthUrlIssues, safeInternalPath } from "@/lib/url-safety";
 
 // Adapted from PR #33 (muse/clean5-input-headers): only the pieces that were
 // still missing here. Its security-headers/CSV cases are already covered by
@@ -94,5 +94,69 @@ describe("logo sniffing", () => {
     riffWave.set([0x52, 0x49, 0x46, 0x46], 0);
     riffWave.set([0x57, 0x41, 0x56, 0x45], 8);
     expect(sniffLogoType(riffWave)).toBeNull();
+  });
+});
+
+describe("productionAuthUrlIssues", () => {
+  const production = {
+    siteUrl: "https://madrasti.example",
+    redirectUrls: ["https://madrasti.example/auth/callback"],
+    signupOpen: false,
+  };
+
+  it("accepts a production-shaped configuration", () => {
+    expect(productionAuthUrlIssues(production)).toEqual([]);
+  });
+
+  it("rejects localhost, http, credentialed and non-origin site URLs", () => {
+    expect(productionAuthUrlIssues({ ...production, siteUrl: "http://localhost:3000" })).toContain(
+      "site_url_not_https",
+    );
+    expect(productionAuthUrlIssues({ ...production, siteUrl: "https://localhost:3000" })).toContain(
+      "site_url_localhost",
+    );
+    expect(productionAuthUrlIssues({ ...production, siteUrl: "https://[::1]" })).toContain(
+      "site_url_localhost",
+    );
+    expect(
+      productionAuthUrlIssues({ ...production, siteUrl: "https://user:pass@madrasti.example" }),
+    ).toContain("site_url_credentials");
+    expect(
+      productionAuthUrlIssues({ ...production, siteUrl: "https://madrasti.example/app?x=1" }),
+    ).toContain("site_url_not_origin");
+  });
+
+  it("rejects wildcard, localhost, cross-origin and fragment redirects", () => {
+    const issues = productionAuthUrlIssues({
+      ...production,
+      redirectUrls: [
+        "https://*.madrasti.example/callback",
+        "https://localhost:3000/callback",
+        "https://evil.example/callback",
+        "https://madrasti.example/callback#token",
+        "http://madrasti.example/callback",
+      ],
+    });
+    expect(issues).toEqual(
+      expect.arrayContaining([
+        "redirect_wildcard",
+        "redirect_localhost",
+        "redirect_cross_origin",
+        "redirect_fragment",
+        "redirect_not_https",
+      ]),
+    );
+  });
+
+  it("rejects an empty allow list and open public sign-up, deduplicated", () => {
+    expect(
+      productionAuthUrlIssues({ siteUrl: production.siteUrl, redirectUrls: [], signupOpen: true }),
+    ).toEqual(["redirect_allow_list_empty", "signup_open"]);
+    expect(
+      productionAuthUrlIssues({
+        ...production,
+        redirectUrls: ["https://*.a.example/**", "https://*.b.example/**"],
+      }),
+    ).toEqual(["redirect_wildcard"]);
   });
 });

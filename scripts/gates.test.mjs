@@ -4,7 +4,15 @@
 // Run with: bun run test:scripts
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -47,6 +55,10 @@ const SQL_BASE = {
   "supabase/tests/tenant_isolation.sql":
     "do $$ begin raise exception 'T1 broken'; raise exception 'TESTS_PASSED 1'; end $$;\n",
   "supabase/tests/expected-counts.txt": "tenant_isolation 1\n",
+  "supabase/rollback/06_phase06_rollback.sql":
+    "-- Reverts migration 20261223233800\n" +
+    "-- set madrasti.rollback_confirm = 'phase06';\n" +
+    "select 'ROLLBACK_PHASE06_OK' as rollback_marker;\n",
 };
 
 after(() => {
@@ -181,6 +193,19 @@ describe("check-sql-source", () => {
     assert.match(output, /assertion label T16r2 is used by both/);
   });
 
+  it("rejects pre-live H labels duplicated across suites", () => {
+    const root = fixture({
+      ...SQL_BASE,
+      "supabase/tests/pre_live_hardening.sql":
+        "do $$ begin raise exception 'H5a broken'; raise exception 'TESTS_PASSED 1'; end $$;\n",
+      "supabase/tests/other.sql": "raise exception 'H5a other';\n",
+      "supabase/tests/expected-counts.txt": "tenant_isolation 1\npre_live_hardening 1\nother 1\n",
+    });
+    const { status, output } = run("check-sql-source.mjs", root);
+    assert.equal(status, 1);
+    assert.match(output, /assertion label H5a is used by both/);
+  });
+
   it("rejects stale generated types for a quoted migration table", () => {
     const root = fixture({
       ...SQL_BASE,
@@ -225,6 +250,38 @@ describe("check-sql-source", () => {
     const { status, output } = run("check-sql-source.mjs", root);
     assert.equal(status, 1);
     assert.match(output, /types\.ts is stale: table public\.students/);
+  });
+});
+
+describe("check-sql-source rollback completeness", () => {
+  it("rejects a post-baseline migration without a rollback script", () => {
+    const { "supabase/rollback/06_phase06_rollback.sql": _omitted, ...withoutRollback } = SQL_BASE;
+    const { status, output } = run("check-sql-source.mjs", fixture(withoutRollback));
+    assert.equal(status, 1);
+    assert.match(output, /has no rollback script in supabase\/rollback\//);
+  });
+
+  it("rejects a rollback script without exactly one OK marker", () => {
+    const root = fixture({
+      ...SQL_BASE,
+      "supabase/rollback/06_phase06_rollback.sql":
+        "-- Reverts migration 20261223233800\n-- madrasti.rollback_confirm\ncommit;\n",
+    });
+    const { status, output } = run("check-sql-source.mjs", root);
+    assert.equal(status, 1);
+    assert.match(output, /must select exactly one ROLLBACK_\*_OK marker, found 0/);
+  });
+
+  it("rejects a rollback script reverting an unknown migration", () => {
+    const root = fixture({
+      ...SQL_BASE,
+      "supabase/rollback/99_ghost_rollback.sql":
+        "-- Reverts migration 20261224999999\n-- madrasti.rollback_confirm\n" +
+        "select 'ROLLBACK_GHOST_OK';\n",
+    });
+    const { status, output } = run("check-sql-source.mjs", root);
+    assert.equal(status, 1);
+    assert.match(output, /reverts unknown migration 20261224999999/);
   });
 });
 
@@ -322,10 +379,12 @@ describe("ci-db destination guard", () => {
   function runCiDbWithFakePsql(
     suiteOutput,
     databaseUrl = "postgres://postgres:postgres@localhost:5432/throwaway",
+    extraEnv = {},
   ) {
     const root = fixture({
-      "bin/psql": `#!/usr/bin/env bash\ncase "$*" in *tenant_isolation*) printf '%s\\n' "${suiteOutput}" ;; esac\nexit 0\n`,
+      "bin/psql": `#!/usr/bin/env bash\nprintf 'psql-args: %s\\n' "$*"\ncase "$*" in *tenant_isolation*) printf '%s\\n' "${suiteOutput}" ;; esac\nexit 0\n`,
       "scripts/ci-db.sh": readFileSync(join(here, "ci-db.sh"), "utf8"),
+      "scripts/db-guard.sh": readFileSync(join(here, "db-guard.sh"), "utf8"),
       "supabase/migrations/20261223233800_phase06.sql": "select 1;\n",
       "supabase/tests/ci_bootstrap.sql": "select 1;\n",
       "supabase/tests/tenant_isolation.sql": "select 1;\n",
@@ -344,6 +403,7 @@ describe("ci-db destination guard", () => {
         PGHOST: "",
         PGHOSTADDR: "",
         PGSERVICE: "",
+        ...extraEnv,
       },
     });
     return { status: result.status, output: `${result.stdout}${result.stderr}` };
@@ -489,5 +549,470 @@ describe("ci-db destination guard", () => {
     );
     assert.equal(status, 1);
     assert.match(output, /refusing multi-host DATABASE_URL/);
+  });
+
+  // Rollback-gate vuln B1-B6: the destination guard is a strict
+  // allowlist, so every bypass shape the independent gate proved
+  // against the old sed/grep parser must refuse here, subforms
+  // included. Each case is [label, DATABASE_URL, extraEnv, pattern].
+  for (const [label, url, extraEnv, pattern] of [
+    // B1: a leading '-' would be read by psql as an option, not a
+    // destination (--dbname= can smuggle a whole connection string).
+    ["B1 --host= option injection", "--host=evil.invalid", {}, /starting with '-'/],
+    ["B1 -h option injection", "-hevil.invalid", {}, /starting with '-'/],
+    [
+      "B1 --dbname= option injection",
+      "--dbname=host=evil.invalid dbname=app",
+      {},
+      /starting with '-'/,
+    ],
+    ["B1 -d option injection", "-dhost=evil.invalid", {}, /starting with '-'/],
+    // B2: multi-host authorities hiding the comma behind a port.
+    [
+      "B2 multi-host with ports",
+      "postgres://postgres@localhost:5432,evil.invalid:5432/app",
+      {},
+      /refusing multi-host DATABASE_URL/,
+    ],
+    [
+      "B2 multi-host after bracketed IPv6 port",
+      "postgres://postgres@[::1]:5432,evil.invalid:5432/app",
+      {},
+      /refusing multi-host DATABASE_URL/,
+    ],
+    [
+      "B2 multi-host after socket-dir port",
+      "postgres://postgres@%2Ftmp:5432,evil.invalid:5432/app",
+      {},
+      /refusing multi-host DATABASE_URL/,
+    ],
+    [
+      "B2 encoded comma in host",
+      "postgres://postgres@localhost%2cevil.invalid/app",
+      {},
+      /refusing multi-host DATABASE_URL/,
+    ],
+    [
+      "B2 keyword multi-host",
+      "host=localhost,evil.invalid dbname=app",
+      {},
+      /refusing multi-host DATABASE_URL/,
+    ],
+    // B3: "://" inside a keyword value must not flip classification
+    // to URI and skip the host/hostaddr/service checks.
+    [
+      "B3 :// in keyword password hiding host=",
+      "password=://localhost/ host=evil.invalid dbname=app",
+      {},
+      /unrecognized DATABASE_URL shape/,
+    ],
+    [
+      "B3 :// in keyword password hiding hostaddr=",
+      "password=://localhost/ host=localhost hostaddr=203.0.113.9",
+      {},
+      /unrecognized DATABASE_URL shape/,
+    ],
+    [
+      "B3 :// in keyword password hiding service=",
+      "password=://localhost/ service=evil",
+      {},
+      /unrecognized DATABASE_URL shape/,
+    ],
+    // B4: quoted/escaped/glued keyword values are refused outright
+    // instead of being re-parsed differently from libpq.
+    [
+      "B4 quoted password carrying a fake host=",
+      "host=evil.invalid password='x host=localhost'",
+      {},
+      /quoted or escaped keyword values/,
+    ],
+    [
+      "B4 quoted application_name carrying a fake host=",
+      "host=evil.invalid application_name=' host=localhost'",
+      {},
+      /quoted or escaped keyword values/,
+    ],
+    [
+      "B4 quoted options carrying a fake host=",
+      "host=evil.invalid options='-c x=1 host=localhost'",
+      {},
+      /quoted or escaped keyword values/,
+    ],
+    [
+      "B4 escaped space carrying a fake host=",
+      "host=evil.invalid password=x\\ host=localhost",
+      {},
+      /quoted or escaped keyword values/,
+    ],
+    [
+      "B4 keyword glued after a quoted value",
+      "password='x'host=evil.invalid",
+      {},
+      /quoted or escaped keyword values/,
+    ],
+    [
+      "B4 hostaddr glued after a quoted value",
+      "dbname='app'hostaddr=203.0.113.9 host=localhost",
+      {},
+      /quoted or escaped keyword values/,
+    ],
+    [
+      "B4 service glued after a quoted value",
+      "host=localhost dbname='app'service=evil",
+      {},
+      /quoted or escaped keyword values/,
+    ],
+    [
+      "B4 duplicate host= keyword",
+      "host=localhost host=evil.invalid dbname=app",
+      {},
+      /duplicate keyword parameter 'host'/,
+    ],
+    // B5: PGHOST/PGHOSTADDR are host lists too; a socket-path first
+    // entry must not hide a remote second entry.
+    [
+      "B5 PGHOST socket-then-remote list",
+      "postgres:///app",
+      { PGHOST: "/tmp,evil.invalid" },
+      /refusing multi-host PGHOST\/PGHOSTADDR/,
+    ],
+    [
+      "B5 PGHOSTADDR socket-then-remote list",
+      "dbname=app",
+      { PGHOSTADDR: "/tmp,203.0.113.9" },
+      /refusing multi-host PGHOST\/PGHOSTADDR/,
+    ],
+    [
+      "B5 PGHOST localhost-then-remote list",
+      "postgres:///app",
+      { PGHOST: "localhost,evil.invalid" },
+      /refusing multi-host PGHOST\/PGHOSTADDR/,
+    ],
+    // B6: the outright Supabase refusal survives a trailing dot or
+    // %2e even under the ci-db nonlocal override.
+    [
+      "B6 Supabase trailing dot under the override",
+      "postgres://postgres@db.x.supabase.co.:5432/app",
+      { CI_DB_ALLOW_NONLOCAL: "1" },
+      /refusing Supabase host 'db\.x\.supabase\.co\.'/,
+    ],
+    [
+      "B6 Supabase %2e under the override",
+      "postgres://postgres@db.x.supabase.co%2e:5432/app",
+      { CI_DB_ALLOW_NONLOCAL: "1" },
+      /refusing Supabase host 'db\.x\.supabase\.co\.'/,
+    ],
+    [
+      "B6 keyword Supabase trailing dot under the override",
+      "host=db.x.supabase.co. dbname=app",
+      { CI_DB_ALLOW_NONLOCAL: "1" },
+      /refusing Supabase host 'db\.x\.supabase\.co\.'/,
+    ],
+    [
+      "B6 keyword Supabase %2e under the override",
+      "host=db.x.supabase.co%2e dbname=app",
+      { CI_DB_ALLOW_NONLOCAL: "1" },
+      /refusing Supabase host 'db\.x\.supabase\.co\.'/,
+    ],
+    [
+      "B6 pooler trailing dot under the override",
+      "postgres://postgres@aws-0.pooler.supabase.com.:6543/app",
+      { CI_DB_ALLOW_NONLOCAL: "1" },
+      /refusing Supabase host/,
+    ],
+  ]) {
+    it(`refuses ${label}`, () => {
+      const { status, output } = runCiDb(url, extraEnv);
+      assert.equal(status, 1, output);
+      assert.match(output, pattern);
+    });
+  }
+
+  it("passes the destination to psql as --dbname=, never as a bare argument", () => {
+    const { status, output } = runCiDbWithFakePsql(`ERROR: TESTS_PASSED ${pinned}`);
+    assert.equal(status, 0, output);
+    assert.match(output, /psql-args: -X --dbname=postgres:\/\/postgres:postgres@localhost/);
+    for (const script of ["ci-db.sh", "ci-rollback.sh"]) {
+      const body = readFileSync(join(here, script), "utf8");
+      assert.doesNotMatch(body, /psql "\$DATABASE_URL"/, script);
+      assert.match(body, /psql -X --dbname="\$DATABASE_URL"/, script);
+      assert.doesNotMatch(body, /psql --dbname=/, script);
+    }
+  });
+
+  it("still accepts a socket-directory URI host through the guard", () => {
+    const { status, output } = runCiDbWithFakePsql(
+      `ERROR: TESTS_PASSED ${pinned}`,
+      "postgres://postgres@%2Ftmp:5432/throwaway",
+    );
+    assert.equal(status, 0, output);
+    assert.match(output, /all suites passed with pinned counts/);
+  });
+
+  it("still accepts a non-local throwaway under the explicit override", () => {
+    const { status, output } = runCiDbWithFakePsql(
+      `ERROR: TESTS_PASSED ${pinned}`,
+      "postgres://postgres@db.example.com:5432/throwaway",
+      { CI_DB_ALLOW_NONLOCAL: "1" },
+    );
+    assert.equal(status, 0, output);
+    assert.match(output, /all suites passed with pinned counts/);
+  });
+});
+
+describe("ci-rollback destination guard and rehearsal", () => {
+  function runCiRollback(databaseUrl, extraEnv = {}) {
+    const result = spawnSync("bash", [join(here, "ci-rollback.sh")], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        DATABASE_URL: databaseUrl,
+        CI_DB_ALLOW_NONLOCAL: "",
+        PGHOST: "",
+        PGHOSTADDR: "",
+        PGSERVICE: "",
+        ...extraEnv,
+      },
+    });
+    return { status: result.status, output: `${result.stdout}${result.stderr}` };
+  }
+
+  it("refuses a Supabase host before rolling anything back", () => {
+    const { status, output } = runCiRollback(
+      "postgres://postgres:postgres@db.example.supabase.co:5432/postgres",
+    );
+    assert.equal(status, 1);
+    assert.match(output, /ci-rollback: refusing Supabase host/);
+  });
+
+  it("refuses a non-local host even with the ci-db override set", () => {
+    const { status, output } = runCiRollback(
+      "postgres://postgres:postgres@db.example.com:5432/app",
+      { CI_DB_ALLOW_NONLOCAL: "1" },
+    );
+    assert.equal(status, 1);
+    assert.match(output, /no nonlocal override exists/);
+  });
+
+  // F1 lessons, rollback edition: every libpq alternate destination and
+  // every keyword normalization trick must refuse, exactly as ci-db.
+  for (const [label, url, extraEnv] of [
+    ["?host= redirect", "postgres://postgres:postgres@localhost:5432/app?host=evil.invalid", {}],
+    [
+      "?hostaddr= redirect",
+      "postgres://postgres:postgres@localhost:5432/app?hostaddr=203.0.113.9",
+      {},
+    ],
+    [
+      "percent-encoded ?%68ost=",
+      "postgres://postgres:postgres@localhost:5432/app?%68ost=evil.invalid",
+      {},
+    ],
+    ["keyword HOSTADDR =", "host=localhost HOSTADDR = 203.0.113.9 dbname=app", {}],
+    ["keyword SeRvIcE =", "host=localhost SeRvIcE = evil dbname=app", {}],
+    ["keyword HoSt = remote", "HoSt = evil.invalid dbname=app", {}],
+    ["multi-host authority", "postgres://postgres:postgres@localhost,evil.invalid:5432/app", {}],
+    ["non-local PGHOST", "postgres:///app", { PGHOST: "evil.invalid" }],
+    [
+      "non-local PGHOSTADDR",
+      "postgres://postgres:postgres@localhost/app",
+      { PGHOSTADDR: "203.0.113.9" },
+    ],
+    ["PGSERVICE", "postgres://postgres:postgres@localhost/app", { PGSERVICE: "evil" }],
+  ]) {
+    it(`refuses ${label}`, () => {
+      const { status, output } = runCiRollback(url, extraEnv);
+      assert.equal(status, 1, output);
+      assert.match(output, /ci-rollback: refusing/);
+    });
+  }
+
+  for (const [label, url, extraEnv] of [
+    ["B1 --host= option injection", "--host=evil.invalid", {}],
+    ["B1 --dbname= option injection", "--dbname=host=evil.invalid dbname=app", {}],
+    ["B2 multi-host with ports", "postgres://postgres@localhost:5432,evil.invalid:5432/app", {}],
+    [
+      "B3 :// in keyword password hiding host=",
+      "password=://localhost/ host=evil.invalid dbname=app",
+      {},
+    ],
+    ["B4 keyword glued after a quoted value", "password='x'host=evil.invalid", {}],
+    ["B5 PGHOST socket-then-remote list", "postgres:///app", { PGHOST: "/tmp,evil.invalid" }],
+    [
+      "B6 Supabase trailing dot even with the ci-db override set",
+      "postgres://postgres@db.x.supabase.co.:5432/app",
+      { CI_DB_ALLOW_NONLOCAL: "1" },
+    ],
+    [
+      "B6 Supabase %2e even with the ci-db override set",
+      "postgres://postgres@db.x.supabase.co%2e:5432/app",
+      { CI_DB_ALLOW_NONLOCAL: "1" },
+    ],
+  ]) {
+    it(`refuses ${label}`, () => {
+      const { status, output } = runCiRollback(url, extraEnv);
+      assert.equal(status, 1, output);
+      assert.match(output, /ci-rollback: refusing/);
+    });
+  }
+
+  it("fails closed when psql is missing instead of reporting success", () => {
+    const root = fixture({});
+    // A PATH with only the coreutils the guard needs, and no psql: the
+    // rehearsal must refuse, never skip-and-pass.
+    for (const tool of ["dirname", "sed", "tr", "grep"]) {
+      symlinkSync(`/usr/bin/${tool}`, join(root, tool));
+    }
+    const result = spawnSync("/bin/bash", [join(here, "ci-rollback.sh")], {
+      encoding: "utf8",
+      env: {
+        PATH: root,
+        DATABASE_URL: "postgres://postgres:postgres@localhost:5432/throwaway",
+        PGHOST: "",
+        PGHOSTADDR: "",
+        PGSERVICE: "",
+      },
+    });
+    assert.equal(result.status, 1);
+    assert.match(`${result.stdout}${result.stderr}`, /psql not found on PATH/);
+  });
+
+  // Dynamic proof without a database: a fake psql plays the throwaway
+  // Postgres — suites report their pinned marker, rollback guards
+  // refuse exactly when their flag is absent, rollback steps emit the
+  // marker their file declares, and scalar probes answer the baseline
+  // state. The script's own accounting (order, markers, fingerprint,
+  // ledger) is what is under test.
+  const rollbackFiles = [
+    "16_f345_rollback.sql",
+    "15_p0p1_rollback.sql",
+    "14_server_p1_rollback.sql",
+    "13_corrective070000_rollback.sql",
+    "12_phase12_rollback.sql",
+    "11_phase11_rollback.sql",
+    "10c_storage043100_rollback.sql",
+    "10b_hardening043000_rollback.sql",
+    "10_phase10_rollback.sql",
+    "09_phase09_rollback.sql",
+    "08_phase08_rollback.sql",
+    "07_phase07_rollback.sql",
+    "06_phase06_rollback.sql",
+  ];
+  const fakePsql = `#!/usr/bin/env bash
+args="$*"
+file=""
+prev=""
+for arg in "$@"; do
+  if [ "$prev" = "-f" ]; then file="$arg"; fi
+  prev="$arg"
+done
+case "$args" in
+*pg_tables*) echo "10/20/30/40"; exit 0 ;;
+*role_table_grants*) echo "0"; exit 0 ;;
+*"to_regclass"*) echo "t"; exit 0 ;;
+*"to_regprocedure"*) echo "t"; exit 0 ;;
+*"storage.buckets"*) echo "0"; exit 0 ;;
+*"count(*) from supabase_migrations"*) echo "3"; exit 0 ;;
+*tenant_isolation*) echo "ERROR: TESTS_PASSED 7"; exit 1 ;;
+esac
+case "$file" in
+*rollback/*)
+  case "$args" in
+  *rollback_confirm*) ;;
+  *) echo "ERROR: ROLLBACK_NOT_CONFIRMED"; exit 1 ;;
+  esac
+  case "$file" in
+  *16_f345*)
+    case "$args" in
+    *rollback_allow_security_regression*) ;;
+    *) echo "ERROR: ROLLBACK_REFUSED_SECURITY_REGRESSION"; exit 1 ;;
+    esac
+    ;;
+  *12_phase12*)
+    case "$args" in
+    *rollback_allow_data_loss*) ;;
+    *) echo "ERROR: ROLLBACK_OUT_OF_ORDER"; exit 1 ;;
+    esac
+    ;;
+  esac
+  if [ -n "\${FAKE_OMIT_MARKER:-}" ]; then
+    case "$file" in *"$FAKE_OMIT_MARKER"*) exit 0 ;; esac
+  fi
+  grep -oE "ROLLBACK_[A-Z0-9_]+_OK" "$file" | head -n 1
+  exit 0
+  ;;
+esac
+exit 0
+`;
+  function runRehearsal(extraEnv = {}) {
+    const files = {
+      "bin/psql": fakePsql,
+      "scripts/ci-rollback.sh": readFileSync(join(here, "ci-rollback.sh"), "utf8"),
+      "scripts/db-guard.sh": readFileSync(join(here, "db-guard.sh"), "utf8"),
+      "supabase/migrations/20261223233659_phase01_default_privileges.sql": "select 1;\n",
+      "supabase/migrations/20261223233700_phase01_core.sql": "select 1;\n",
+      "supabase/migrations/20261223233701_phase01_grants.sql": "select 1;\n",
+      "supabase/migrations/20261223233800_phase06_db_security.sql": "select 1;\n",
+      "supabase/tests/ci_bootstrap.sql": "select 1;\n",
+      "supabase/tests/tenant_isolation.sql": "select 1;\n",
+      "supabase/tests/expected-counts.txt": "tenant_isolation 7\n",
+    };
+    const markers = {
+      "16_f345_rollback.sql": "ROLLBACK_F345100000_OK",
+      "15_p0p1_rollback.sql": "ROLLBACK_P0P1090000_OK",
+      "14_server_p1_rollback.sql": "ROLLBACK_SERVERP1080000_OK",
+      "13_corrective070000_rollback.sql": "ROLLBACK_CORRECTIVE070000_OK",
+      "12_phase12_rollback.sql": "ROLLBACK_PHASE12_OK",
+      "11_phase11_rollback.sql": "ROLLBACK_PHASE11_OK",
+      "10c_storage043100_rollback.sql": "ROLLBACK_STORAGE043100_OK",
+      "10b_hardening043000_rollback.sql": "ROLLBACK_HARDENING043000_OK",
+      "10_phase10_rollback.sql": "ROLLBACK_PHASE10_OK",
+      "09_phase09_rollback.sql": "ROLLBACK_PHASE09_OK",
+      "08_phase08_rollback.sql": "ROLLBACK_PHASE08_OK",
+      "07_phase07_rollback.sql": "ROLLBACK_PHASE07_OK",
+      "06_phase06_rollback.sql": "ROLLBACK_PHASE06_OK",
+    };
+    for (const name of rollbackFiles) {
+      files[`supabase/rollback/${name}`] = `select '${markers[name]}' as rollback_marker;\n`;
+    }
+    const root = fixture(files);
+    chmodSync(join(root, "bin/psql"), 0o755);
+    const result = spawnSync("bash", [join(root, "scripts/ci-rollback.sh")], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        PATH: `${join(root, "bin")}:${process.env.PATH}`,
+        DATABASE_URL: "postgres://postgres:postgres@localhost:5432/throwaway",
+        CI_DB_ALLOW_NONLOCAL: "",
+        PGHOST: "",
+        PGHOSTADDR: "",
+        PGSERVICE: "",
+        ...extraEnv,
+      },
+    });
+    return { status: result.status, output: `${result.stdout}${result.stderr}` };
+  }
+
+  it("rehearses apply -> guards -> reverse rollback -> re-apply to a pass", () => {
+    const { status, output } = runRehearsal();
+    assert.equal(status, 0, output);
+    assert.match(output, /ROLLBACK_REHEARSAL_PASSED/);
+    assert.match(output, /fingerprint after re-apply equals before rollback/);
+  });
+
+  it("test-rollback entry point fails closed without DATABASE_URL", () => {
+    const result = spawnSync("bash", [join(here, "test-rollback.sh")], {
+      encoding: "utf8",
+      env: { ...process.env, DATABASE_URL: "" },
+    });
+    assert.notEqual(result.status, 0);
+    assert.match(`${result.stdout}${result.stderr}`, /DATABASE_URL is required/);
+  });
+
+  it("fails when a rollback step omits its OK marker", () => {
+    const { status, output } = runRehearsal({ FAKE_OMIT_MARKER: "12_phase12" });
+    assert.equal(status, 1, output);
+    assert.match(output, /ROLLBACK_REHEARSAL_FAILED/);
+    assert.match(output, /exactly one required/);
   });
 });
