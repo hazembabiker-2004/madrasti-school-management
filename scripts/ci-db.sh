@@ -22,6 +22,52 @@
 set -u
 : "${DATABASE_URL:?DATABASE_URL is required (throwaway Postgres only)}"
 
+# Destination guard, part 1 (VULN-1): libpq honours alternate
+# destination parameters that bypass the authority host checked below,
+# so refuse them outright instead of trying to validate a second,
+# hidden destination. The authority (or keyword host=) is the only
+# destination this gate accepts:
+#   - ?host= / ?hostaddr= / ?service= in a URI query (percent-decoded
+#     before matching, so ?%68ost= cannot slip past),
+#   - hostaddr= / service= in a keyword connection string,
+#   - PGSERVICE in the environment (a service file can point anywhere),
+#   - a non-local PGHOST / PGHOSTADDR in the environment (they take
+#     effect whenever the connection string omits a host).
+db_query=""
+case "$DATABASE_URL" in
+*://*\?*) db_query="${DATABASE_URL#*\?}" ;;
+esac
+if [ -n "$db_query" ]; then
+  db_query_decoded="$(printf '%s' "$db_query" | sed 's/%\([0-9a-fA-F][0-9a-fA-F]\)/\\x\1/g')"
+  db_query_decoded="$(printf '%b' "$db_query_decoded" | tr '[:upper:]' '[:lower:]')"
+  case "&$db_query_decoded" in
+  *"&host="* | *"&hostaddr="* | *"&service="*)
+    echo "ci-db: refusing host/hostaddr/service in the DATABASE_URL query: the checked authority host must be the only destination" >&2
+    exit 1
+    ;;
+  esac
+fi
+case "$DATABASE_URL" in
+*://*) ;;
+*"hostaddr="* | *"service="*)
+  echo "ci-db: refusing hostaddr=/service= in DATABASE_URL: the checked host must be the only destination" >&2
+  exit 1
+  ;;
+esac
+if [ -n "${PGSERVICE:-}" ]; then
+  echo "ci-db: refusing PGSERVICE: a libpq service file can redirect this gate to an unchecked host; unset it" >&2
+  exit 1
+fi
+for db_env_host in "${PGHOST:-}" "${PGHOSTADDR:-}"; do
+  case "$(printf '%s' "$db_env_host" | tr '[:upper:]' '[:lower:]')" in
+  "" | localhost | 127.0.0.1 | ::1 | postgres | host.docker.internal | /*) ;;
+  *)
+    echo "ci-db: refusing non-local PGHOST/PGHOSTADDR '$db_env_host': unset it or point it at the throwaway local Postgres" >&2
+    exit 1
+    ;;
+  esac
+done
+
 # Destination guard: this gate applies every migration, so a DATABASE_URL
 # pointed at a Supabase project (the live one included) must never run.
 # Supabase hosts are refused outright; any other non-local host needs the
@@ -46,6 +92,12 @@ case "$DATABASE_URL" in
   ;;
 esac
 db_host="$(printf '%s' "$db_host" | tr '[:upper:]' '[:lower:]')"
+case "$db_host" in
+*,*)
+  echo "ci-db: refusing multi-host DATABASE_URL '$db_host': exactly one checked destination is allowed" >&2
+  exit 1
+  ;;
+esac
 case "$db_host" in
 supabase.co | *.supabase.co | pooler.supabase.com | *.pooler.supabase.com)
   echo "ci-db: refusing Supabase host '$db_host': this gate applies migrations and must only run on a throwaway Postgres, never a Supabase project" >&2

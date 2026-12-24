@@ -282,10 +282,18 @@ describe("check-docs", () => {
 });
 
 describe("ci-db destination guard", () => {
-  function runCiDb(databaseUrl) {
+  function runCiDb(databaseUrl, extraEnv = {}) {
     const result = spawnSync("bash", [join(here, "ci-db.sh")], {
       encoding: "utf8",
-      env: { ...process.env, DATABASE_URL: databaseUrl, CI_DB_ALLOW_NONLOCAL: "" },
+      env: {
+        ...process.env,
+        DATABASE_URL: databaseUrl,
+        CI_DB_ALLOW_NONLOCAL: "",
+        PGHOST: "",
+        PGHOSTADDR: "",
+        PGSERVICE: "",
+        ...extraEnv,
+      },
     });
     return { status: result.status, output: `${result.stdout}${result.stderr}` };
   }
@@ -330,6 +338,9 @@ describe("ci-db destination guard", () => {
         PATH: `${join(root, "bin")}:${process.env.PATH}`,
         DATABASE_URL: "postgres://postgres:postgres@localhost:5432/throwaway",
         CI_DB_ALLOW_NONLOCAL: "",
+        PGHOST: "",
+        PGHOSTADDR: "",
+        PGSERVICE: "",
       },
     });
     return { status: result.status, output: `${result.stdout}${result.stderr}` };
@@ -357,5 +368,77 @@ describe("ci-db destination guard", () => {
     const { status, output } = runCiDb("postgres://postgres:postgres@db.example.com:5432/app");
     assert.equal(status, 1);
     assert.match(output, /refusing non-local host/);
+  });
+
+  // VULN-1: libpq alternate destination parameters must not bypass the
+  // checked authority host.
+  it("refuses ?host= redirecting a local authority elsewhere", () => {
+    const { status, output } = runCiDb(
+      "postgres://postgres:postgres@localhost:5432/app?host=nonexistent.invalid",
+    );
+    assert.equal(status, 1);
+    assert.match(output, /refusing host\/hostaddr\/service in the DATABASE_URL query/);
+  });
+
+  it("refuses ?hostaddr= redirecting a local authority elsewhere", () => {
+    const { status, output } = runCiDb(
+      "postgres://postgres:postgres@localhost:5432/app?hostaddr=203.0.113.9",
+    );
+    assert.equal(status, 1);
+    assert.match(output, /refusing host\/hostaddr\/service in the DATABASE_URL query/);
+  });
+
+  it("refuses percent-encoded ?%68ost= in the query", () => {
+    const { status, output } = runCiDb(
+      "postgres://postgres:postgres@localhost:5432/app?%68ost=nonexistent.invalid",
+    );
+    assert.equal(status, 1);
+    assert.match(output, /refusing host\/hostaddr\/service in the DATABASE_URL query/);
+  });
+
+  it("refuses ?service= in the query", () => {
+    const { status, output } = runCiDb(
+      "postgres://postgres:postgres@localhost:5432/app?service=evil",
+    );
+    assert.equal(status, 1);
+    assert.match(output, /refusing host\/hostaddr\/service in the DATABASE_URL query/);
+  });
+
+  it("refuses a non-local PGHOST when the URL omits a host", () => {
+    const { status, output } = runCiDb("postgres:///app", {
+      PGHOST: "nonexistent.invalid",
+    });
+    assert.equal(status, 1);
+    assert.match(output, /refusing non-local PGHOST\/PGHOSTADDR/);
+  });
+
+  it("refuses a non-local PGHOSTADDR", () => {
+    const { status, output } = runCiDb("postgres://postgres:postgres@localhost:5432/app", {
+      PGHOSTADDR: "203.0.113.9",
+    });
+    assert.equal(status, 1);
+    assert.match(output, /refusing non-local PGHOST\/PGHOSTADDR/);
+  });
+
+  it("refuses PGSERVICE outright", () => {
+    const { status, output } = runCiDb("postgres://postgres:postgres@localhost:5432/app", {
+      PGSERVICE: "evil",
+    });
+    assert.equal(status, 1);
+    assert.match(output, /refusing PGSERVICE/);
+  });
+
+  it("refuses hostaddr= in a keyword connection string", () => {
+    const { status, output } = runCiDb("host=localhost hostaddr=203.0.113.9 dbname=app");
+    assert.equal(status, 1);
+    assert.match(output, /refusing hostaddr=\/service= in DATABASE_URL/);
+  });
+
+  it("refuses a multi-host authority", () => {
+    const { status, output } = runCiDb(
+      "postgres://postgres:postgres@localhost,db.example.com:5432/app",
+    );
+    assert.equal(status, 1);
+    assert.match(output, /refusing multi-host DATABASE_URL/);
   });
 });

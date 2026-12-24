@@ -3844,6 +3844,12 @@ export type Database = {
         }
         Returns: string
       }
+      academics_feature_enabled: {
+        Args: {
+          _org: string
+        }
+        Returns: boolean
+      }
       assign_user_role: {
         Args: {
           _branch?: string

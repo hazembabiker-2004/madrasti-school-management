@@ -80,7 +80,7 @@ function OrgHome({ orgId }: { orgId: string }) {
       {attention.length > 0 ? (
         <section className="notebook-surface ledger-margin p-6">
           <h2 className="flex items-center gap-2 font-bold">
-            <TriangleAlert className="size-5 text-warning" aria-hidden />
+            <TriangleAlert className="size-5 text-brass" aria-hidden />
             {t("org.needsAttention")}
           </h2>
           <ul className="mt-3 space-y-3">
@@ -125,7 +125,7 @@ function OrgHome({ orgId }: { orgId: string }) {
 
       <section className="notebook-surface p-6">
         <h2 className="mb-4 flex items-center gap-2 font-bold">
-          <span className="grid size-9 place-items-center rounded-xl bg-accent text-accent-foreground">
+          <span className="stamp-outline grid size-9 place-items-center text-primary">
             <Zap className="size-4" aria-hidden />
           </span>
           {t("org.quickActions")}

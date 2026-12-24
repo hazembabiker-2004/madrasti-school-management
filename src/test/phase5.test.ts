@@ -284,9 +284,9 @@ describe("branding", () => {
   it("reads only valid branding colors from free-form jsonb", () => {
     expect(readBranding({ primaryColor: "#AABBCC", accentColor: "red", extra: 1 })).toEqual({
       primaryColor: "#aabbcc",
-      accentColor: "#7c3aed",
+      accentColor: "#8a6414",
     });
-    expect(readBranding(null)).toEqual({ primaryColor: "#1d4ed8", accentColor: "#7c3aed" });
+    expect(readBranding(null)).toEqual({ primaryColor: "#175c3a", accentColor: "#8a6414" });
     expect(validateBranding({ primaryColor: "#123456", accentColor: "blue" })).toEqual({
       accentColor: "color",
     });

@@ -26,8 +26,8 @@ export type AppNotification = {
 
 export const SEVERITY_CLASSES: Record<NotificationSeverity, string> = {
   info: "bg-primary/10 text-primary",
-  success: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
-  warning: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
+  success: "bg-success/10 text-success",
+  warning: "bg-warning text-warning-foreground",
   danger: "bg-destructive/10 text-destructive",
 };
 

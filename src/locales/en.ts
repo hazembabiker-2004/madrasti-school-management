@@ -17,6 +17,8 @@ export const en = {
     account: "Account",
     soon: "Soon",
     close: "Close",
+    signature: "Signature",
+    receivedBy: "Received by",
   },
   nav: {
     overview: "Overview",
@@ -1788,6 +1790,7 @@ export const en = {
     INVALID_NOTIFICATION: "The notification details are invalid.",
     NOTIFICATION_NOT_FOUND: "The notification does not exist or is outside your scope.",
     NOTIFICATION_RECIPIENT_NOT_FOUND: "The selected recipient does not exist in this organization.",
+    NOTIFICATION_RATE_LIMITED: "Announcement limit reached (30 per hour). Wait, then try again.",
     INVALID_NOTIFICATION_FILTER: "The notification filter is invalid.",
     INVALID_REPORT: "The report type is invalid.",
     INVALID_REPORT_RANGE: "The report date range is invalid or wider than five years.",

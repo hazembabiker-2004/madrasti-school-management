@@ -11,5 +11,10 @@
 # Server P1 corrective (20261224080000, after PR #72): +14 assertions
 # (T26..T26n: feature oracle, arabic search, append-only corrections,
 # report ids, validated constraints, bounded notification paging).
-tenant_isolation 405
+# Wave merge: 405 (cron1051 incl. F1-F5 T26o..T26s) + 12 (090000
+# T27..T27l) = 417. The p0p1-only pin was 412 on its pre-F base (400).
+tenant_isolation 417
 rls_p0 44
+# P0/P1 corrective (20261224090000): +12 assertions (T27..T27l:
+# sub-cent rejection, catalog identity, grade/discount scope,
+# source-feature gates, role audience, rate limit).
