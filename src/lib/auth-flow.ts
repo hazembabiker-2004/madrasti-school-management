@@ -28,6 +28,20 @@ export function mayAcceptInvitations(
   return Boolean(user?.email_confirmed_at);
 }
 
+/**
+ * Cached query data (context, permissions, tenant rows) is keyed without a
+ * user id, so it must be dropped when a known session identity ends or is
+ * replaced: sign-out, expiry, or a different person on a shared device.
+ * First sight of a session (previousUserId null) and token refreshes for
+ * the same user keep the cache; the login page clears it on sign-in.
+ */
+export function sessionIdentityChanged(
+  previousUserId: string | null,
+  nextUserId: string | null,
+): boolean {
+  return previousUserId !== null && previousUserId !== nextUserId;
+}
+
 export function isAlreadyClaimed(error: unknown): boolean {
   const message = (error as { message?: unknown } | null)?.message;
   return typeof message === "string" && message.includes("ALREADY_CLAIMED");

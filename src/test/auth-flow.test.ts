@@ -4,6 +4,7 @@ import {
   destinationFor,
   isAlreadyClaimed,
   mayAcceptInvitations,
+  sessionIdentityChanged,
   validateLogin,
 } from "@/lib/auth-flow";
 
@@ -41,5 +42,17 @@ describe("invitation + claim guards", () => {
     expect(isAlreadyClaimed({ message: "ALREADY_CLAIMED" })).toBe(true);
     expect(isAlreadyClaimed(new Error("FORBIDDEN"))).toBe(false);
     expect(isAlreadyClaimed(null)).toBe(false);
+  });
+});
+
+describe("sessionIdentityChanged", () => {
+  it("drops the cache when a known session ends or is replaced", () => {
+    expect(sessionIdentityChanged("user-a", null)).toBe(true);
+    expect(sessionIdentityChanged("user-a", "user-b")).toBe(true);
+  });
+  it("keeps the cache on first sight and on same-user token refresh", () => {
+    expect(sessionIdentityChanged(null, "user-a")).toBe(false);
+    expect(sessionIdentityChanged(null, null)).toBe(false);
+    expect(sessionIdentityChanged("user-a", "user-a")).toBe(false);
   });
 });

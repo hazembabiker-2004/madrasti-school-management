@@ -116,3 +116,75 @@ direct API callers cannot bypass them (tenant-isolation suite T14):
 - Verify live Supabase Auth settings (email confirmation on, public sign-up
   restricted after setup) and that migrations were applied to the live
   project; CI proves the SQL on a throwaway database, not on production.
+
+## بوابة إعدادات Auth الحية — Live Auth settings gate (NO-GO until done)
+
+Verified live state (2026-12-24, read-only): the project is empty and clean
+(no users, no platform admin claimed), **but** public sign-up is open
+(`disable_signup=false`), `site_url` is `http://localhost:3000`, the redirect
+allow-list is empty, and there are no backups/PITR. No live write may happen
+until this gate passes; the required settings are codified in
+`supabase/config.toml` (`[auth]` / `[auth.email]`) and pinned by
+`src/test/auth-config.test.ts`:
+
+- `enable_signup = false` and `enable_anonymous_sign_ins = false` — the app
+  has no sign-up screen; accounts are operator-created (dashboard invite /
+  service role), which still works with sign-up closed. Never rely on the
+  bootstrap allowlist alone while strangers can register.
+- `enable_confirmations = true` (no autoconfirm), `double_confirm_changes`
+  and `secure_password_change` on, `minimum_password_length = 10`.
+- `site_url` comes from the `SITE_URL` environment value at config-push
+  time and must be the production HTTPS origin — **never localhost** — and
+  `additional_redirect_urls` must list the exact production redirect URLs
+  (no wildcards beyond the app's own paths) before pushing.
+- Refresh-token rotation on, JWT expiry 3600s.
+
+Operator checklist, in order, before any live migration or launch:
+
+1. `project_id` in `supabase/config.toml` was fixed to the verified live ref
+   (PR #38); confirm no linked CLI command targets another project.
+2. Set `SITE_URL` + redirect URLs, push Auth config, then re-read the live
+   Auth settings and confirm: sign-up closed, anonymous off, confirmation
+   on, site/redirect URLs are production HTTPS (no localhost).
+3. Create the first admin account through the privileged channel with a
+   confirmed email, allowlist that exact email in `bootstrap_admin_email`,
+   claim once from `/setup`, and verify the allowlist was cleared and
+   `setup_completed_at` stamped. A second claim must raise
+   `ALREADY_CLAIMED`.
+4. Enable backups (and PITR if the plan allows) and prove a restore on a
+   throwaway project before real tenant data exists.
+5. Rotate every secret that was ever committed (historical `.env`).
+6. Known gap to close before inviting real users: there is no
+   set-password / password-reset screen yet, so invited users cannot set a
+   password from the invite link inside the app; until that screen ships,
+   the operator sets initial passwords through the privileged channel.
+
+### SMTP + domain execution plan (ready to run, awaiting Hazem's domain decision)
+
+No value below is decided here: `<PROD_DOMAIN>`, the sender address, and the
+SMTP provider are Hazem's call. Everything else is prepared so the gate is a
+single sitting once he decides. Nothing in this section is executed live yet.
+
+1. **Domain/DNS (operator, after decision):** point `<PROD_DOMAIN>` at the
+   production deployment with HTTPS; add the SMTP provider's SPF and DKIM
+   records and a DMARC record (`p=none` first, tighten after a clean week);
+   verify the sender identity in the provider before sending anything.
+2. **Config values:** set `SITE_URL=https://<PROD_DOMAIN>`,
+   `additional_redirect_urls = ["https://<PROD_DOMAIN>/login",
+"https://<PROD_DOMAIN>/setup"]` (add the set-password route when it
+   ships; no localhost, no bare wildcards), and the `SMTP_*` environment
+   values named in the commented `[auth.email.smtp]` template in
+   `supabase/config.toml`. Secrets live only in the operator environment /
+   Secure Vault, never in git or chat.
+3. **Email templates:** Arabic-first invite/confirmation/recovery templates
+   with the production sender name; links must land on `SITE_URL` paths
+   only. Raise `rate_limit_email_sent` from the live value of 2 to the
+   provider's agreed quota in the same change, so invites are not throttled.
+4. **Apply + verify (one sitting, with rollback):** push Auth config, then
+   re-read live Auth settings and assert: sign-up closed, anonymous off,
+   confirmation on, site/redirect URLs are production HTTPS, custom SMTP
+   enabled. Send one invite + one confirmation to an operator mailbox and
+   complete both flows end to end. Rollback = re-push the previous config
+   values; no schema or data is touched by this gate.
+5. **Then** the bootstrap claim (checklist item 3 above) and only after it
+   the staged migrations, per the migration-gates plan.
