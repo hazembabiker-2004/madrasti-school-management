@@ -148,13 +148,13 @@ function Branding({ orgId }: { orgId: string }) {
         </Alert>
       ) : null}
 
-      <section className="rounded-3xl border bg-card p-5 shadow-[var(--shadow-card)] sm:p-6">
+      <section className="notebook-surface ledger-margin p-5 sm:p-6">
         <h2 className="text-lg font-bold">{t("branding.logo")}</h2>
         <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
           {t("branding.logoHint")}
         </p>
         <div className="mt-5 flex flex-wrap items-center gap-5">
-          <div className="grid size-28 place-items-center overflow-hidden rounded-3xl border bg-muted/40">
+          <div className="grid size-28 shrink-0 place-items-center overflow-hidden rounded-xl border bg-background">
             {logoPath && logo.data ? (
               <img
                 src={logo.data}
@@ -169,7 +169,7 @@ function Branding({ orgId }: { orgId: string }) {
             )}
           </div>
           <div className="space-y-3">
-            <p className="text-xl font-bold">{organization.name}</p>
+            <p className="double-rule pb-2 text-xl font-bold">{organization.name}</p>
             {logoPath && !logo.isLoading && !logo.data ? (
               <p className="max-w-md text-sm leading-6 text-destructive">
                 {t("branding.logoUnavailable")}
@@ -215,7 +215,7 @@ function Branding({ orgId }: { orgId: string }) {
         </div>
       </section>
 
-      <section className="rounded-3xl border bg-card p-5 shadow-[var(--shadow-card)] sm:p-6">
+      <section className="notebook-surface ledger-margin p-5 sm:p-6">
         <h2 className="text-lg font-bold">{t("branding.colors")}</h2>
         <p className="mt-1 text-sm leading-6 text-muted-foreground">{t("branding.colorsHint")}</p>
         <form onSubmit={onSaveColors} noValidate className="mt-5 space-y-5">
@@ -238,25 +238,33 @@ function Branding({ orgId }: { orgId: string }) {
             />
           </div>
 
-          <div className="rounded-2xl border p-4">
-            <p className="text-xs font-semibold text-muted-foreground">{t("branding.preview")}</p>
-            <div className="mt-3 flex flex-wrap items-center gap-3">
+          {/* Preview as the school letterhead it will become: name over a
+              double rule, the school colour as a solid bar, no gradient. */}
+          <div className="notebook-surface overflow-hidden">
+            <p className="border-b bg-muted/50 px-4 py-2.5 text-xs font-semibold text-muted-foreground">
+              {t("branding.preview")}
+            </p>
+            <div className="p-4">
+              <div className="double-rule flex flex-wrap items-center gap-3 pb-3">
+                <span
+                  className="grid size-11 place-items-center rounded-lg text-white"
+                  style={{ backgroundColor: shownColors.primaryColor }}
+                  aria-hidden
+                >
+                  <Building2 className="size-5" />
+                </span>
+                <span className="text-lg font-bold">
+                  {organization.name || t("branding.previewName")}
+                </span>
+                <span
+                  className="stamp-outline px-2.5 py-1 text-xs font-semibold"
+                  style={{ color: shownColors.accentColor }}
+                >
+                  {t("branding.previewAccent")}
+                </span>
+              </div>
               <span
-                className="grid size-10 place-items-center rounded-xl text-white"
-                style={{ backgroundColor: shownColors.primaryColor }}
-                aria-hidden
-              >
-                <Building2 className="size-5" />
-              </span>
-              <span className="font-bold">{organization.name || t("branding.previewName")}</span>
-              <span
-                className="rounded-full px-3 py-1 text-xs font-semibold text-white"
-                style={{ backgroundColor: shownColors.accentColor }}
-              >
-                {t("branding.previewAccent")}
-              </span>
-              <span
-                className="rounded-xl px-4 py-2 text-sm font-semibold text-white"
+                className="mt-4 inline-block rounded-lg px-4 py-2.5 text-sm font-semibold text-white"
                 style={{ backgroundColor: shownColors.primaryColor }}
               >
                 {t("branding.previewButton")}
@@ -301,16 +309,16 @@ function ColorField({
   onChange: (value: string) => void;
 }) {
   return (
-    <div className="space-y-2">
+    <div className="notebook-surface grid gap-1.5 p-4">
       <Label htmlFor={id}>{label}</Label>
       <div className="flex items-center gap-2">
         <input
           type="color"
           aria-label={label}
-          value={/^#[0-9a-fA-F]{6}$/.test(value) ? value : "#1d4ed8"}
+          value={/^#[0-9a-fA-F]{6}$/.test(value) ? value : "#175c3a"}
           disabled={disabled}
           onChange={(e) => onChange(e.target.value)}
-          className="h-10 w-12 shrink-0 cursor-pointer rounded-xl border bg-card p-1 disabled:cursor-not-allowed"
+          className="h-11 w-14 shrink-0 cursor-pointer rounded-lg border bg-card p-1 disabled:cursor-not-allowed"
         />
         <Input
           id={id}
@@ -319,6 +327,7 @@ function ColorField({
           maxLength={7}
           disabled={disabled}
           aria-invalid={Boolean(error)}
+          className="h-11 rounded-lg font-mono uppercase"
           onChange={(e) => onChange(e.target.value)}
         />
       </div>

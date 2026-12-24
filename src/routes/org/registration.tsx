@@ -195,15 +195,54 @@ function Registration({ orgId }: { orgId: string }) {
         </Alert>
       ) : null}
 
+      {/* Register index: the counts a registrar checks before opening a tab,
+          as one divided strip on the sheet — not three floating KPI cards. */}
+      <dl className="notebook-surface ledger-margin grid grid-cols-3 divide-x">
+        {[
+          {
+            id: "schemes",
+            label: t("registration.schemes"),
+            value: schemes.data ? schemes.data.length : "—",
+          },
+          {
+            id: "active",
+            label: t("registration.active"),
+            value: schemes.data ? schemes.data.filter((scheme) => scheme.is_active).length : "—",
+          },
+          {
+            id: "manual",
+            label: t("registration.manualAllowed"),
+            value: schemes.data ? schemes.data.filter((scheme) => scheme.allow_manual).length : "—",
+          },
+        ].map(({ id, label, value }) => (
+          <div key={id} className="flex flex-col px-4 py-3 sm:px-5">
+            <dt className="order-2 mt-1.5 text-sm text-muted-foreground">{label}</dt>
+            <dd className="order-1 text-2xl font-bold leading-none tabular-nums">{value}</dd>
+          </div>
+        ))}
+      </dl>
+
       <Tabs defaultValue="schemes">
-        <TabsList>
-          <TabsTrigger value="schemes">{t("registration.schemes")}</TabsTrigger>
-          <TabsTrigger value="issued">{t("registration.issued")}</TabsTrigger>
-          <TabsTrigger value="codes">{t("registration.codes")}</TabsTrigger>
+        <TabsList className="h-auto max-w-full flex-wrap justify-start gap-1 rounded-none border-b bg-transparent p-0">
+          {(
+            [
+              ["schemes", t("registration.schemes")],
+              ["issued", t("registration.issued")],
+              ["codes", t("registration.codes")],
+            ] as const
+          ).map(([value, label]) => (
+            <TabsTrigger
+              key={value}
+              value={value}
+              className="min-h-11 rounded-t-lg border border-b-0 border-transparent px-4 py-2 data-[state=active]:border-border data-[state=active]:bg-card data-[state=active]:shadow-none"
+            >
+              {label}
+            </TabsTrigger>
+          ))}
         </TabsList>
 
         <TabsContent value="schemes" className="space-y-5 pt-4">
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="notebook-surface ledger-margin flex flex-wrap items-center gap-3 p-3">
             <div className="relative min-w-56 flex-1">
               <Search
                 className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
@@ -214,11 +253,14 @@ function Registration({ orgId }: { orgId: string }) {
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder={t("registration.searchSchemes")}
                 aria-label={t("registration.searchSchemes")}
-                className="ps-9"
+                className="h-11 rounded-lg ps-9"
               />
             </div>
             <Select value={entity} onValueChange={setEntity}>
-              <SelectTrigger className="w-44" aria-label={t("registration.colEntity")}>
+              <SelectTrigger
+                className="h-11 w-44 rounded-lg"
+                aria-label={t("registration.colEntity")}
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -231,7 +273,10 @@ function Registration({ orgId }: { orgId: string }) {
               </SelectContent>
             </Select>
             <Select value={state} onValueChange={setState}>
-              <SelectTrigger className="w-44" aria-label={t("registration.colState")}>
+              <SelectTrigger
+                className="h-11 w-44 rounded-lg"
+                aria-label={t("registration.colState")}
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -273,7 +318,7 @@ function Registration({ orgId }: { orgId: string }) {
               />
             )
           ) : (
-            <div className="overflow-x-auto rounded-3xl border bg-card shadow-[var(--shadow-card)]">
+            <div className="notebook-surface overflow-x-auto">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -291,12 +336,14 @@ function Registration({ orgId }: { orgId: string }) {
                     return (
                       <TableRow key={scheme.id}>
                         <TableCell className="font-semibold">
-                          {scheme.name}
-                          {scheme.allow_manual ? (
-                            <Badge variant="outline" className="ms-2">
-                              {t("registration.manualAllowed")}
-                            </Badge>
-                          ) : null}
+                          <span className="flex flex-wrap items-center gap-2">
+                            {scheme.name}
+                            {scheme.allow_manual ? (
+                              <Badge variant="outline" className="rounded-md">
+                                {t("registration.manualAllowed")}
+                              </Badge>
+                            ) : null}
+                          </span>
                         </TableCell>
                         <TableCell>
                           {(ENTITY_TYPES as readonly string[]).includes(scheme.entity_type)
@@ -304,7 +351,10 @@ function Registration({ orgId }: { orgId: string }) {
                             : scheme.entity_type}
                         </TableCell>
                         <TableCell>
-                          <span dir="ltr" className="font-mono text-xs">
+                          <span
+                            dir="ltr"
+                            className="inline-block rounded-md border bg-background px-2 py-1 font-mono text-xs font-semibold"
+                          >
                             {previewIdentifier(scheme, scheme.start_number)}
                           </span>
                         </TableCell>
@@ -332,7 +382,10 @@ function Registration({ orgId }: { orgId: string }) {
                                 return (
                                   <li key={seq.scope_key}>
                                     {label || t("registration.scopeGlobal")}:{" "}
-                                    <span dir="ltr" className="font-mono text-xs">
+                                    <span
+                                      dir="ltr"
+                                      className="inline-block rounded-md border bg-background px-2 py-1 font-mono text-xs font-semibold"
+                                    >
                                       {seq.current_value}
                                     </span>
                                   </li>
@@ -342,7 +395,18 @@ function Registration({ orgId }: { orgId: string }) {
                           )}
                         </TableCell>
                         <TableCell>
-                          <Badge variant={scheme.is_active ? "default" : "secondary"}>
+                          <Badge
+                            variant={scheme.is_active ? "default" : "secondary"}
+                            className="gap-1.5 rounded-md"
+                          >
+                            <span
+                              aria-hidden
+                              className={
+                                scheme.is_active
+                                  ? "size-1.5 rounded-full bg-primary-foreground/80"
+                                  : "size-1.5 rounded-full bg-muted-foreground/60"
+                              }
+                            />
                             {scheme.is_active
                               ? t("registration.active")
                               : t("registration.inactive")}
@@ -1104,7 +1168,7 @@ function IssuedTab({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="notebook-surface ledger-margin flex flex-wrap items-center gap-3 p-3">
         <div className="relative min-w-56 flex-1">
           <Search
             className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
@@ -1118,7 +1182,7 @@ function IssuedTab({
             }}
             placeholder={t("registration.searchIssued")}
             aria-label={t("registration.searchIssued")}
-            className="ps-9"
+            className="h-11 rounded-lg ps-9"
           />
         </div>
         <Select
@@ -1128,7 +1192,7 @@ function IssuedTab({
             setPage(1);
           }}
         >
-          <SelectTrigger className="w-52" aria-label={t("registration.colScheme")}>
+          <SelectTrigger className="h-11 w-52 rounded-lg" aria-label={t("registration.colScheme")}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -1147,7 +1211,7 @@ function IssuedTab({
             setPage(1);
           }}
         >
-          <SelectTrigger className="w-44" aria-label={t("registration.colKind")}>
+          <SelectTrigger className="h-11 w-44 rounded-lg" aria-label={t("registration.colKind")}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -1179,7 +1243,7 @@ function IssuedTab({
           <p className="text-sm text-muted-foreground">
             {t("registration.resultsCount", { count: total })}
           </p>
-          <div className="overflow-x-auto rounded-3xl border bg-card shadow-[var(--shadow-card)]">
+          <div className="notebook-surface overflow-x-auto">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -1195,13 +1259,19 @@ function IssuedTab({
                 {(issued.data?.rows ?? []).map((row) => (
                   <TableRow key={row.id}>
                     <TableCell>
-                      <span dir="ltr" className="font-mono text-sm font-semibold">
+                      <span
+                        dir="ltr"
+                        className="inline-block rounded-md border bg-background px-2 py-1 font-mono text-sm font-semibold"
+                      >
                         {row.identifier}
                       </span>
                     </TableCell>
                     <TableCell>{schemeById.get(row.scheme_id)?.name ?? "—"}</TableCell>
                     <TableCell>
-                      <Badge variant={row.is_manual ? "outline" : "secondary"}>
+                      <Badge
+                        variant={row.is_manual ? "outline" : "secondary"}
+                        className="rounded-md"
+                      >
                         {row.is_manual
                           ? t("registration.kindManual")
                           : t("registration.kindGenerated")}
@@ -1229,7 +1299,7 @@ function IssuedTab({
               >
                 {t("registration.prevPage")}
               </Button>
-              <span className="text-sm text-muted-foreground">
+              <span aria-live="polite" className="text-sm tabular-nums text-muted-foreground">
                 {t("registration.pageOf", { page, pages })}
               </span>
               <Button
@@ -1288,7 +1358,9 @@ function CodesTab({
 
   return (
     <div className="space-y-5">
-      <p className="text-sm leading-6 text-muted-foreground">{t("registration.codesHint")}</p>
+      <p className="notebook-surface ledger-margin p-4 text-sm leading-6 text-muted-foreground">
+        {t("registration.codesHint")}
+      </p>
       {notice ? (
         <Alert>
           <AlertDescription>{notice}</AlertDescription>
@@ -1317,7 +1389,7 @@ function CodesTab({
           }
         />
       ) : (
-        <div className="overflow-x-auto rounded-3xl border bg-card shadow-[var(--shadow-card)]">
+        <div className="notebook-surface overflow-x-auto">
           <Table>
             <TableHeader>
               <TableRow>
@@ -1334,7 +1406,10 @@ function CodesTab({
                 return (
                   <TableRow key={code.id}>
                     <TableCell>
-                      <span dir="ltr" className="font-mono text-sm font-semibold">
+                      <span
+                        dir="ltr"
+                        className="inline-block rounded-md border bg-background px-2 py-1 font-mono text-sm font-semibold"
+                      >
                         {code.code}
                       </span>
                     </TableCell>
@@ -1344,6 +1419,7 @@ function CodesTab({
                     </TableCell>
                     <TableCell>
                       <Badge
+                        className="gap-1.5 rounded-md"
                         variant={
                           status === "open"
                             ? "default"
@@ -1352,6 +1428,16 @@ function CodesTab({
                               : "outline"
                         }
                       >
+                        <span
+                          aria-hidden
+                          className={
+                            status === "open"
+                              ? "size-1.5 rounded-full bg-primary-foreground/80"
+                              : status === "used"
+                                ? "size-1.5 rounded-full bg-brass"
+                                : "size-1.5 rounded-full bg-muted-foreground/60"
+                          }
+                        />
                         {t(`registration.codeState.${status}`)}
                       </Badge>
                     </TableCell>

@@ -3,22 +3,32 @@ import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 
 export function BrandMark({ className }: { className?: string }) {
+  /*
+   * «م» drawn as an open register page: the two leaves, the spine, the red
+   * margin line on the start leaf (right in Arabic), ruled lines, and the
+   * head-and-stem of the letter itself. Original geometry, legible at 16px
+   * because it is three strokes and a dot, not a detailed illustration.
+   */
   return (
     <svg viewBox="0 0 64 64" aria-hidden="true" className={cn("size-9 shrink-0", className)}>
-      <rect width="64" height="64" rx="14" className="fill-sidebar" />
+      <rect width="64" height="64" rx="10" className="fill-sidebar" />
       <path
-        d="M32 20c-5-3.4-11-4.4-17-3.6v26c6-.8 12 .2 17 3.6 5-3.4 11-4.4 17-3.6v-26c-6-.8-12 .2-17 3.6z"
+        d="M32 17c-4.6-2.9-10-3.8-15.5-3v33c5.5-.8 10.9.1 15.5 3 4.6-2.9 10-3.8 15.5-3V14c-5.5-.8-10.9.1-15.5 3z"
         fill="none"
-        strokeWidth="3.5"
+        strokeWidth="3.2"
         strokeLinejoin="round"
         className="stroke-sidebar-foreground"
       />
-      <path
-        d="M32 20v26"
-        strokeWidth="3.5"
-        strokeLinecap="round"
-        className="stroke-sidebar-primary"
+      <path d="M32 17v33" strokeWidth="3.2" strokeLinecap="round" className="stroke-brass" />
+      <path d="M43.5 15.2v32.6" strokeWidth="2.4" strokeLinecap="round" className="stroke-stamp" />
+      <circle
+        cx="32"
+        cy="24"
+        r="5"
+        strokeWidth="3.2"
+        className="fill-sidebar stroke-sidebar-foreground"
       />
+      <circle cx="22" cy="42" r="2.4" className="fill-stamp" />
     </svg>
   );
 }
