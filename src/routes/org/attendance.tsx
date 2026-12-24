@@ -1,0 +1,1187 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { createFileRoute } from "@tanstack/react-router";
+import { CheckCheck, ClipboardCheck, Lock, RotateCcw, Save, ShieldCheck } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+
+import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
+import { RequireOrg } from "@/components/org/RequireOrg";
+import { ConfirmAction } from "@/components/org/shared";
+import {
+  FilterSelect,
+  Pagination,
+  SearchBox,
+  SelectField,
+  TableCard,
+  TextField,
+} from "@/components/school/shared";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  ATTENDANCE_STATUSES,
+  attendanceStatusVariant,
+  localTodayIso,
+  mergeSheetMarks,
+  sessionActions,
+  sheetErrors,
+  sheetIsDirty,
+  sheetTotals,
+  sortSummary,
+  statusForKey,
+  validateCorrection,
+  validateReportRange,
+  validateSessionInput,
+  type AttendanceRecord,
+  type AttendanceStatus,
+  type MarkDraft,
+  type SessionType,
+} from "@/lib/attendance";
+import {
+  approveSession,
+  closeSession,
+  correctRecord,
+  deleteEmptySession,
+  openSession,
+  recordsOptions,
+  reopenSession,
+  reportRecordsOptions,
+  reportSessionsOptions,
+  saveMarks,
+  sessionOptions,
+  summaryOptions,
+} from "@/lib/attendance-api";
+import { errorKey } from "@/lib/errors";
+import { hasPerm, hasPermIn, ORG_PERMS } from "@/lib/org";
+import { branchesOptions } from "@/lib/org-api";
+import { paginate } from "@/lib/school";
+import {
+  enrollmentsOptions,
+  gradesOptions,
+  personIdentifiersOptions,
+  schoolPersonsOptions,
+  sectionsOptions,
+  staffOptions,
+  studentsOptions,
+  subjectsOptions,
+} from "@/lib/school-api";
+import { PAGE_SIZE, useOrgPerms } from "@/lib/session";
+import { cn } from "@/lib/utils";
+
+export const Route = createFileRoute("/org/attendance")({
+  head: () => ({ meta: [{ title: "الحضور والغياب | مدرستي" }] }),
+  component: AttendancePage,
+});
+
+const todayIso = () => localTodayIso();
+
+function AttendancePage() {
+  const { t } = useTranslation();
+  return (
+    <RequireOrg
+      title={t("attendance.title")}
+      subtitle={t("attendance.subtitle")}
+      perm={ORG_PERMS.attendanceView}
+    >
+      {(orgId) => <Attendance orgId={orgId} />}
+    </RequireOrg>
+  );
+}
+
+function Attendance({ orgId }: { orgId: string }) {
+  const { t } = useTranslation();
+  const [tab, setTab] = useState("sheet");
+  return (
+    <Tabs value={tab} onValueChange={setTab} className="space-y-5">
+      <TabsList>
+        <TabsTrigger value="sheet">{t("attendance.tabs.sheet")}</TabsTrigger>
+        <TabsTrigger value="reports">{t("attendance.tabs.reports")}</TabsTrigger>
+      </TabsList>
+      <TabsContent value="sheet" forceMount className="data-[state=inactive]:hidden">
+        <Sheet orgId={orgId} />
+      </TabsContent>
+      <TabsContent value="reports" forceMount className="data-[state=inactive]:hidden">
+        <Reports orgId={orgId} />
+      </TabsContent>
+    </Tabs>
+  );
+}
+
+function useSchoolNames(orgId: string) {
+  const persons = useQuery(schoolPersonsOptions(orgId));
+  const students = useQuery(studentsOptions(orgId));
+  const staff = useQuery(staffOptions(orgId));
+  const sections = useQuery(sectionsOptions(orgId));
+  const grades = useQuery(gradesOptions(orgId));
+  const branches = useQuery(branchesOptions(orgId));
+  const identifiers = useQuery(personIdentifiersOptions(orgId));
+  const personById = useMemo(
+    () => new Map((persons.data ?? []).map((p) => [p.id, p])),
+    [persons.data],
+  );
+  const studentById = useMemo(
+    () => new Map((students.data ?? []).map((s) => [s.id, s])),
+    [students.data],
+  );
+  const sectionById = useMemo(
+    () => new Map((sections.data ?? []).map((s) => [s.id, s])),
+    [sections.data],
+  );
+  const gradeById = useMemo(
+    () => new Map((grades.data ?? []).map((g) => [g.id, g])),
+    [grades.data],
+  );
+  const branchById = useMemo(
+    () => new Map((branches.data ?? []).map((b) => [b.id, b])),
+    [branches.data],
+  );
+  const studentName = (studentId: string) => {
+    const student = studentById.get(studentId);
+    return student ? (personById.get(student.person_id)?.full_name ?? "—") : "—";
+  };
+  const studentNumber = (studentId: string) => {
+    const student = studentById.get(studentId);
+    return student ? (identifiers.data?.get(student.person_id) ?? "—") : "—";
+  };
+  const sectionLabel = (sectionId: string) => {
+    const section = sectionById.get(sectionId);
+    if (!section) return "—";
+    const grade = gradeById.get(section.grade_level_id)?.name;
+    return grade ? `${grade} · ${section.name}` : section.name;
+  };
+  const staffName = (staffId: string) => {
+    const member = (staff.data ?? []).find((s) => s.id === staffId);
+    return member ? (personById.get(member.person_id)?.full_name ?? "—") : "—";
+  };
+  const loading =
+    persons.isLoading || students.isLoading || sections.isLoading || branches.isLoading;
+  const error = persons.isError || students.isError || sections.isError || branches.isError;
+  return {
+    persons,
+    students,
+    staff,
+    sections,
+    grades,
+    branches,
+    studentName,
+    studentNumber,
+    sectionLabel,
+    staffName,
+    branchById,
+    loading,
+    error,
+  };
+}
+
+function Sheet({ orgId }: { orgId: string }) {
+  const { t } = useTranslation();
+  const perms = useOrgPerms(orgId);
+  const queryClient = useQueryClient();
+  const names = useSchoolNames(orgId);
+  const subjects = useQuery(subjectsOptions(orgId));
+  const enrollments = useQuery(enrollmentsOptions(orgId));
+  const [sectionId, setSectionId] = useState("");
+  const [date, setDate] = useState(todayIso());
+  const [type, setType] = useState<SessionType>("daily");
+  const [period, setPeriod] = useState("1");
+  const [subjectId, setSubjectId] = useState("");
+  const [teacherId, setTeacherId] = useState("");
+  const [formErrors, setFormErrors] = useState<Record<string, string>>({});
+  const [notice, setNotice] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<"close" | "approve" | null>(null);
+  const [reopening, setReopening] = useState(false);
+  const [correcting, setCorrecting] = useState<AttendanceRecord | null>(null);
+  const [marks, setMarks] = useState<MarkDraft[]>([]);
+  const rowRefs = useRef<Array<HTMLTableRowElement | null>>([]);
+
+  const periodNumber = type === "period" ? Number(period) || null : null;
+  const session = useQuery({
+    ...sessionOptions(orgId, sectionId, date, type, periodNumber),
+    enabled: Boolean(sectionId),
+  });
+  const records = useQuery(recordsOptions(orgId, session.data?.id ?? null));
+
+  // Roster: enrolled students of the section, merged with saved records.
+  const roster = useMemo(() => {
+    const section = (names.sections.data ?? []).find((s) => s.id === sectionId);
+    if (!section) return [];
+    const recordByStudent = new Map((records.data ?? []).map((r) => [r.student_id, r]));
+    const enrolled = (enrollments.data ?? []).filter(
+      (e) =>
+        e.class_section_id === sectionId &&
+        e.academic_year_id === section.academic_year_id &&
+        e.status === "enrolled",
+    );
+    const ids = new Set(enrolled.map((e) => e.student_id));
+    for (const record of records.data ?? []) ids.add(record.student_id);
+    return [...ids]
+      .map((studentId) => ({
+        studentId,
+        record: recordByStudent.get(studentId) ?? null,
+        enrolled: enrolled.some((e) => e.student_id === studentId),
+      }))
+      .sort((a, b) => names.studentName(a.studentId).localeCompare(names.studentName(b.studentId)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sectionId, enrollments.data, records.data, names.sections.data, names.students.data]);
+
+  useEffect(() => {
+    setMarks((prev) => mergeSheetMarks(prev, roster));
+  }, [roster]);
+
+  const dirty = sheetIsDirty(marks, roster);
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+  const guardDirty = () => !dirty || window.confirm(t("attendance.unsavedConfirm"));
+
+  const totals = sheetTotals(marks);
+  const errors = sheetErrors(marks);
+  const section = (names.sections.data ?? []).find((s) => s.id === sectionId);
+  const branchId = section?.branch_id ?? "";
+  const canRecord =
+    hasPermIn(perms.rows, ORG_PERMS.attendanceRecord, branchId) ||
+    hasPerm(perms.rows, ORG_PERMS.attendanceRecord);
+  const canApprove = hasPermIn(perms.rows, ORG_PERMS.attendanceApprove, branchId);
+  const canCorrect = hasPermIn(perms.rows, ORG_PERMS.attendanceCorrect, branchId);
+  const actions = session.data ? sessionActions(session.data.status) : null;
+  const editable = Boolean(session.data && actions?.canSave && canRecord);
+
+  const invalidate = () =>
+    queryClient.invalidateQueries({ queryKey: ["org", orgId, "attendance"] });
+  const fail = (error: unknown) => {
+    setConfirm(null);
+    setActionError(t(errorKey(error)));
+  };
+
+  const openMutation = useMutation({
+    mutationFn: () =>
+      openSession({
+        orgId,
+        sectionId,
+        date,
+        type,
+        period: periodNumber,
+        subjectId,
+        teacherId,
+      }),
+    onSuccess: async () => {
+      setNotice(t("attendance.opened"));
+      setActionError(null);
+      await invalidate();
+    },
+    onError: fail,
+  });
+  const saveMutation = useMutation({
+    mutationFn: () => saveMarks(session.data?.id ?? "", marks),
+    onSuccess: async () => {
+      setNotice(t("attendance.saved"));
+      setActionError(null);
+      await invalidate();
+    },
+    onError: fail,
+  });
+  const transitionMutation = useMutation({
+    mutationFn: async (kind: "close" | "approve") => {
+      const id = session.data?.id ?? "";
+      if (kind === "approve") return approveSession(id);
+      // Never close over unsaved local marks: persist them first.
+      if (dirty) await saveMarks(id, marks);
+      return closeSession(id);
+    },
+    onSuccess: async () => {
+      setConfirm(null);
+      setNotice(t("attendance.saved"));
+      setActionError(null);
+      await invalidate();
+    },
+    onError: fail,
+  });
+
+  const setMark = (studentId: string, patch: Partial<MarkDraft>) =>
+    setMarks((prev) => prev.map((m) => (m.studentId === studentId ? { ...m, ...patch } : m)));
+  const markAllPresent = () => {
+    if (
+      marks.some((m) => m.status !== null && m.status !== "present") &&
+      !window.confirm(t("attendance.markAllConfirm"))
+    )
+      return;
+    setMarks((prev) => prev.map((m) => ({ ...m, status: "present", minutesLate: "" })));
+  };
+
+  const onRowKey = (index: number, studentId: string, key: string) => {
+    const status = statusForKey(key);
+    if (status && editable) {
+      setMark(studentId, { status, ...(status === "late" ? {} : { minutesLate: "" }) });
+      // Late needs minutes: stay on the row and focus that field.
+      if (status === "late")
+        rowRefs.current[index]?.querySelector<HTMLInputElement>("input[type=number]")?.focus();
+      else rowRefs.current[index + 1]?.focus();
+      return true;
+    }
+    if (key === "Home") {
+      rowRefs.current[0]?.focus();
+      return true;
+    }
+    if (key === "End") {
+      rowRefs.current[rowRefs.current.length - 1]?.focus();
+      return true;
+    }
+    if (key === "ArrowDown") {
+      rowRefs.current[index + 1]?.focus();
+      return true;
+    }
+    if (key === "ArrowUp") {
+      rowRefs.current[index - 1]?.focus();
+      return true;
+    }
+    return false;
+  };
+
+  if (names.loading) return <LoadingState />;
+  if (names.error) return <ErrorState title={t("attendance.loadError")} />;
+
+  const activeSections = (names.sections.data ?? []).filter((s) => s.status === "active");
+  const activeSubjects = (subjects.data ?? []).filter(
+    (s) =>
+      s.status === "active" && (!s.grade_level_id || s.grade_level_id === section?.grade_level_id),
+  );
+  const activeStaff = (names.staff.data ?? []).filter(
+    (s) => s.status === "active" && (!s.branch_id || s.branch_id === branchId),
+  );
+
+  return (
+    <div className="space-y-5">
+      {notice ? (
+        <Alert>
+          <AlertDescription>{notice}</AlertDescription>
+        </Alert>
+      ) : null}
+      {actionError ? (
+        <Alert variant="destructive">
+          <AlertDescription>{actionError}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      <div className="grid gap-3 rounded-3xl border bg-card p-4 shadow-[var(--shadow-card)] sm:grid-cols-2 lg:grid-cols-4">
+        <SelectField
+          id="att-section"
+          label={t("attendance.section")}
+          value={sectionId}
+          onChange={(v) => {
+            if (!guardDirty()) return;
+            setSectionId(v);
+            setNotice(null);
+            setActionError(null);
+          }}
+          options={[
+            { value: "", label: t("attendance.pickSection") },
+            ...activeSections.map((s) => ({ value: s.id, label: names.sectionLabel(s.id) })),
+          ]}
+          error={
+            formErrors["sectionId"]
+              ? t(`attendance.validation.${formErrors["sectionId"]}`)
+              : undefined
+          }
+        />
+        <TextField
+          id="att-date"
+          label={t("attendance.date")}
+          type="date"
+          value={date}
+          onChange={(v) => {
+            if (!guardDirty()) return;
+            setDate(v);
+            setNotice(null);
+          }}
+          error={formErrors["date"] ? t(`attendance.validation.${formErrors["date"]}`) : undefined}
+        />
+        <SelectField
+          id="att-type"
+          label={t("attendance.type")}
+          value={type}
+          onChange={(v) => {
+            if (!guardDirty()) return;
+            setType(v as SessionType);
+            setNotice(null);
+          }}
+          options={[
+            { value: "daily", label: t("attendance.sessionType.daily") },
+            { value: "period", label: t("attendance.sessionType.period") },
+          ]}
+        />
+        {type === "period" ? (
+          <TextField
+            id="att-period"
+            label={t("attendance.period")}
+            type="number"
+            value={period}
+            onChange={(v) => {
+              if (!guardDirty()) return;
+              setPeriod(v);
+            }}
+            error={
+              formErrors["period"] ? t(`attendance.validation.${formErrors["period"]}`) : undefined
+            }
+          />
+        ) : (
+          <SelectField
+            id="att-subject"
+            label={t("attendance.subject")}
+            value={subjectId}
+            onChange={setSubjectId}
+            options={[
+              { value: "", label: t("attendance.noSubject") },
+              ...activeSubjects.map((s) => ({ value: s.id, label: s.name })),
+            ]}
+          />
+        )}
+        {type === "period" ? (
+          <SelectField
+            id="att-subject"
+            label={t("attendance.subject")}
+            value={subjectId}
+            onChange={setSubjectId}
+            options={[
+              { value: "", label: t("attendance.noSubject") },
+              ...activeSubjects.map((s) => ({ value: s.id, label: s.name })),
+            ]}
+          />
+        ) : null}
+        <SelectField
+          id="att-teacher"
+          label={t("attendance.teacher")}
+          value={teacherId}
+          onChange={setTeacherId}
+          options={[
+            { value: "", label: t("attendance.noTeacher") },
+            ...activeStaff.map((s) => ({ value: s.id, label: names.staffName(s.id) })),
+          ]}
+        />
+        <div className="flex items-end">
+          <Button
+            disabled={!canRecord || openMutation.isPending}
+            onClick={() => {
+              const errs = validateSessionInput({
+                sectionId,
+                date,
+                type,
+                period,
+                today: todayIso(),
+              });
+              setFormErrors(errs);
+              if (Object.keys(errs).length === 0) openMutation.mutate();
+            }}
+          >
+            <ClipboardCheck className="size-4" aria-hidden />
+            {session.data ? t("attendance.reloadSheet") : t("attendance.openSheet")}
+          </Button>
+        </div>
+      </div>
+
+      {!sectionId ? (
+        <EmptyState
+          title={t("attendance.pickSectionTitle")}
+          hint={t("attendance.pickSectionHint")}
+        />
+      ) : session.isLoading || records.isLoading ? (
+        <LoadingState />
+      ) : session.isError || records.isError ? (
+        <ErrorState title={t("attendance.loadError")} onRetry={() => void session.refetch()} />
+      ) : !session.data ? (
+        <EmptyState title={t("attendance.noSession")} hint={t("attendance.noSessionHint")} />
+      ) : roster.length === 0 ? (
+        <div className="space-y-3">
+          <EmptyState title={t("attendance.emptyRoster")} hint={t("attendance.emptyRosterHint")} />
+          {session.data.status === "open" && canRecord ? (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={async () => {
+                try {
+                  await deleteEmptySession(session.data?.id ?? "");
+                  await invalidate();
+                } catch (error) {
+                  fail(error);
+                }
+              }}
+            >
+              {t("attendance.deleteEmpty")}
+            </Button>
+          ) : null}
+        </div>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant={attendanceStatusVariant(session.data.status)}>
+              {t(`attendance.sessionStatus.${session.data.status}`)}
+            </Badge>
+            <span className="text-sm text-muted-foreground">
+              {names.sectionLabel(session.data.class_section_id)} · {session.data.session_date}
+              {session.data.session_type === "period"
+                ? ` · ${t("attendance.period")} ${session.data.period_number}`
+                : ""}
+              {names.branchById.get(session.data.branch_id)
+                ? ` · ${names.branchById.get(session.data.branch_id)?.name}`
+                : ""}
+              {session.data.subject_id
+                ? ` · ${(subjects.data ?? []).find((x) => x.id === session.data?.subject_id)?.name ?? ""}`
+                : ""}
+              {session.data.teacher_staff_id
+                ? ` · ${names.staffName(session.data.teacher_staff_id)}`
+                : ""}
+            </span>
+            {dirty ? <Badge variant="secondary">{t("attendance.unsaved")}</Badge> : null}
+            <div className="ms-auto flex flex-wrap gap-2">
+              {editable ? (
+                <>
+                  <Button variant="outline" size="sm" onClick={markAllPresent}>
+                    <CheckCheck className="size-4" aria-hidden />
+                    {t("attendance.markAllPresent")}
+                  </Button>
+                  <Button
+                    size="sm"
+                    disabled={saveMutation.isPending || errors.size > 0 || !dirty}
+                    onClick={() => saveMutation.mutate()}
+                  >
+                    <Save className="size-4" aria-hidden />
+                    {t("attendance.save")}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={totals.unmarked > 0 || errors.size > 0}
+                    onClick={() => setConfirm("close")}
+                  >
+                    <Lock className="size-4" aria-hidden />
+                    {t("attendance.close")}
+                  </Button>
+                </>
+              ) : null}
+              {actions?.canApprove && canApprove ? (
+                <Button size="sm" onClick={() => setConfirm("approve")}>
+                  <ShieldCheck className="size-4" aria-hidden />
+                  {t("attendance.approve")}
+                </Button>
+              ) : null}
+              {actions?.canReopen && (canApprove || canCorrect) ? (
+                <Button variant="outline" size="sm" onClick={() => setReopening(true)}>
+                  <RotateCcw className="size-4" aria-hidden />
+                  {t("attendance.reopen")}
+                </Button>
+              ) : null}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-3 sm:grid-cols-6">
+            {(
+              [
+                ["total", totals.total],
+                ["present", totals.present],
+                ["absent", totals.absent],
+                ["late", totals.late],
+                ["excused", totals.excused],
+                ["unmarked", totals.unmarked],
+              ] as const
+            ).map(([key, value]) => (
+              <div
+                key={key}
+                className="rounded-2xl border bg-card px-3 py-2 text-center shadow-[var(--shadow-card)]"
+              >
+                <p className="text-xl font-bold tabular-nums">{value}</p>
+                <p className="text-xs text-muted-foreground">{t(`attendance.totals.${key}`)}</p>
+              </div>
+            ))}
+          </div>
+          <p className="text-sm text-muted-foreground">
+            {t("attendance.rate")}:{" "}
+            <span className="font-semibold tabular-nums">
+              {totals.rate === null ? "—" : `${totals.rate}%`}
+            </span>{" "}
+            · {t("attendance.keyboardHint")}
+          </p>
+
+          <TableCard>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-10">#</TableHead>
+                  <TableHead>{t("attendance.student")}</TableHead>
+                  <TableHead>{t("attendance.mark")}</TableHead>
+                  <TableHead className="w-32">{t("attendance.minutesLate")}</TableHead>
+                  <TableHead>{t("attendance.note")}</TableHead>
+                  {actions?.canCorrect && canCorrect ? (
+                    <TableHead className="w-28">{t("attendance.correct")}</TableHead>
+                  ) : null}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {marks.map((mark, index) => {
+                  const rowError = errors.get(mark.studentId);
+                  const record = roster[index]?.record ?? null;
+                  return (
+                    <TableRow
+                      key={mark.studentId}
+                      ref={(el) => {
+                        rowRefs.current[index] = el;
+                      }}
+                      tabIndex={0}
+                      aria-label={names.studentName(mark.studentId)}
+                      className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      onKeyDown={(event) => {
+                        const target = event.target as HTMLElement;
+                        if (target.tagName === "INPUT" || target.tagName === "TEXTAREA") return;
+                        if (onRowKey(index, mark.studentId, event.key)) event.preventDefault();
+                      }}
+                    >
+                      <TableCell className="tabular-nums text-muted-foreground">
+                        {index + 1}
+                      </TableCell>
+                      <TableCell className="sticky start-0 bg-card">
+                        <p className="font-medium">
+                          {names.studentName(mark.studentId)}{" "}
+                          {roster[index] && !roster[index].enrolled ? (
+                            <Badge variant="outline">{t("attendance.withdrawn")}</Badge>
+                          ) : null}
+                        </p>
+                        <p className="text-xs tabular-nums text-muted-foreground" dir="ltr">
+                          {names.studentNumber(mark.studentId)}
+                        </p>
+                      </TableCell>
+                      <TableCell>
+                        <div
+                          className="flex flex-wrap gap-1"
+                          role="group"
+                          aria-label={t("attendance.mark")}
+                        >
+                          {ATTENDANCE_STATUSES.map((status) => (
+                            <Button
+                              key={status}
+                              type="button"
+                              size="sm"
+                              variant={mark.status === status ? "default" : "outline"}
+                              disabled={!editable}
+                              aria-pressed={mark.status === status}
+                              className={cn(
+                                "h-11 px-3",
+                                mark.status === status && status === "absent" && "bg-destructive",
+                              )}
+                              onClick={() =>
+                                setMark(mark.studentId, {
+                                  status,
+                                  ...(status === "late" ? {} : { minutesLate: "" }),
+                                })
+                              }
+                            >
+                              {t(`attendance.status.${status}`)}
+                            </Button>
+                          ))}
+                        </div>
+                        {rowError && rowError !== "noteTooLong" ? (
+                          <p
+                            id={`att-err-${mark.studentId}`}
+                            className="mt-1 text-xs text-destructive"
+                          >
+                            {t(`attendance.validation.${rowError}`)}
+                          </p>
+                        ) : null}
+                      </TableCell>
+                      <TableCell>
+                        <Input
+                          type="number"
+                          min={1}
+                          max={600}
+                          value={mark.minutesLate}
+                          disabled={!editable || mark.status !== "late"}
+                          aria-label={t("attendance.minutesLate")}
+                          aria-invalid={rowError === "minutesLate"}
+                          aria-describedby={
+                            rowError === "minutesLate" ? `att-err-${mark.studentId}` : undefined
+                          }
+                          className="h-11 w-24 tabular-nums"
+                          onChange={(e) => setMark(mark.studentId, { minutesLate: e.target.value })}
+                        />
+                      </TableCell>
+                      <TableCell>
+                        <Input
+                          value={mark.note}
+                          disabled={!editable}
+                          aria-label={t("attendance.note")}
+                          aria-invalid={rowError === "noteTooLong"}
+                          className="h-11 min-w-36"
+                          onChange={(e) => setMark(mark.studentId, { note: e.target.value })}
+                        />
+                        {rowError === "noteTooLong" ? (
+                          <p className="mt-1 text-xs text-destructive">
+                            {t("attendance.validation.noteTooLong")}
+                          </p>
+                        ) : null}
+                      </TableCell>
+                      {actions?.canCorrect && canCorrect ? (
+                        <TableCell>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={!record}
+                            onClick={() => record && setCorrecting(record)}
+                          >
+                            {t("attendance.correct")}
+                          </Button>
+                        </TableCell>
+                      ) : null}
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </TableCard>
+        </>
+      )}
+
+      <ConfirmAction
+        open={confirm !== null}
+        onOpenChange={(open) => !open && setConfirm(null)}
+        title={confirm ? t(`attendance.confirm.${confirm}Title`) : ""}
+        body={confirm ? t(`attendance.confirm.${confirm}Body`) : ""}
+        confirmLabel={confirm ? t(`attendance.${confirm}`) : ""}
+        pending={transitionMutation.isPending}
+        onConfirm={() => confirm && transitionMutation.mutate(confirm)}
+      />
+      {reopening && session.data ? (
+        <ReopenDialog
+          sessionId={session.data.id}
+          onClose={() => setReopening(false)}
+          onDone={async () => {
+            setReopening(false);
+            setNotice(t("attendance.saved"));
+            await invalidate();
+          }}
+        />
+      ) : null}
+      {correcting ? (
+        <CorrectionDialog
+          record={correcting}
+          studentName={names.studentName(correcting.student_id)}
+          onClose={() => setCorrecting(null)}
+          onDone={async () => {
+            setCorrecting(null);
+            setNotice(t("attendance.corrected"));
+            await invalidate();
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function ReopenDialog({
+  sessionId,
+  onClose,
+  onDone,
+}: {
+  sessionId: string;
+  onClose: () => void;
+  onDone: () => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const [reason, setReason] = useState("");
+  const [touched, setTouched] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const mutation = useMutation({
+    mutationFn: () => reopenSession(sessionId, reason.trim()),
+    onSuccess: onDone,
+    onError: (e) => setError(t(errorKey(e))),
+  });
+  const invalid = reason.trim().length < 3 || reason.trim().length > 500;
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t("attendance.confirm.reopenTitle")}</DialogTitle>
+          <DialogDescription>{t("attendance.confirm.reopenBody")}</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4">
+          {error ? (
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          ) : null}
+          <TextField
+            id="reopen-reason"
+            label={t("attendance.reopenReason")}
+            value={reason}
+            onChange={setReason}
+            error={touched && invalid ? t("attendance.validation.reason") : undefined}
+          />
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose} disabled={mutation.isPending}>
+            {t("attendance.cancel")}
+          </Button>
+          <Button
+            disabled={mutation.isPending}
+            onClick={() => {
+              setTouched(true);
+              if (!invalid) mutation.mutate();
+            }}
+          >
+            {t("attendance.reopen")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function CorrectionDialog({
+  record,
+  studentName,
+  onClose,
+  onDone,
+}: {
+  record: AttendanceRecord;
+  studentName: string;
+  onClose: () => void;
+  onDone: () => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const [status, setStatus] = useState<AttendanceStatus>(record.status ?? "present");
+  const [reason, setReason] = useState("");
+  const [minutesLate, setMinutesLate] = useState(
+    record.minutes_late ? String(record.minutes_late) : "",
+  );
+  const [note, setNote] = useState(record.note ?? "");
+  const [error, setError] = useState<string | null>(null);
+  const mutation = useMutation({
+    mutationFn: () => correctRecord({ recordId: record.id, status, reason, minutesLate, note }),
+    onSuccess: onDone,
+    onError: (e) => setError(t(errorKey(e))),
+  });
+  const [touched, setTouched] = useState(false);
+  const checks = validateCorrection({ status, reason, minutesLate, note });
+  const reasonError = touched && checks.reason;
+  const minutesError = touched && checks.minutes;
+  const noteError = touched && checks.note;
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t("attendance.correctionTitle", { name: studentName })}</DialogTitle>
+          <DialogDescription>{t("attendance.correctionHint")}</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4">
+          {error ? (
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          ) : null}
+          <SelectField
+            id="corr-status"
+            label={t("attendance.mark")}
+            value={status}
+            onChange={(v) => setStatus(v as AttendanceStatus)}
+            options={ATTENDANCE_STATUSES.map((s) => ({
+              value: s,
+              label: t(`attendance.status.${s}`),
+            }))}
+          />
+          {status === "late" ? (
+            <TextField
+              id="corr-minutes"
+              label={t("attendance.minutesLate")}
+              type="number"
+              value={minutesLate}
+              onChange={setMinutesLate}
+              error={minutesError ? t("attendance.validation.minutesLate") : undefined}
+            />
+          ) : null}
+          <TextField
+            id="corr-reason"
+            label={t("attendance.correctionReason")}
+            value={reason}
+            onChange={setReason}
+            error={reasonError ? t("attendance.validation.reason") : undefined}
+          />
+          <TextField
+            id="corr-note"
+            label={t("attendance.note")}
+            value={note}
+            onChange={setNote}
+            error={noteError ? t("attendance.validation.noteTooLong") : undefined}
+          />
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose} disabled={mutation.isPending}>
+            {t("attendance.cancel")}
+          </Button>
+          <Button
+            disabled={mutation.isPending}
+            onClick={() => {
+              setTouched(true);
+              if (!checks.reason && !checks.minutes && !checks.note) mutation.mutate();
+            }}
+          >
+            {t("attendance.correct")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function Reports({ orgId }: { orgId: string }) {
+  const { t } = useTranslation();
+  const names = useSchoolNames(orgId);
+  const [from, setFrom] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() - 29);
+    return d.toISOString().slice(0, 10);
+  });
+  const [to, setTo] = useState(todayIso());
+  const [branchId, setBranchId] = useState("all");
+  const [sectionId, setSectionId] = useState("all");
+  const [status, setStatus] = useState("all");
+  const [query, setQuery] = useState("");
+  const [page, setPage] = useState(1);
+  const rangeError = validateReportRange(from, to);
+  const filters = { from, to, branchId, sectionId };
+  const summary = useQuery({ ...summaryOptions(orgId, filters), enabled: !rangeError });
+  const sessions = useQuery({ ...reportSessionsOptions(orgId, filters), enabled: !rangeError });
+  const sessionIds = useMemo(() => (sessions.data ?? []).map((s) => s.id), [sessions.data]);
+  const records = useQuery(reportRecordsOptions(orgId, sessionIds));
+  const sessionById = useMemo(
+    () => new Map((sessions.data ?? []).map((s) => [s.id, s])),
+    [sessions.data],
+  );
+
+  const absenceRows = useMemo(() => {
+    const rows = (records.data ?? []).filter(
+      (r) => r.status !== "present" && (status === "all" || r.status === status),
+    );
+    const q = query.trim().toLowerCase();
+    return rows
+      .filter(
+        (r) =>
+          !q ||
+          names.studentName(r.student_id).toLowerCase().includes(q) ||
+          names.studentNumber(r.student_id).toLowerCase().includes(q),
+      )
+      .sort((a, b) =>
+        (sessionById.get(b.session_id)?.session_date ?? "").localeCompare(
+          sessionById.get(a.session_id)?.session_date ?? "",
+        ),
+      );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [records.data, status, query, sessionById, names.students.data]);
+  const { pages, safePage, pageRows } = paginate(absenceRows, page, PAGE_SIZE);
+  const summaryRows = sortSummary(summary.data ?? []);
+
+  if (names.loading) return <LoadingState />;
+  if (names.error) return <ErrorState title={t("attendance.loadError")} />;
+
+  return (
+    <div className="space-y-5">
+      <div className="grid gap-3 rounded-3xl border bg-card p-4 shadow-[var(--shadow-card)] sm:grid-cols-2 lg:grid-cols-4">
+        <TextField
+          id="rep-from"
+          label={t("attendance.from")}
+          type="date"
+          value={from}
+          onChange={setFrom}
+        />
+        <TextField
+          id="rep-to"
+          label={t("attendance.to")}
+          type="date"
+          value={to}
+          onChange={setTo}
+          error={rangeError ? t(`attendance.validation.${rangeError}`) : undefined}
+        />
+        <SelectField
+          id="rep-branch"
+          label={t("attendance.branch")}
+          value={branchId}
+          onChange={(v) => {
+            setBranchId(v);
+            setSectionId("all");
+            setPage(1);
+          }}
+          options={[
+            { value: "all", label: t("attendance.allBranches") },
+            ...(names.branches.data ?? []).map((b) => ({ value: b.id, label: b.name })),
+          ]}
+        />
+        <SelectField
+          id="rep-section"
+          label={t("attendance.section")}
+          value={sectionId}
+          onChange={setSectionId}
+          options={[
+            { value: "all", label: t("attendance.allSections") },
+            ...(names.sections.data ?? [])
+              .filter((s) => branchId === "all" || s.branch_id === branchId)
+              .map((s) => ({ value: s.id, label: names.sectionLabel(s.id) })),
+          ]}
+        />
+      </div>
+
+      <p className="text-sm text-muted-foreground">{t("attendance.draftsExcluded")}</p>
+      {(sessions.data?.length ?? 0) >= 500 || (records.data?.length ?? 0) >= 5000 ? (
+        <Alert>
+          <AlertDescription>{t("attendance.truncated")}</AlertDescription>
+        </Alert>
+      ) : null}
+      {rangeError ? null : summary.isLoading || sessions.isLoading ? (
+        <LoadingState />
+      ) : summary.isError || sessions.isError || records.isError ? (
+        <ErrorState
+          title={t("attendance.loadError")}
+          onRetry={() => {
+            void summary.refetch();
+            void sessions.refetch();
+            void records.refetch();
+          }}
+        />
+      ) : summaryRows.length === 0 && absenceRows.length === 0 ? (
+        <EmptyState title={t("attendance.emptyReport")} hint={t("attendance.emptyReportHint")} />
+      ) : (
+        <>
+          <h2 className="text-lg font-semibold">{t("attendance.summaryTitle")}</h2>
+          <TableCard>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t("attendance.student")}</TableHead>
+                  <TableHead>{t("attendance.status.present")}</TableHead>
+                  <TableHead>{t("attendance.status.absent")}</TableHead>
+                  <TableHead>{t("attendance.status.late")}</TableHead>
+                  <TableHead>{t("attendance.status.excused")}</TableHead>
+                  <TableHead>{t("attendance.rate")}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {summaryRows.map((row) => (
+                  <TableRow key={row.student_id}>
+                    <TableCell className="font-medium">
+                      {names.studentName(row.student_id)}
+                    </TableCell>
+                    <TableCell className="tabular-nums">{row.present_count}</TableCell>
+                    <TableCell className="tabular-nums">{row.absent_count}</TableCell>
+                    <TableCell className="tabular-nums">{row.late_count}</TableCell>
+                    <TableCell className="tabular-nums">{row.excused_count}</TableCell>
+                    <TableCell className="tabular-nums">
+                      {row.attendance_rate === null ? "—" : `${row.attendance_rate}%`}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableCard>
+
+          <h2 className="text-lg font-semibold">{t("attendance.absenceTitle")}</h2>
+          <div className="flex flex-wrap items-center gap-3">
+            <SearchBox
+              value={query}
+              label={t("attendance.searchStudent")}
+              onChange={(v) => {
+                setQuery(v);
+                setPage(1);
+              }}
+            />
+            <FilterSelect
+              value={status}
+              label={t("attendance.mark")}
+              onChange={(v) => {
+                setStatus(v);
+                setPage(1);
+              }}
+              options={[
+                { value: "all", label: t("attendance.allStatuses") },
+                ...ATTENDANCE_STATUSES.filter((s) => s !== "present").map((s) => ({
+                  value: s,
+                  label: t(`attendance.status.${s}`),
+                })),
+              ]}
+            />
+          </div>
+          {records.isLoading ? (
+            <LoadingState />
+          ) : absenceRows.length === 0 ? (
+            <EmptyState
+              title={t("attendance.emptyAbsence")}
+              hint={t("attendance.emptyAbsenceHint")}
+            />
+          ) : (
+            <>
+              <TableCard>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>{t("attendance.date")}</TableHead>
+                      <TableHead>{t("attendance.student")}</TableHead>
+                      <TableHead>{t("attendance.section")}</TableHead>
+                      <TableHead>{t("attendance.mark")}</TableHead>
+                      <TableHead>{t("attendance.note")}</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {pageRows.map((record) => {
+                      const session = sessionById.get(record.session_id);
+                      return (
+                        <TableRow key={record.id}>
+                          <TableCell className="tabular-nums">
+                            {session?.session_date ?? "—"}
+                            {session?.session_type === "period"
+                              ? ` · ${t("attendance.period")} ${session.period_number}`
+                              : ""}
+                          </TableCell>
+                          <TableCell className="font-medium">
+                            {names.studentName(record.student_id)}
+                          </TableCell>
+                          <TableCell>
+                            {session ? names.sectionLabel(session.class_section_id) : "—"}
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant={attendanceStatusVariant(record.status)}>
+                              {record.status ? t(`attendance.status.${record.status}`) : "—"}
+                              {record.status === "late" && record.minutes_late
+                                ? ` · ${record.minutes_late}`
+                                : ""}
+                            </Badge>
+                          </TableCell>
+                          <TableCell>{record.note ?? "—"}</TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </TableCard>
+              <Pagination page={safePage} pages={pages} onPage={setPage} />
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

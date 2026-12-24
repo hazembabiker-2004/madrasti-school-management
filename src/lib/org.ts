@@ -40,6 +40,10 @@ export const ORG_PERMS = {
   staffManage: "staff.manage",
   enrollmentsView: "enrollments.view",
   enrollmentsManage: "enrollments.manage",
+  attendanceView: "attendance.view",
+  attendanceRecord: "attendance.record",
+  attendanceApprove: "attendance.approve",
+  attendanceCorrect: "attendance.correct",
 } as const;
 
 export type OrgPerm = (typeof ORG_PERMS)[keyof typeof ORG_PERMS];

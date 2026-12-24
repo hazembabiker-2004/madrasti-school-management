@@ -9,6 +9,8 @@ declare
   mem_c uuid; n integer; t text; ids text[]; passed integer := 0; ok boolean;
   yr_a uuid; term_a uuid; stage_a uuid; grade_a uuid; section_a uuid; student_a uuid; student_a2 uuid;
   staff_a uuid; enroll_a uuid; enroll_a2 uuid; scheme_staff uuid;
+  sess_a uuid; rec_a uuid; ud uuid := gen_random_uuid(); mem_d uuid; role_teacher uuid;
+  ue uuid := gen_random_uuid(); mem_e uuid; subj_a uuid; sess2 uuid; section_b uuid; person_e uuid;
 begin
   insert into public.user_accounts (id, email) values
     (admin_id, 'admin@test.madrasti'), (ua, 'owner-a@test.madrasti'), (ub, 'owner-b@test.madrasti'), (uc, 'manager-c@test.madrasti');
@@ -764,6 +766,237 @@ begin
   update public.persons set phone = '0900000000' where full_name = 'طالب أول';
   get diagnostics n = row_count;
   if n <> 1 then raise exception 'T15ab school staff cannot maintain student person phone'; end if; passed := passed + 1;
+  execute 'reset role';
+
+  -- ===== 16. Phase 08 attendance (T16; renumbered from PR #9, whose
+  -- labels collided with the phase-07 school-core block above)
+  -- Plan filter (A1): growth does not carry 'attendance', so neither the
+  -- migration seed nor create_organization enabled it. Then model a plan
+  -- that carries it (as PR #39 seeds) so the feature gate (A6) passes.
+  select count(*) into n from public.organization_features
+   where organization_id = org_a and feature_key = 'attendance' and enabled;
+  if n <> 0 then raise exception 'T16r attendance enabled outside the plan'; end if; passed := passed + 1;
+  update public.subscription_plans
+     set features = features || '["attendance"]'::jsonb where code = 'growth';
+  insert into public.organization_features (organization_id, feature_key, enabled)
+  values (org_a, 'attendance', true)
+  on conflict (organization_id, feature_key) do update set enabled = true;
+  select id into subj_a from public.subjects where organization_id = org_a and code = 'MATH';
+  -- A second approver for separation-of-duties checks (A5).
+  insert into public.user_accounts (id, email) values (ue, 'approver-e@test.madrasti');
+  insert into auth.users (id, email, email_confirmed_at)
+  values (ue, 'approver-e@test.madrasti', now())
+  on conflict (id) do update set email = excluded.email, email_confirmed_at = excluded.email_confirmed_at;
+  insert into public.persons (organization_id, full_name, email)
+  values (org_a, 'معتمِد ثان', 'approver-e@test.madrasti') returning id into person_e;
+  insert into public.organization_memberships (organization_id, person_id, user_id, invite_email, status)
+  values (org_a, person_e, ue, 'approver-e@test.madrasti', 'active') returning id into mem_e;
+  insert into public.user_roles (organization_id, membership_id, role_id, scope_type)
+  select org_a, mem_e, id, 'organization' from public.roles
+   where organization_id = org_a and key = 'academic_admin';
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  update public.academic_years set starts_on = current_date - 30, ends_on = current_date + 300 where id = yr_a;
+  update public.academic_terms set starts_on = current_date - 30, ends_on = current_date + 120 where id = term_a;
+  if not public.has_permission(org_a, 'attendance.approve') then raise exception 'T16 owner lacks attendance.approve'; end if; passed := passed + 1;
+  sess_a := public.open_attendance_session(org_a, section_a, current_date, 'daily', null, null, staff_a);
+  select count(*) into n from public.attendance_records where session_id = sess_a and status is null;
+  if n <> 1 then raise exception 'T16b roster snapshot wrong (%)', n; end if; passed := passed + 1;
+  if public.open_attendance_session(org_a, section_a, current_date) <> sess_a then
+    raise exception 'T16c reopening same session not idempotent'; end if; passed := passed + 1;
+  begin
+    perform public.save_attendance(sess_a, jsonb_build_array(jsonb_build_object(
+      'student_id', student_a, 'status', 'late')));
+    ok := false;
+  exception when others then ok := (sqlerrm = 'MINUTES_LATE_REQUIRED'); end;
+  if not ok then raise exception 'T16d late without minutes accepted'; end if; passed := passed + 1;
+  begin perform public.close_attendance_session(sess_a); ok := false;
+  exception when others then ok := (sqlerrm = 'ATTENDANCE_INCOMPLETE'); end;
+  if not ok then raise exception 'T16e incomplete sheet closed'; end if; passed := passed + 1;
+  perform public.save_attendance(sess_a, jsonb_build_array(jsonb_build_object(
+    'student_id', student_a, 'status', 'present')));
+  perform public.close_attendance_session(sess_a);
+  begin
+    perform public.save_attendance(sess_a, jsonb_build_array(jsonb_build_object(
+      'student_id', student_a, 'status', 'absent')));
+    ok := false;
+  exception when others then ok := (sqlerrm = 'SESSION_NOT_OPEN'); end;
+  if not ok then raise exception 'T16f closed session edited directly'; end if; passed := passed + 1;
+  select id into rec_a from public.attendance_records where session_id = sess_a and student_id = student_a;
+  begin perform public.correct_attendance_record(rec_a, 'absent', ''); ok := false;
+  exception when others then ok := (sqlerrm = 'CORRECTION_REASON_REQUIRED'); end;
+  if not ok then raise exception 'T16g correction without reason accepted'; end if; passed := passed + 1;
+  perform public.correct_attendance_record(rec_a, 'excused', 'عذر طبي موثق');
+  select count(*) into n from public.attendance_corrections
+   where record_id = rec_a and old_status = 'present' and new_status = 'excused';
+  if n <> 1 then raise exception 'T16h correction trail missing'; end if; passed := passed + 1;
+  begin perform public.approve_attendance_session(sess_a); ok := false;
+  exception when others then ok := (sqlerrm = 'APPROVER_MUST_DIFFER'); end;
+  if not ok then raise exception 'T16t closer approved own sheet'; end if; passed := passed + 1;
+  perform set_config('request.jwt.claims', json_build_object('sub', ue, 'email', 'approver-e@test.madrasti')::text, true);
+  perform public.approve_attendance_session(sess_a);
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  begin perform public.reopen_attendance_session(sess_a, 'سبب إعادة فتح موثق'); ok := false;
+  exception when others then ok := (sqlerrm = 'SESSION_APPROVED'); end;
+  if not ok then raise exception 'T16i approved session reopened'; end if; passed := passed + 1;
+  select excused_count into n from public.attendance_summary(org_a, current_date - 1, current_date + 1)
+   where student_id = student_a;
+  if n <> 1 then raise exception 'T16j summary excused count wrong (%)', n; end if; passed := passed + 1;
+  begin
+    insert into public.attendance_sessions
+      (organization_id, branch_id, class_section_id, academic_year_id, session_date)
+    values (org_a, br_a1, section_a, yr_a, current_date);
+    ok := false;
+  exception when others then ok := true; end;
+  if not ok then raise exception 'T16k direct session insert allowed'; end if; passed := passed + 1;
+  execute 'reset role';
+
+  -- homeroom teacher: teacher role scoped to the other branch, yet her own
+  -- section sheet is reachable; approval is not.
+  insert into public.user_accounts (id, email) values (ud, 'teacher-d@test.madrasti');
+  insert into auth.users (id, email, email_confirmed_at)
+  values (ud, 'teacher-d@test.madrasti', now())
+  on conflict (id) do update set email = excluded.email, email_confirmed_at = excluded.email_confirmed_at;
+  insert into public.organization_memberships (organization_id, person_id, user_id, invite_email, status)
+  select org_a, sm.person_id, ud, 'teacher-d@test.madrasti', 'active'
+    from public.staff_members sm where sm.id = staff_a
+  returning id into mem_d;
+  select id into role_teacher from public.roles where organization_id = org_a and key = 'teacher';
+  insert into public.user_roles (organization_id, membership_id, role_id, scope_type, branch_id)
+  values (org_a, mem_d, role_teacher, 'branch', br_a2);
+  perform set_config('request.jwt.claims', json_build_object('sub', ud, 'email', 'teacher-d@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  if not public.is_homeroom_teacher(org_a, section_a) then
+    raise exception 'T16l homeroom link not detected'; end if; passed := passed + 1;
+  select count(*) into n from public.attendance_sessions where id = sess_a;
+  if n <> 1 then raise exception 'T16m homeroom teacher cannot read own sheet'; end if; passed := passed + 1;
+  perform public.open_attendance_session(org_a, section_a, current_date, 'period', 1, subj_a, staff_a);
+  begin perform public.approve_attendance_session(sess_a); ok := false;
+  exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+  if not ok then raise exception 'T16n homeroom teacher approved own sheet'; end if; passed := passed + 1;
+  execute 'reset role';
+
+  -- cross-tenant: owner B sees and opens nothing in A
+  perform set_config('request.jwt.claims', json_build_object('sub', ub, 'email', 'owner-b@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  select count(*) into n from public.attendance_sessions where organization_id = org_a;
+  if n <> 0 then raise exception 'T16o owner B reads attendance of A'; end if; passed := passed + 1;
+  select count(*) into n from public.attendance_records where organization_id = org_a;
+  if n <> 0 then raise exception 'T16p owner B reads attendance records of A'; end if; passed := passed + 1;
+  begin perform public.open_attendance_session(org_a, section_a, current_date, 'period', 2); ok := false;
+  exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+  if not ok then raise exception 'T16q owner B opened attendance in A'; end if; passed := passed + 1;
+  execute 'reset role';
+
+  -- least-privilege grants: anon holds no privilege on attendance tables
+  -- and authenticated cannot write them directly.
+  if has_table_privilege('anon', 'public.attendance_sessions', 'select')
+     or has_table_privilege('anon', 'public.attendance_records', 'select')
+     or has_table_privilege('authenticated', 'public.attendance_sessions', 'insert')
+     or has_table_privilege('authenticated', 'public.attendance_records', 'update') then
+    raise exception 'T16s attendance table grants are not least-privilege';
+  end if; passed := passed + 1;
+
+
+  -- ===== 16b. Phase-08 gate fixes (QA blockers + A2-A9)
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  sess2 := public.open_attendance_session(org_a, section_a, current_date - 1, 'daily', null, null, staff_a);
+  begin
+    perform public.save_attendance(sess2, jsonb_build_array(
+      jsonb_build_object('student_id', student_a, 'status', 'present'),
+      jsonb_build_object('student_id', student_a, 'status', 'absent')));
+    ok := false;
+  exception when others then ok := (sqlerrm = 'INVALID_MARKS'); end;
+  if not ok then raise exception 'T16u duplicate mark accepted'; end if; passed := passed + 1;
+  begin
+    perform public.save_attendance(sess2, jsonb_build_array(jsonb_build_object(
+      'student_id', student_a, 'status', 'late', 'minutes_late', 15.5)));
+    ok := false;
+  exception when others then ok := (sqlerrm = 'INVALID_MARKS'); end;
+  if not ok then raise exception 'T16v fractional minutes not INVALID_MARKS'; end if; passed := passed + 1;
+  execute 'reset role';
+  -- Withdrawn after opening: snapshot student stays markable, sheet closes.
+  update public.enrollments set status = 'withdrawn' where id = enroll_a;
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  perform public.save_attendance(sess2, jsonb_build_array(jsonb_build_object(
+    'student_id', student_a, 'status', 'present')));
+  perform public.close_attendance_session(sess2);
+  passed := passed + 1; -- T16w withdrawn snapshot saved and closed
+  begin perform public.reopen_attendance_session(sess2, ''); ok := false;
+  exception when others then ok := (sqlerrm = 'REOPEN_REASON_REQUIRED'); end;
+  if not ok then raise exception 'T16x reopen without reason accepted'; end if; passed := passed + 1;
+  perform public.reopen_attendance_session(sess2, 'تصحيح رصد موثق');
+  select count(*) into n from public.attendance_sessions
+   where id = sess2 and status = 'open' and reopen_reason = 'تصحيح رصد موثق';
+  if n <> 1 then raise exception 'T16y reopen reason not stored'; end if; passed := passed + 1;
+  execute 'reset role';
+  -- Late enrollee joins the open sheet on refresh (A4).
+  update public.enrollments set status = 'enrolled' where id = enroll_a2;
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  perform public.open_attendance_session(org_a, section_a, current_date - 1, 'daily', null, null, staff_a);
+  select count(*) into n from public.attendance_records where session_id = sess2;
+  if n <> 2 then raise exception 'T16z late enrollee missing from roster (%)', n; end if; passed := passed + 1;
+  perform public.save_attendance(sess2, jsonb_build_array(
+    jsonb_build_object('student_id', student_a, 'status', 'present'),
+    jsonb_build_object('student_id', student_a2, 'status', 'absent')));
+  perform public.close_attendance_session(sess2);
+  -- Draft (open) sessions stay out of the summary (A7).
+  sess2 := public.open_attendance_session(org_a, section_a, current_date, 'period', 1, subj_a, staff_a);
+  perform public.save_attendance(sess2, jsonb_build_array(
+    jsonb_build_object('student_id', student_a2, 'status', 'present')));
+  select present_count into n from public.attendance_summary(org_a, current_date - 1, current_date + 1)
+   where student_id = student_a2;
+  if n <> 0 then raise exception 'T16aa open draft counted in summary (%)', n; end if; passed := passed + 1;
+  execute 'reset role';
+  -- Feature disabled blocks recording (A6).
+  update public.organization_features set enabled = false
+   where organization_id = org_a and feature_key = 'attendance';
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  begin perform public.open_attendance_session(org_a, section_a, current_date - 2); ok := false;
+  exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+  if not ok then raise exception 'T16ab disabled feature still records'; end if; passed := passed + 1;
+  execute 'reset role';
+  update public.organization_features set enabled = true
+   where organization_id = org_a and feature_key = 'attendance';
+  -- Branch deny stops the homeroom path; other-branch homeroom is denied (A3).
+  insert into public.user_permission_overrides (organization_id, membership_id, permission_key, effect, branch_id)
+  values (org_a, mem_d, 'attendance.record', 'deny', br_a1);
+  perform set_config('request.jwt.claims', json_build_object('sub', ud, 'email', 'teacher-d@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  if public.can_attendance(org_a, br_a1, section_a, 'attendance.record') then
+    raise exception 'T16ac branch deny did not stop homeroom path'; end if; passed := passed + 1;
+  select count(*) into n from public.attendance_corrections where organization_id = org_a;
+  if n <> 0 then raise exception 'T16ad corrections readable by view-only teacher'; end if; passed := passed + 1;
+  execute 'reset role';
+  delete from public.user_permission_overrides where membership_id = mem_d;
+  perform set_config('request.jwt.claims', json_build_object('sub', ud, 'email', 'teacher-d@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  begin
+    perform public.open_attendance_session(org_a, section_a, current_date - 40, 'daily', null, null, staff_a);
+    ok := false;
+  exception when others then ok := (sqlerrm = 'INVALID_SESSION_DATE'); end;
+  if not ok then raise exception 'T16ae deep backfill without approve accepted'; end if; passed := passed + 1;
+    execute 'reset role';
+  update public.staff_members set branch_id = br_a2 where id = staff_a;
+  perform set_config('request.jwt.claims', json_build_object('sub', ud, 'email', 'teacher-d@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  if public.is_homeroom_teacher(org_a, section_a) then
+    raise exception 'T16af other-branch homeroom accepted'; end if; passed := passed + 1;
+  execute 'reset role';
+  update public.staff_members set branch_id = br_a1 where id = staff_a;
+  -- Empty open session can be deleted, freeing the slot (A9).
+  insert into public.class_sections (organization_id, branch_id, grade_level_id, academic_year_id, name, code, capacity)
+  values (org_a, br_a1, grade_a, yr_a, 'ب', 'B', 40) returning id into section_b;
+  perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+  execute 'set local role authenticated';
+  sess2 := public.open_attendance_session(org_a, section_b, current_date);
+  perform public.delete_attendance_session(sess2);
+  select count(*) into n from public.attendance_sessions where id = sess2;
+  if n <> 0 then raise exception 'T16ag empty session not deleted'; end if; passed := passed + 1;
   execute 'reset role';
 
   raise exception 'TESTS_PASSED % (all changes rolled back)', passed;
