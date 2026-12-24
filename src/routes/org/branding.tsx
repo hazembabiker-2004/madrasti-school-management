@@ -56,9 +56,9 @@ function Branding({ orgId }: { orgId: string }) {
 
   const logo = useQuery({
     queryKey: ["org", orgId, "logo", logoPath],
-    queryFn: () => (logoPath ? signedLogoUrl(logoPath) : Promise.resolve(null)),
+    queryFn: () => (logoPath ? signedLogoUrl(orgId, logoPath) : Promise.resolve(null)),
     enabled: Boolean(logoPath),
-    staleTime: 30 * 60_000,
+    staleTime: 10 * 60_000,
   });
 
   useEffect(() => {
@@ -73,8 +73,8 @@ function Branding({ orgId }: { orgId: string }) {
 
   const uploadMutation = useMutation({
     mutationFn: (file: File) => uploadLogo(orgId, file, logoPath),
-    onSuccess: async () => {
-      setNotice(t("branding.logoSaved"));
+    onSuccess: async (result) => {
+      setNotice(result.cleanupPending ? t("branding.logoCleanupPending") : t("branding.logoSaved"));
       setActionError(null);
       await invalidate();
     },
@@ -83,9 +83,11 @@ function Branding({ orgId }: { orgId: string }) {
 
   const removeMutation = useMutation({
     mutationFn: () => removeLogo(orgId, logoPath),
-    onSuccess: async () => {
+    onSuccess: async (result) => {
       setConfirmRemove(false);
-      setNotice(t("branding.logoRemoved"));
+      setNotice(
+        result.cleanupPending ? t("branding.logoCleanupPending") : t("branding.logoRemoved"),
+      );
       setActionError(null);
       await invalidate();
     },

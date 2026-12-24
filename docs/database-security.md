@@ -60,8 +60,24 @@ re-opened bootstrap.
   viewers; tenants see active plans only.
 - The `org-assets` storage bucket is created private by migration, capped at
   2 MiB, raster images only (`image/png`, `image/jpeg`, `image/webp`, no
-  SVG). Phase-01 object policies scope every object to
-  `<organization id>/<file>`.
+  SVG). Rollout order before any branding use: phase 01 creates the four
+  `org_assets_*` object policies, phase 06 creates the bucket they guard,
+  `20261224043000` re-asserts both, and
+  `20261224043100_org_assets_storage_hardening.sql` pins the final shape —
+  object names exactly `<organization uuid>/logo-<digits>.(png|jpg|webp)`,
+  reads for active members of that organization (or platform organization
+  viewers), writes only with `organizations.update` on that organization,
+  nothing for `anon`, at most 10 logo objects per organization, and the
+  migration refuses to apply while any other permissive policy exists on
+  `storage.objects`. `organizations.logo_path` can only point at the
+  organization's own logo object; `platform_settings.logo_path` stays null
+  until a platform-logo bucket and policies ship. The app signs logo URLs
+  for 15 minutes and only for the organization's own logo path, validates
+  type/size/file signature before upload, and — on each logo upload or
+  removal, with no scheduled retry — sweeps unreferenced logo objects
+  older than one hour, surfacing any cleanup it could not complete. Any
+  future file type (student documents, attachments) needs its own bucket,
+  limits, and policies — never reuse `org-assets`.
 
 ## قواعد الواجهة مفروضة في قاعدة البيانات — Interface rules in the DB
 
