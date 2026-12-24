@@ -7,6 +7,12 @@ import { useTranslation } from "react-i18next";
 
 import { cn } from "@/lib/utils";
 
+// Motion tokens (design 13 / PR #40, ported onto the notebook identity):
+// enter 200ms cubic-bezier(0.16,1,0.3,1), exit 150ms
+// cubic-bezier(0.5,0,0.75,0), gentle zoom-98 + 4-8px slide. Every
+// animation is cancelled locally under prefers-reduced-motion
+// (motion-reduce:animate-none), on top of the global rule in styles.css.
+
 const Dialog = DialogPrimitive.Root;
 
 const DialogTrigger = DialogPrimitive.Trigger;
@@ -22,7 +28,7 @@ const DialogOverlay = React.forwardRef<
   <DialogPrimitive.Overlay
     ref={ref}
     className={cn(
-      "fixed inset-0 z-50 bg-foreground/50 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
+      "fixed inset-0 z-50 bg-foreground/50 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=open]:animation-duration-200 data-[state=closed]:animation-duration-150 data-[state=open]:ease-[cubic-bezier(0.16,1,0.3,1)] data-[state=closed]:ease-[cubic-bezier(0.5,0,0.75,0)] motion-reduce:animate-none",
       className,
     )}
     {...props}
@@ -41,13 +47,13 @@ const DialogContent = React.forwardRef<
       <DialogPrimitive.Content
         ref={ref}
         className={cn(
-          "fixed left-[50%] top-[50%] z-50 grid max-h-[92dvh] w-[calc(100vw-2rem)] max-w-lg translate-x-[-50%] translate-y-[-50%] gap-5 overflow-y-auto rounded-xl border bg-card p-6 text-start text-card-foreground shadow-[var(--shadow-pop)] duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 sm:p-7 motion-reduce:transition-none",
+          "fixed left-[50%] top-[50%] z-50 grid max-h-[92dvh] w-[calc(100vw-2rem)] max-w-lg translate-x-[-50%] translate-y-[-50%] gap-5 overflow-y-auto rounded-xl border bg-card p-6 text-start text-card-foreground shadow-[var(--shadow-pop)] data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=open]:animation-duration-200 data-[state=closed]:animation-duration-150 data-[state=open]:ease-[cubic-bezier(0.16,1,0.3,1)] data-[state=closed]:ease-[cubic-bezier(0.5,0,0.75,0)] motion-reduce:animate-none data-[state=closed]:zoom-out-98 data-[state=open]:zoom-in-98 data-[state=open]:slide-in-from-bottom-2 data-[state=closed]:slide-out-to-bottom-1 sm:p-7",
           className,
         )}
         {...props}
       >
         {children}
-        <DialogPrimitive.Close className="absolute end-3 top-3 grid size-11 place-items-center rounded-lg bg-muted/60 text-muted-foreground cursor-pointer transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground">
+        <DialogPrimitive.Close className="absolute end-3 top-3 grid size-11 place-items-center rounded-lg bg-muted/60 text-muted-foreground cursor-pointer transition-[background-color,color,transform] duration-150 ease-out hover:bg-accent hover:text-foreground active:scale-95 motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground">
           <X className="size-5" aria-hidden />
           <span className="sr-only">{t("common.close")}</span>
         </DialogPrimitive.Close>
