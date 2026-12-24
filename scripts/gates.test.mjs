@@ -319,7 +319,10 @@ describe("ci-db destination guard", () => {
   // fixture tree (its own suites and pin), so the marker accounting is
   // tested without a database and without coupling to the real tree.
   const pinned = 7;
-  function runCiDbWithFakePsql(suiteOutput) {
+  function runCiDbWithFakePsql(
+    suiteOutput,
+    databaseUrl = "postgres://postgres:postgres@localhost:5432/throwaway",
+  ) {
     const root = fixture({
       "bin/psql": `#!/usr/bin/env bash\ncase "$*" in *tenant_isolation*) printf '%s\\n' "${suiteOutput}" ;; esac\nexit 0\n`,
       "scripts/ci-db.sh": readFileSync(join(here, "ci-db.sh"), "utf8"),
@@ -336,7 +339,7 @@ describe("ci-db destination guard", () => {
       env: {
         ...process.env,
         PATH: `${join(root, "bin")}:${process.env.PATH}`,
-        DATABASE_URL: "postgres://postgres:postgres@localhost:5432/throwaway",
+        DATABASE_URL: databaseUrl,
         CI_DB_ALLOW_NONLOCAL: "",
         PGHOST: "",
         PGHOSTADDR: "",
@@ -432,6 +435,52 @@ describe("ci-db destination guard", () => {
     const { status, output } = runCiDb("host=localhost hostaddr=203.0.113.9 dbname=app");
     assert.equal(status, 1);
     assert.match(output, /refusing hostaddr=\/service= in DATABASE_URL/);
+  });
+
+  // F1: libpq keyword names are case-insensitive and allow whitespace
+  // around '=', so the guard must normalize both or HOSTADDR = <addr>
+  // / HOST = <remote> slip a second, unchecked destination past it.
+  for (const keywordUrl of [
+    "host=localhost HOSTADDR=203.0.113.9 dbname=app",
+    "host=localhost hostaddr = 203.0.113.9 dbname=app",
+    "host=localhost HoStAdDr = 203.0.113.9 dbname=app",
+    "host=localhost SERVICE=evil dbname=app",
+    "host=localhost service = evil dbname=app",
+    "host=localhost SeRvIcE = evil dbname=app",
+  ]) {
+    it(`refuses alternate keyword destination: ${keywordUrl}`, () => {
+      const { status, output } = runCiDb(keywordUrl);
+      assert.equal(status, 1);
+      assert.match(output, /refusing hostaddr=\/service= in DATABASE_URL/);
+    });
+  }
+
+  for (const keywordUrl of [
+    "HOST=nonexistent.invalid dbname=app",
+    "host = nonexistent.invalid dbname=app",
+    "HoSt = nonexistent.invalid dbname=app",
+    "host\t=\tnonexistent.invalid dbname=app",
+  ]) {
+    it(`checks the normalized keyword host: ${keywordUrl}`, () => {
+      const { status, output } = runCiDb(keywordUrl);
+      assert.equal(status, 1);
+      assert.match(output, /refusing non-local host 'nonexistent\.invalid'/);
+    });
+  }
+
+  it("refuses a Supabase host in normalized keyword form", () => {
+    const { status, output } = runCiDb("HoSt = db.example.supabase.co dbname=app");
+    assert.equal(status, 1);
+    assert.match(output, /refusing Supabase host 'db\.example\.supabase\.co'/);
+  });
+
+  it("accepts a clean keyword localhost through the guard", () => {
+    const { status, output } = runCiDbWithFakePsql(
+      `ERROR: TESTS_PASSED ${pinned}`,
+      "HOST = localhost dbname=throwaway user=postgres",
+    );
+    assert.equal(status, 0, output);
+    assert.match(output, /all suites passed with pinned counts/);
   });
 
   it("refuses a multi-host authority", () => {

@@ -98,10 +98,12 @@ begin
   returning id into _id;
   return _id;
 end $$;
-revoke execute on function public.notification_visible(public.notifications)
-  from public, anon;
-grant execute on function public.notification_visible(public.notifications)
-  to authenticated, service_role;
+revoke execute on function public.emit_notification(
+  uuid, uuid, text, uuid, uuid, text, text, text, text, text, text, text,
+  text, uuid, text, text) from public, anon, authenticated;
+grant execute on function public.emit_notification(
+  uuid, uuid, text, uuid, uuid, text, text, text, text, text, text, text,
+  text, uuid, text, text) to service_role;
 
 create or replace function public.academics_feature_enabled(_org uuid) returns boolean
 language sql stable security definer set search_path = public, pg_temp as $$
