@@ -72,189 +72,144 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
-}
-
-:root {
-  --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.129 0.042 264.695);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.129 0.042 264.695);
-  --popover: var(--card);
-  --popover-foreground: var(--card-foreground);
-  --primary: oklch(0.208 0.042 265.755);
-  --primary-foreground: oklch(0.984 0.003 247.858);
-  --secondary: oklch(0.968 0.007 247.896);
-  --secondary-foreground: oklch(0.208 0.042 265.755);
-  --muted: oklch(0.968 0.007 247.896);
-  --muted-foreground: oklch(0.554 0.046 257.417);
-  --accent: oklch(0.968 0.007 247.896);
-  --accent-foreground: oklch(0.208 0.042 265.755);
-  --destructive: oklch(0.577 0.245 27.325);
-  --destructive-foreground: oklch(0.984 0.003 247.858);
-  --border: oklch(0.929 0.013 255.508);
-  --input: oklch(0.929 0.013 255.508);
-  --ring: oklch(0.704 0.04 256.788);
-  --chart-1: oklch(0.646 0.222 41.116);
-  --chart-2: oklch(0.6 0.118 184.704);
-  --chart-3: oklch(0.398 0.07 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.08);
-  --sidebar: oklch(0.984 0.003 247.858);
-  --sidebar-foreground: oklch(0.129 0.042 264.695);
-  --sidebar-primary: oklch(0.208 0.042 265.755);
-  --sidebar-primary-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-accent: oklch(0.968 0.007 247.896);
-  --sidebar-accent-foreground: oklch(0.208 0.042 265.755);
-  --sidebar-border: oklch(0.929 0.013 255.508);
-  --sidebar-ring: oklch(0.704 0.04 256.788);
-}
-
-.dark {
-  color-scheme: dark;
-  --background: oklch(0.129 0.042 264.695);
-  --foreground: oklch(0.984 0.003 247.858);
-  --card: oklch(0.208 0.042 265.755);
-  --card-foreground: oklch(0.984 0.003 247.858);
-  --popover: var(--card);
-  --popover-foreground: var(--card-foreground);
-  --primary: oklch(0.929 0.013 255.508);
-  --primary-foreground: oklch(0.208 0.042 265.755);
-  --secondary: oklch(0.279 0.041 260.031);
-  --secondary-foreground: oklch(0.984 0.003 247.858);
-  --muted: oklch(0.279 0.041 260.031);
-  --muted-foreground: oklch(0.704 0.04 256.788);
-  --accent: oklch(0.279 0.041 260.031);
-  --accent-foreground: oklch(0.984 0.003 247.858);
-  --destructive: oklch(0.704 0.191 22.216);
-  --destructive-foreground: oklch(0.984 0.003 247.858);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.551 0.027 264.364);
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.208 0.042 265.755);
-  --sidebar-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-accent: oklch(0.279 0.041 260.031);
-  --sidebar-accent-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.551 0.027 264.364);
-}
-
-@layer base {
-  * {
-    border-color: var(--color-border);
-  }
-
-  body {
-    background-color: var(--color-background);
-    color: var(--color-foreground);
-  }
-}
-
-/* Madrasti palette: deep navy, modern blue, soft neutrals. Overrides the starter tokens above. */
-@theme inline {
   --color-success: var(--success);
   --color-success-foreground: var(--success-foreground);
   --color-warning: var(--warning);
   --color-warning-foreground: var(--warning-foreground);
+  --color-stamp: var(--stamp);
+  --color-brass: var(--brass);
   --font-sans: "IBM Plex Sans Arabic", "Inter", ui-sans-serif, system-ui, sans-serif;
 }
 
+/*
+ * «دفتر المدرسة» — Madrasti identity (see docs/design-system.md).
+ * Derived from the paper tools of a Sudanese Arabic school: attendance
+ * register, preparation notebook, fee receipt, report card, school stamp,
+ * the red margin line and the section index of a bound register. Paper and
+ * ink, chalkboard green, a stamp red kept rare so it still means something,
+ * and brass for the double rule under a heading. No decorative gradients,
+ * no floating cards: a sheet on a desk, hairline borders, small radii.
+ * Every text pair below is AA (>= 4.5:1) and every field boundary >= 3:1;
+ * the measured table lives in docs/design-system.md.
+ */
 :root {
-  --background: oklch(0.982 0.005 250);
-  --foreground: oklch(0.21 0.045 262);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.21 0.045 262);
-  --primary: oklch(0.5 0.19 258);
-  --primary-foreground: oklch(0.99 0.003 250);
-  --secondary: oklch(0.955 0.012 252);
-  --secondary-foreground: oklch(0.25 0.05 262);
-  --muted: oklch(0.96 0.008 252);
-  --muted-foreground: oklch(0.48 0.035 258);
-  --accent: oklch(0.945 0.022 255);
-  --accent-foreground: oklch(0.25 0.06 262);
-  --destructive: oklch(0.56 0.22 27);
-  --border: oklch(0.915 0.012 255);
-  --input: oklch(0.9 0.014 255);
-  --ring: oklch(0.5 0.19 258);
-  --success: oklch(0.56 0.13 155);
-  --success-foreground: oklch(0.99 0.003 250);
-  --warning: oklch(0.72 0.15 75);
-  --warning-foreground: oklch(0.25 0.05 70);
-  --chart-1: oklch(0.5 0.19 258);
-  --sidebar: oklch(0.23 0.055 262);
-  --sidebar-foreground: oklch(0.93 0.015 255);
-  --sidebar-primary: oklch(0.6 0.17 258);
-  --sidebar-primary-foreground: oklch(0.99 0.003 250);
-  --sidebar-accent: oklch(0.31 0.065 262);
-  --sidebar-accent-foreground: oklch(0.99 0.003 250);
-  --sidebar-border: oklch(0.32 0.05 262);
+  color-scheme: light;
+  /* 6px controls; rounded-xl surfaces land on 10px, like a cut sheet corner. */
+  --radius: 0.375rem;
+  --background: oklch(0.959 0.014 84.6); /* paper #F6F1E7 */
+  --foreground: oklch(0.275 0.02 169.2); /* ink #1E2B26 */
+  --card: oklch(0.994 0.007 88.6); /* sheet #FFFDF8 */
+  --card-foreground: oklch(0.275 0.02 169.2);
+  --popover: var(--card);
+  --popover-foreground: var(--card-foreground);
+  --primary: oklch(0.423 0.088 157.2); /* chalkboard green #175C3A */
+  --primary-foreground: oklch(0.994 0.007 88.6);
+  --secondary: oklch(0.921 0.025 83.4); /* sand #EDE4D3 */
+  --secondary-foreground: oklch(0.275 0.02 169.2);
+  --muted: oklch(0.933 0.02 84.6);
+  --muted-foreground: oklch(0.463 0.023 157.2);
+  --accent: oklch(0.929 0.021 136.6); /* pale ledger tint */
+  --accent-foreground: oklch(0.334 0.062 158.3);
+  --destructive: oklch(0.503 0.148 31.8); /* stamp red #A83A28 */
+  --destructive-foreground: oklch(0.994 0.007 88.6);
+  --stamp: oklch(0.503 0.148 31.8);
+  --brass: oklch(0.529 0.102 80.4); /* #8A6414 */
+  --border: oklch(0.852 0.031 83.6);
+  /* >= 3:1 on paper and sheet so the field boundary is identifiable. */
+  --input: oklch(0.544 0.03 87.9);
+  --ring: oklch(0.423 0.088 157.2);
+  --success: oklch(0.469 0.104 152.8);
+  --success-foreground: oklch(0.994 0.007 88.6);
+  --warning: oklch(0.908 0.067 88.4);
+  --warning-foreground: oklch(0.386 0.081 76.6);
+  /* Ink series for charts: green, brass, stamp, sage, umber. No rainbow. */
+  --chart-1: oklch(0.423 0.088 157.2);
+  --chart-2: oklch(0.529 0.102 80.4);
+  --chart-3: oklch(0.503 0.148 31.8);
+  --chart-4: oklch(0.52 0.045 155);
+  --chart-5: oklch(0.5 0.07 70);
+  --sidebar: oklch(0.32 0.052 160.8); /* bound register cover */
+  --sidebar-foreground: oklch(0.952 0.016 91.6);
+  --sidebar-primary: oklch(0.79 0.11 85);
+  --sidebar-primary-foreground: oklch(0.275 0.02 169.2);
+  --sidebar-accent: oklch(0.394 0.066 160.3);
+  --sidebar-accent-foreground: oklch(0.994 0.007 88.6);
+  --sidebar-border: oklch(0.42 0.045 160);
+  --sidebar-ring: oklch(0.79 0.11 85);
+  /* Paper on a desk: a hairline lift for sheets, one soft shadow for popovers. */
+  --shadow-card: 0 1px 2px oklch(0.275 0.02 169.2 / 0.07);
+  --shadow-pop:
+    0 2px 6px oklch(0.275 0.02 169.2 / 0.1), 0 18px 40px -18px oklch(0.275 0.02 169.2 / 0.38);
 }
 
+/* Dark is «حبر ليلي» — night ink, the same register under a desk lamp. */
 .dark {
-  --background: oklch(0.17 0.03 262);
-  --foreground: oklch(0.95 0.01 255);
-  --card: oklch(0.215 0.035 262);
-  --card-foreground: oklch(0.95 0.01 255);
-  --primary: oklch(0.62 0.17 258);
-  --primary-foreground: oklch(0.99 0.003 250);
-  --secondary: oklch(0.27 0.04 262);
-  --secondary-foreground: oklch(0.95 0.01 255);
-  --muted: oklch(0.255 0.035 262);
-  --muted-foreground: oklch(0.72 0.03 257);
-  --accent: oklch(0.29 0.05 262);
-  --accent-foreground: oklch(0.97 0.01 255);
-  --destructive: oklch(0.65 0.2 25);
-  --border: oklch(0.31 0.035 262);
-  --input: oklch(0.33 0.04 262);
-  --ring: oklch(0.62 0.17 258);
-  --success: oklch(0.66 0.14 155);
-  --success-foreground: oklch(0.17 0.03 262);
-  --warning: oklch(0.78 0.15 78);
-  --warning-foreground: oklch(0.22 0.04 70);
-  --chart-1: oklch(0.62 0.17 258);
-  --sidebar: oklch(0.14 0.03 262);
-  --sidebar-foreground: oklch(0.9 0.015 255);
-  --sidebar-primary: oklch(0.62 0.17 258);
-  --sidebar-primary-foreground: oklch(0.99 0.003 250);
-  --sidebar-accent: oklch(0.24 0.045 262);
-  --sidebar-accent-foreground: oklch(0.98 0.005 255);
-  --sidebar-border: oklch(0.26 0.035 262);
+  color-scheme: dark;
+  --background: oklch(0.21 0.011 163.7); /* #141A17 */
+  --foreground: oklch(0.931 0.019 90.5);
+  --card: oklch(0.258 0.016 160.7); /* #1D2621 */
+  --card-foreground: oklch(0.931 0.019 90.5);
+  --popover: var(--card);
+  --popover-foreground: var(--card-foreground);
+  --primary: oklch(0.75 0.088 156.2);
+  --primary-foreground: oklch(0.236 0.031 162.3);
+  --secondary: oklch(0.308 0.02 159.3);
+  --secondary-foreground: oklch(0.931 0.019 90.5);
+  --muted: oklch(0.289 0.019 161.1);
+  --muted-foreground: oklch(0.803 0.022 134.1);
+  --accent: oklch(0.349 0.035 160);
+  --accent-foreground: oklch(0.925 0.028 138.7);
+  --destructive: oklch(0.719 0.11 33.9);
+  --destructive-foreground: oklch(0.216 0.042 35);
+  --stamp: oklch(0.719 0.11 33.9);
+  --brass: oklch(0.79 0.11 85);
+  --border: oklch(0.384 0.021 161.8);
+  --input: oklch(0.663 0.021 152.6);
+  --ring: oklch(0.75 0.088 156.2);
+  --success: oklch(0.75 0.088 156.2);
+  --success-foreground: oklch(0.236 0.031 162.3);
+  --warning: oklch(0.805 0.121 85.1);
+  --warning-foreground: oklch(0.257 0.049 84.8);
+  --chart-1: oklch(0.75 0.088 156.2);
+  --chart-2: oklch(0.79 0.11 85);
+  --chart-3: oklch(0.719 0.11 33.9);
+  --chart-4: oklch(0.68 0.045 155);
+  --chart-5: oklch(0.72 0.08 75);
+  --sidebar: oklch(0.193 0.011 163.6);
+  --sidebar-foreground: oklch(0.931 0.019 90.5);
+  --sidebar-primary: oklch(0.79 0.11 85);
+  --sidebar-primary-foreground: oklch(0.236 0.031 162.3);
+  --sidebar-accent: oklch(0.303 0.028 161.1);
+  --sidebar-accent-foreground: oklch(0.994 0.007 88.6);
+  --sidebar-border: oklch(0.32 0.02 161);
+  --sidebar-ring: oklch(0.79 0.11 85);
+  --shadow-card: 0 1px 2px oklch(0 0 0 / 0.35);
+  --shadow-pop: 0 2px 6px oklch(0 0 0 / 0.4), 0 18px 40px -18px oklch(0 0 0 / 0.7);
 }
 
 body {
   font-family: var(--font-sans);
 }
 
-/* --- Madrasti design system additions (original; see docs/design-system.md) --- */
-:root {
-  --radius: 0.875rem;
-  --shadow-card:
-    0 1px 2px oklch(0.21 0.045 262 / 0.05), 0 12px 32px -16px oklch(0.21 0.045 262 / 0.18);
-  --shadow-pop:
-    0 4px 8px oklch(0.21 0.045 262 / 0.06), 0 20px 44px -16px oklch(0.21 0.045 262 / 0.28);
-}
-.dark {
-  --shadow-card: 0 1px 2px oklch(0 0 0 / 0.3), 0 12px 32px -16px oklch(0 0 0 / 0.55);
-  --shadow-pop: 0 4px 8px oklch(0 0 0 / 0.35), 0 20px 44px -16px oklch(0 0 0 / 0.65);
-}
 @layer base {
+  * {
+    border-color: var(--color-border);
+  }
   html {
     scroll-behavior: smooth;
   }
   body {
+    background-color: var(--color-background);
+    color: var(--color-foreground);
     line-height: 1.65;
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
   }
   ::selection {
-    background: oklch(0.5 0.19 258 / 0.22);
+    background: oklch(0.423 0.088 157.2 / 0.22);
+  }
+  .dark ::selection {
+    background: oklch(0.75 0.088 156.2 / 0.35);
   }
   :focus-visible {
     outline: 2px solid var(--ring);
@@ -272,4 +227,27 @@ body {
       transition-duration: 0.01ms !important;
     }
   }
+}
+
+/*
+ * Notebook patterns. A sheet, its margin line, the double rule under an
+ * official heading, and a stamp outline for a decided state. These replace
+ * the generic rounded-card-and-shadow treatment on work surfaces.
+ */
+@utility notebook-surface {
+  background-color: var(--card);
+  color: var(--card-foreground);
+  border: 1px solid var(--border);
+  border-radius: 0.625rem;
+  box-shadow: var(--shadow-card);
+}
+@utility ledger-margin {
+  border-inline-start: 3px solid color-mix(in oklch, var(--stamp) 55%, transparent);
+}
+@utility double-rule {
+  border-block-end: 3px double var(--brass);
+}
+@utility stamp-outline {
+  border: 1.5px solid currentColor;
+  border-radius: 0.375rem;
 }
