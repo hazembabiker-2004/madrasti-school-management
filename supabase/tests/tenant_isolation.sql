@@ -1841,7 +1841,8 @@ begin
   begin
     perform public.record_student_payment(inv_a, 1, 'cash', null, current_date);
     ok := false;
-  exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
+  -- F5 (100000): a foreign invoice id answers like an invented one.
+  exception when others then ok := (sqlerrm = 'INVOICE_NOT_FOUND'); end;
   if not ok then raise exception 'T19r owner B collected on invoice of A'; end if; passed := passed + 1;
   execute 'reset role';
 
@@ -2493,6 +2494,121 @@ begin
     exception when others then ok := (sqlerrm = 'NOTIFICATION_RATE_LIMITED'); end;
     if not ok then raise exception 'T27l announcement rate limit missing'; end if; passed := passed + 1;
     execute 'reset role';
+  end;
+
+  -- ===== 28. F3/F4/F5 corrective (20261224100000): grade-scoped fee
+  -- needs enrolled proof, finance UUIDs answer identically whether
+  -- real-but-inaccessible or invented, broadcast cap is serialized.
+  declare
+    grade28 uuid; fee28 uuid; fee28g uuid; fee28b uuid; stu28 uuid;
+    stu28b uuid; inv28 uuid; inv28b uuid; disc28 uuid; role28 uuid;
+  begin
+    execute 'reset role';
+    update public.organization_features set enabled = true
+     where organization_id = org_a
+       and feature_key in ('finance', 'notifications', 'academics');
+    perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    insert into public.grade_levels (organization_id, stage_id, name, code, sort_order)
+    values (org_a, stage_a, 'الصف الثالث', 'G3', 3) returning id into grade28;
+    fee28 := public.save_fee_item(org_a, null, null, grade28, yr_a, 'رسوم صف ثالث', 'G3FEE', 'tuition', 500);
+    fee28g := public.save_fee_item(org_a, null, null, grade_a, yr_a, 'رسوم صف أول', 'G1FEE28', 'tuition', 400);
+    fee28b := public.save_fee_item(org_a, null, br_a2, null, yr_a, 'رسوم فرع٢٨', 'BR2FEE28', 'other', 10);
+    stu28 := public.create_student(org_a, br_a1, 'طالب ثمانية وعشرين', null, 'male', '2018-06-01');
+    stu28b := public.create_student(org_a, br_a2, 'طالب فرع آخر', null, 'female', '2018-07-01');
+    inv28b := public.create_student_invoice(org_a, stu28b, yr_a, term_a,
+      jsonb_build_array(jsonb_build_object('description', 'نشاط', 'quantity', 1, 'unit_amount', 100)),
+      1, current_date, 1, true, null);
+    role28 := public.create_role(org_a, 'fin28', 'مالية فرع', 'Branch finance');
+    perform public.add_role_permission(role28, 'finance.manage');
+    perform public.assign_user_role(org_a, mem_c, role28, 'branch', br_a1);
+    -- F4: no enrollment at all -> grade-scoped fee refused.
+    begin
+      perform public.create_student_invoice(org_a, stu28, yr_a, term_a,
+        jsonb_build_array(jsonb_build_object('fee_item_id', fee28, 'quantity', 1)),
+        1, current_date, 1, true, null);
+      ok := false;
+    exception when others then ok := (sqlerrm = 'FEE_ITEM_NOT_FOUND'); end;
+    if not ok then raise exception 'T28 grade fee billed to unenrolled student'; end if; passed := passed + 1;
+    -- F4: an applied (not enrolled) enrollment is not proof either.
+    insert into public.enrollments (organization_id, student_id, academic_year_id, class_section_id, branch_id, status)
+    values (org_a, stu28, yr_a, section_a, br_a1, 'applied');
+    begin
+      perform public.create_student_invoice(org_a, stu28, yr_a, term_a,
+        jsonb_build_array(jsonb_build_object('fee_item_id', fee28g, 'quantity', 1)),
+        1, current_date, 1, true, null);
+      ok := false;
+    exception when others then ok := (sqlerrm = 'FEE_ITEM_NOT_FOUND'); end;
+    if not ok then raise exception 'T28b grade fee billed on applied enrollment'; end if; passed := passed + 1;
+    -- F4 positive: enrolled in the exact grade still bills.
+    inv28 := public.create_student_invoice(org_a, student_a, yr_a, term_a,
+      jsonb_build_array(jsonb_build_object('fee_item_id', fee28g, 'quantity', 1)),
+      1, current_date, 1, true, null);
+    select count(*) into n from public.invoice_lines
+     where invoice_id = inv28 and fee_item_id = fee28g and unit_amount = 400;
+    if n <> 1 then raise exception 'T28c enrolled grade fee not billed'; end if; passed := passed + 1;
+    execute 'reset role';
+    insert into public.student_discounts
+      (organization_id, branch_id, student_id, academic_year_id, kind, value, reason)
+    values (org_a, br_a2, stu28, yr_a, 'fixed', 50, 'خصم قبل النقل')
+    returning id into disc28;
+    -- F5 cross-tenant: real and invented invoice ids answer alike.
+    perform set_config('request.jwt.claims', json_build_object('sub', ub, 'email', 'owner-b@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    begin perform public.record_student_payment(inv28b, 10, 'cash', null, current_date); ok := false;
+    exception when others then ok := (sqlerrm = 'INVOICE_NOT_FOUND'); end;
+    if not ok then raise exception 'T28d foreign invoice oracle (real id)'; end if; passed := passed + 1;
+    begin perform public.record_student_payment(gen_random_uuid(), 10, 'cash', null, current_date); ok := false;
+    exception when others then ok := (sqlerrm = 'INVOICE_NOT_FOUND'); end;
+    if not ok then raise exception 'T28e foreign invoice oracle (invented id)'; end if; passed := passed + 1;
+    -- F5 branch scope: branch manager of br_a1 probing br_a2 ids.
+    perform set_config('request.jwt.claims', json_build_object('sub', uc, 'email', 'manager-c@test.madrasti')::text, true);
+    execute 'set local role authenticated';
+    begin perform public.record_student_payment(inv28b, 10, 'cash', null, current_date); ok := false;
+    exception when others then ok := (sqlerrm = 'INVOICE_NOT_FOUND'); end;
+    if not ok then raise exception 'T28f other-branch invoice oracle'; end if; passed := passed + 1;
+    begin
+      perform public.create_student_invoice(org_a, stu28b, yr_a, term_a,
+        jsonb_build_array(jsonb_build_object('description', 'نشاط', 'quantity', 1, 'unit_amount', 10)),
+        1, current_date, 1, true, null);
+      ok := false;
+    exception when others then ok := (sqlerrm = 'STUDENT_NOT_FOUND'); end;
+    if not ok then raise exception 'T28g other-branch student oracle (real id)'; end if; passed := passed + 1;
+    begin
+      perform public.create_student_invoice(org_a, gen_random_uuid(), yr_a, term_a,
+        jsonb_build_array(jsonb_build_object('description', 'نشاط', 'quantity', 1, 'unit_amount', 10)),
+        1, current_date, 1, true, null);
+      ok := false;
+    exception when others then ok := (sqlerrm = 'STUDENT_NOT_FOUND'); end;
+    if not ok then raise exception 'T28h other-branch student oracle (invented id)'; end if; passed := passed + 1;
+    begin
+      perform public.save_fee_item(org_a, fee28b, br_a1, null, yr_a, 'اختطاف', 'HIJACK28', 'other', 1);
+      ok := false;
+    exception when others then ok := (sqlerrm = 'FEE_ITEM_NOT_FOUND'); end;
+    if not ok then raise exception 'T28i other-branch fee item oracle (real id)'; end if; passed := passed + 1;
+    begin
+      perform public.save_fee_item(org_a, gen_random_uuid(), br_a1, null, yr_a, 'وهمي', 'GHOST28', 'other', 1);
+      ok := false;
+    exception when others then ok := (sqlerrm = 'FEE_ITEM_NOT_FOUND'); end;
+    if not ok then raise exception 'T28j other-branch fee item oracle (invented id)'; end if; passed := passed + 1;
+    begin
+      perform public.save_student_discount(org_a, disc28, stu28, yr_a, 'fixed', 60, 'تعديل');
+      ok := false;
+    exception when others then ok := (sqlerrm = 'DISCOUNT_NOT_FOUND'); end;
+    if not ok then raise exception 'T28k other-branch discount oracle (real id)'; end if; passed := passed + 1;
+    begin
+      perform public.save_student_discount(org_a, gen_random_uuid(), stu28, yr_a, 'fixed', 60, 'تعديل');
+      ok := false;
+    exception when others then ok := (sqlerrm = 'DISCOUNT_NOT_FOUND'); end;
+    if not ok then raise exception 'T28l other-branch discount oracle (invented id)'; end if; passed := passed + 1;
+    execute 'reset role';
+    -- F3: the cap count+insert must serialize per (org, sender);
+    -- the two-session race itself is proved outside this suite.
+    select count(*) into n from pg_proc p
+      join pg_namespace ns on ns.oid = p.pronamespace
+     where ns.nspname = 'public' and p.proname = 'send_notification'
+       and pg_get_functiondef(p.oid) like '%pg_advisory_xact_lock%announcement-rate:%';
+    if n <> 1 then raise exception 'T28m broadcast rate limit not serialized'; end if; passed := passed + 1;
   end;
 
   raise exception 'TESTS_PASSED % (all changes rolled back)', passed;
