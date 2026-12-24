@@ -107,8 +107,8 @@ export function AppShell({
     : [];
 
   return (
-    <div className="min-h-screen bg-background text-foreground lg:grid lg:grid-cols-[17rem_1fr]">
-      <aside className="bg-sidebar text-sidebar-foreground lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col">
+    <div className="min-h-screen bg-background text-foreground lg:grid lg:grid-cols-[17rem_1fr] print:block">
+      <aside className="print:hidden bg-sidebar text-sidebar-foreground lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col">
         <div className="flex items-center justify-between gap-3 px-5 py-5">
           <Brand />
         </div>
@@ -151,7 +151,7 @@ export function AppShell({
       </aside>
 
       <div className="min-w-0">
-        <header className="sticky top-0 z-20 flex items-center gap-2 border-b bg-background/85 px-4 py-3 backdrop-blur sm:px-6">
+        <header className="print:hidden sticky top-0 z-20 flex items-center gap-2 border-b bg-background/85 px-4 py-3 backdrop-blur sm:px-6">
           <CommandSearch />
           <div className="ms-auto flex items-center gap-1">
             <NotificationCenter />

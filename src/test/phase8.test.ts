@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   dirtyStudentIds,
+  isRealIsoDate,
+  localTodayIso,
   mergeRosterMarks,
   needsSaveBeforeClose,
   sessionActions,
@@ -9,6 +11,7 @@ import {
   sheetTotals,
   sortSummary,
   statusForKey,
+  validateCorrection,
   validateMark,
   validateReportRange,
   validateSessionInput,
@@ -77,7 +80,18 @@ describe("attendance sheet logic", () => {
     expect(validateSessionInput({ ...base, type: "period", period: "13" })["period"]).toBe(
       "periodRange",
     );
-    expect(validateSessionInput({ ...base, type: "period", period: "3" })).toEqual({});
+    expect(
+      validateSessionInput({
+        ...base,
+        type: "period",
+        period: "3",
+        subjectId: "sub1",
+        teacherId: "t1",
+      }),
+    ).toEqual({});
+    const periodNoSubject = validateSessionInput({ ...base, type: "period", period: "3" });
+    expect(periodNoSubject["subjectId"]).toBe("required");
+    expect(periodNoSubject["teacherId"]).toBe("required");
   });
 
   it("validates report ranges", () => {
@@ -134,6 +148,34 @@ describe("attendance sheet logic", () => {
     expect(errorKey(new Error("ATTENDANCE_INCOMPLETE"))).toBe("errors.ATTENDANCE_INCOMPLETE");
     expect(errorKey(new Error("SESSION_APPROVED"))).toBe("errors.SESSION_APPROVED");
     expect(errorKey(new Error("MINUTES_LATE_REQUIRED"))).toBe("errors.MINUTES_LATE_REQUIRED");
+  });
+});
+
+describe("PR42 remnants: dates and correction bounds", () => {
+  it("uses the local calendar date and rejects impossible dates", () => {
+    expect(localTodayIso(new Date(2026, 11, 24, 0, 30))).toBe("2026-12-24");
+    expect(isRealIsoDate("2026-02-31")).toBe(false);
+    expect(isRealIsoDate("2026-12-24")).toBe(true);
+    expect(
+      validateSessionInput({
+        sectionId: "s1",
+        date: "2026-02-31",
+        type: "daily",
+        period: "1",
+        today: "2026-12-24",
+      })["date"],
+    ).toBe("required");
+  });
+
+  it("validates corrections: integer minutes, reason and note bounds", () => {
+    const base = { status: "late" as const, reason: "documented", minutesLate: "15", note: "" };
+    expect(validateCorrection(base)).toEqual({ reason: false, minutes: false, note: false });
+    expect(validateCorrection({ ...base, minutesLate: "15.5" }).minutes).toBe(true);
+    expect(validateCorrection({ ...base, reason: "x".repeat(501) }).reason).toBe(true);
+    expect(validateCorrection({ ...base, note: "x".repeat(501) }).note).toBe(true);
+    expect(errorKey(new Error("APPROVER_MUST_DIFFER"))).toBe("errors.APPROVER_MUST_DIFFER");
+    expect(errorKey(new Error("REOPEN_REASON_REQUIRED"))).toBe("errors.REOPEN_REASON_REQUIRED");
+    expect(errorKey(new Error("ACADEMIC_YEAR_INACTIVE"))).toBe("errors.ACADEMIC_YEAR_INACTIVE");
   });
 });
 

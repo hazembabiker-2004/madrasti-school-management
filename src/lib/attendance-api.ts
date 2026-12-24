@@ -78,6 +78,7 @@ export function reportSessionsOptions(orgId: string, filters: ReportFilters) {
           "id,organization_id,branch_id,class_section_id,academic_year_id,academic_term_id,session_date,session_type,period_number,subject_id,teacher_staff_id,status,opened_by,closed_by,closed_at,approved_by,approved_at,created_at",
         )
         .eq("organization_id", orgId)
+        .in("status", ["closed", "approved"])
         .gte("session_date", filters.from)
         .lte("session_date", filters.to)
         .order("session_date", { ascending: false })
@@ -171,8 +172,12 @@ export async function approveSession(sessionId: string): Promise<void> {
   unwrap(await db.rpc("approve_attendance_session", { _session: sessionId }));
 }
 
-export async function reopenSession(sessionId: string): Promise<void> {
-  unwrap(await db.rpc("reopen_attendance_session", { _session: sessionId }));
+export async function reopenSession(sessionId: string, reason: string): Promise<void> {
+  unwrap(await db.rpc("reopen_attendance_session", { _session: sessionId, _reason: reason }));
+}
+
+export async function deleteEmptySession(sessionId: string): Promise<void> {
+  unwrap(await db.rpc("delete_attendance_session", { _session: sessionId }));
 }
 
 export async function correctRecord(input: {
@@ -188,7 +193,7 @@ export async function correctRecord(input: {
       _status: input.status,
       _reason: input.reason.trim(),
       _minutes: input.status === "late" ? Number(input.minutesLate) : null,
-      _note: input.note.trim() || null,
+      _note: input.note.trim(),
     }),
   ) as string;
 }

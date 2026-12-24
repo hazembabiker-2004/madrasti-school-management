@@ -40,6 +40,7 @@ import {
   ATTENDANCE_STATUSES,
   attendanceStatusVariant,
   dirtyStudentIds,
+  localTodayIso,
   mergeRosterMarks,
   needsSaveBeforeClose,
   sessionActions,
@@ -47,6 +48,7 @@ import {
   sheetTotals,
   sortSummary,
   statusForKey,
+  validateCorrection,
   validateReportRange,
   validateSessionInput,
   type AttendanceRecord,
@@ -59,6 +61,7 @@ import {
   approveSession,
   closeSession,
   correctRecord,
+  deleteEmptySession,
   openSession,
   recordsOptions,
   reopenSession,
@@ -90,7 +93,7 @@ export const Route = createFileRoute("/org/attendance")({
   component: AttendancePage,
 });
 
-const todayIso = () => new Date().toISOString().slice(0, 10);
+const todayIso = () => localTodayIso();
 
 function AttendancePage() {
   const { t } = useTranslation();
@@ -236,7 +239,8 @@ function Sheet({
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [confirm, setConfirm] = useState<"close" | "approve" | "reopen" | null>(null);
+  const [confirm, setConfirm] = useState<"close" | "approve" | null>(null);
+  const [reopening, setReopening] = useState(false);
   const [correcting, setCorrecting] = useState<AttendanceRecord | null>(null);
   const [marks, setMarks] = useState<MarkDraft[]>([]);
   const rowRefs = useRef<Array<HTMLTableRowElement | null>>([]);
@@ -358,15 +362,13 @@ function Sheet({
     onError: fail,
   });
   const transitionMutation = useMutation({
-    mutationFn: async (kind: "close" | "approve" | "reopen") => {
+    mutationFn: async (kind: "close" | "approve") => {
       const id = session.data?.id ?? "";
-      if (kind === "close") {
-        // The DB close counts saved records only: persist local marks
-        // first so nothing on screen is silently dropped.
-        if (needsSaveBeforeClose(marks, roster)) await saveMarks(id, marks);
-        return closeSession(id);
-      }
-      return kind === "approve" ? approveSession(id) : reopenSession(id);
+      if (kind === "approve") return approveSession(id);
+      // The DB close counts saved records only: persist local marks
+      // first so nothing on screen is silently dropped.
+      if (needsSaveBeforeClose(marks, roster)) await saveMarks(id, marks);
+      return closeSession(id);
     },
     onSuccess: async () => {
       setConfirm(null);
@@ -379,14 +381,31 @@ function Sheet({
 
   const setMark = (studentId: string, patch: Partial<MarkDraft>) =>
     setMarks((prev) => prev.map((m) => (m.studentId === studentId ? { ...m, ...patch } : m)));
-  const markAllPresent = () =>
+  const markAllPresent = () => {
+    if (
+      marks.some((m) => m.status !== null && m.status !== "present") &&
+      !window.confirm(t("attendance.markAllConfirm"))
+    )
+      return;
     setMarks((prev) => prev.map((m) => ({ ...m, status: "present", minutesLate: "" })));
+  };
 
   const onRowKey = (index: number, studentId: string, key: string) => {
     const status = statusForKey(key);
     if (status && editable) {
       setMark(studentId, { status, ...(status === "late" ? {} : { minutesLate: "" }) });
-      rowRefs.current[index + 1]?.focus();
+      // Late needs minutes: stay on the row and focus that field.
+      if (status === "late")
+        rowRefs.current[index]?.querySelector<HTMLInputElement>("input[type=number]")?.focus();
+      else rowRefs.current[index + 1]?.focus();
+      return true;
+    }
+    if (key === "Home") {
+      rowRefs.current[0]?.focus();
+      return true;
+    }
+    if (key === "End") {
+      rowRefs.current[rowRefs.current.length - 1]?.focus();
       return true;
     }
     if (key === "ArrowDown") {
@@ -497,6 +516,11 @@ function Sheet({
               { value: "", label: t("attendance.noSubject") },
               ...activeSubjects.map((s) => ({ value: s.id, label: s.name })),
             ]}
+            error={
+              formErrors["subjectId"]
+                ? t(`attendance.validation.${formErrors["subjectId"]}`)
+                : undefined
+            }
           />
         ) : null}
         <SelectField
@@ -508,6 +532,11 @@ function Sheet({
             { value: "", label: t("attendance.noTeacher") },
             ...activeStaff.map((s) => ({ value: s.id, label: names.staffName(s.id) })),
           ]}
+          error={
+            formErrors["teacherId"]
+              ? t(`attendance.validation.${formErrors["teacherId"]}`)
+              : undefined
+          }
         />
         <div className="flex items-end">
           <Button
@@ -519,6 +548,8 @@ function Sheet({
                 type,
                 period,
                 today: todayIso(),
+                subjectId,
+                teacherId,
               });
               setFormErrors(errs);
               if (Object.keys(errs).length === 0) openMutation.mutate();
@@ -542,7 +573,25 @@ function Sheet({
       ) : !session.data ? (
         <EmptyState title={t("attendance.noSession")} hint={t("attendance.noSessionHint")} />
       ) : roster.length === 0 ? (
-        <EmptyState title={t("attendance.emptyRoster")} hint={t("attendance.emptyRosterHint")} />
+        <div className="space-y-3">
+          <EmptyState title={t("attendance.emptyRoster")} hint={t("attendance.emptyRosterHint")} />
+          {session.data.status === "open" && canRecord ? (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={async () => {
+                try {
+                  await deleteEmptySession(session.data?.id ?? "");
+                  await invalidate();
+                } catch (error) {
+                  fail(error);
+                }
+              }}
+            >
+              {t("attendance.deleteEmpty")}
+            </Button>
+          ) : null}
+        </div>
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-2">
@@ -554,6 +603,15 @@ function Sheet({
               {names.sectionLabel(session.data.class_section_id)} · {session.data.session_date}
               {session.data.session_type === "period"
                 ? ` · ${t("attendance.period")} ${session.data.period_number}`
+                : ""}
+              {names.branchById.get(session.data.branch_id)
+                ? ` · ${names.branchById.get(session.data.branch_id)?.name}`
+                : ""}
+              {session.data.subject_id
+                ? ` · ${(subjects.data ?? []).find((x) => x.id === session.data?.subject_id)?.name ?? ""}`
+                : ""}
+              {session.data.teacher_staff_id
+                ? ` · ${names.staffName(session.data.teacher_staff_id)}`
                 : ""}
             </span>
             <div className="ms-auto flex flex-wrap gap-2">
@@ -589,7 +647,7 @@ function Sheet({
                 </Button>
               ) : null}
               {actions?.canReopen && (canApprove || canCorrect) ? (
-                <Button variant="outline" size="sm" onClick={() => setConfirm("reopen")}>
+                <Button variant="outline" size="sm" onClick={() => setReopening(true)}>
                   <RotateCcw className="size-4" aria-hidden />
                   {t("attendance.reopen")}
                 </Button>
@@ -661,11 +719,13 @@ function Sheet({
                       <TableCell className="tabular-nums text-muted-foreground">
                         {index + 1}
                       </TableCell>
-                      <TableCell>
-                        <p className="font-medium">{names.studentName(mark.studentId)}</p>
-                        {roster[index] && !roster[index].enrolled ? (
-                          <Badge variant="outline">{t("attendance.notEnrolled")}</Badge>
-                        ) : null}
+                      <TableCell className="sticky start-0 bg-card">
+                        <p className="font-medium">
+                          {names.studentName(mark.studentId)}{" "}
+                          {roster[index] && !roster[index].enrolled ? (
+                            <Badge variant="outline">{t("attendance.notEnrolled")}</Badge>
+                          ) : null}
+                        </p>
                         <p className="text-xs tabular-nums text-muted-foreground" dir="ltr">
                           {names.studentNumber(mark.studentId)}
                         </p>
@@ -685,7 +745,7 @@ function Sheet({
                               disabled={!editable}
                               aria-pressed={mark.status === status}
                               className={cn(
-                                "h-8 px-2.5",
+                                "h-11 px-3",
                                 mark.status === status && status === "absent" && "bg-destructive",
                               )}
                               onClick={() =>
@@ -699,8 +759,11 @@ function Sheet({
                             </Button>
                           ))}
                         </div>
-                        {rowError ? (
-                          <p className="mt-1 text-xs text-destructive">
+                        {rowError && rowError !== "noteTooLong" ? (
+                          <p
+                            id={`att-err-${mark.studentId}`}
+                            className="mt-1 text-xs text-destructive"
+                          >
                             {t(`attendance.validation.${rowError}`)}
                           </p>
                         ) : null}
@@ -714,7 +777,10 @@ function Sheet({
                           disabled={!editable || mark.status !== "late"}
                           aria-label={t("attendance.minutesLate")}
                           aria-invalid={rowError === "minutesLate"}
-                          className="h-8 w-24 tabular-nums"
+                          aria-describedby={
+                            rowError === "minutesLate" ? `att-err-${mark.studentId}` : undefined
+                          }
+                          className="h-11 w-24 tabular-nums"
                           onChange={(e) => setMark(mark.studentId, { minutesLate: e.target.value })}
                         />
                       </TableCell>
@@ -723,9 +789,15 @@ function Sheet({
                           value={mark.note}
                           disabled={!editable}
                           aria-label={t("attendance.note")}
-                          className="h-8 min-w-36"
+                          aria-invalid={rowError === "noteTooLong"}
+                          className="h-11 min-w-36"
                           onChange={(e) => setMark(mark.studentId, { note: e.target.value })}
                         />
+                        {rowError === "noteTooLong" ? (
+                          <p className="mt-1 text-xs text-destructive">
+                            {t("attendance.validation.noteTooLong")}
+                          </p>
+                        ) : null}
                       </TableCell>
                       {actions?.canCorrect && canCorrect ? (
                         <TableCell>
@@ -771,6 +843,17 @@ function Sheet({
         pending={transitionMutation.isPending}
         onConfirm={() => confirm && transitionMutation.mutate(confirm)}
       />
+      {reopening && session.data ? (
+        <ReopenDialog
+          sessionId={session.data.id}
+          onClose={() => setReopening(false)}
+          onDone={async () => {
+            setReopening(false);
+            setNotice(t("attendance.saved"));
+            await invalidate();
+          }}
+        />
+      ) : null}
       {correcting ? (
         <CorrectionDialog
           record={correcting}
@@ -784,6 +867,65 @@ function Sheet({
         />
       ) : null}
     </div>
+  );
+}
+
+function ReopenDialog({
+  sessionId,
+  onClose,
+  onDone,
+}: {
+  sessionId: string;
+  onClose: () => void;
+  onDone: () => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const [reason, setReason] = useState("");
+  const [touched, setTouched] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const mutation = useMutation({
+    mutationFn: () => reopenSession(sessionId, reason.trim()),
+    onSuccess: onDone,
+    onError: (e) => setError(t(errorKey(e))),
+  });
+  const invalid = reason.trim().length < 3 || reason.trim().length > 500;
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t("attendance.confirm.reopenTitle")}</DialogTitle>
+          <DialogDescription>{t("attendance.confirm.reopenBody")}</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4">
+          {error ? (
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          ) : null}
+          <TextField
+            id="reopen-reason"
+            label={t("attendance.reopenReason")}
+            value={reason}
+            onChange={setReason}
+            error={touched && invalid ? t("attendance.validation.reason") : undefined}
+          />
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose} disabled={mutation.isPending}>
+            {t("attendance.cancel")}
+          </Button>
+          <Button
+            disabled={mutation.isPending}
+            onClick={() => {
+              setTouched(true);
+              if (!invalid) mutation.mutate();
+            }}
+          >
+            {t("attendance.reopen")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -811,10 +953,11 @@ function CorrectionDialog({
     onSuccess: onDone,
     onError: (e) => setError(t(errorKey(e))),
   });
-  const reasonError = reason.trim().length < 3;
-  const minutesError =
-    status === "late" &&
-    (!minutesLate.trim() || Number(minutesLate) < 1 || Number(minutesLate) > 600);
+  const [touched, setTouched] = useState(false);
+  const checks = validateCorrection({ status, reason, minutesLate, note });
+  const reasonError = touched && checks.reason;
+  const minutesError = touched && checks.minutes;
+  const noteError = touched && checks.note;
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent>
@@ -855,15 +998,24 @@ function CorrectionDialog({
             onChange={setReason}
             error={reasonError ? t("attendance.validation.reason") : undefined}
           />
-          <TextField id="corr-note" label={t("attendance.note")} value={note} onChange={setNote} />
+          <TextField
+            id="corr-note"
+            label={t("attendance.note")}
+            value={note}
+            onChange={setNote}
+            error={noteError ? t("attendance.validation.noteTooLong") : undefined}
+          />
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose} disabled={mutation.isPending}>
             {t("attendance.cancel")}
           </Button>
           <Button
-            disabled={mutation.isPending || reasonError || minutesError}
-            onClick={() => mutation.mutate()}
+            disabled={mutation.isPending}
+            onClick={() => {
+              setTouched(true);
+              if (!checks.reason && !checks.minutes && !checks.note) mutation.mutate();
+            }}
           >
             {t("attendance.correct")}
           </Button>
@@ -879,7 +1031,7 @@ function Reports({ orgId }: { orgId: string }) {
   const [from, setFrom] = useState(() => {
     const d = new Date();
     d.setDate(d.getDate() - 29);
-    return d.toISOString().slice(0, 10);
+    return localTodayIso(d);
   });
   const [to, setTo] = useState(todayIso());
   const [branchId, setBranchId] = useState("all");
@@ -904,7 +1056,12 @@ function Reports({ orgId }: { orgId: string }) {
     );
     const q = query.trim().toLowerCase();
     return rows
-      .filter((r) => !q || names.studentName(r.student_id).toLowerCase().includes(q))
+      .filter(
+        (r) =>
+          !q ||
+          names.studentName(r.student_id).toLowerCase().includes(q) ||
+          names.studentNumber(r.student_id).toLowerCase().includes(q),
+      )
       .sort((a, b) =>
         (sessionById.get(b.session_id)?.session_date ?? "").localeCompare(
           sessionById.get(a.session_id)?.session_date ?? "",
@@ -940,7 +1097,11 @@ function Reports({ orgId }: { orgId: string }) {
           id="rep-branch"
           label={t("attendance.branch")}
           value={branchId}
-          onChange={setBranchId}
+          onChange={(v) => {
+            setBranchId(v);
+            setSectionId("all");
+            setPage(1);
+          }}
           options={[
             { value: "all", label: t("attendance.allBranches") },
             ...(names.branches.data ?? []).map((b) => ({ value: b.id, label: b.name })),
@@ -960,11 +1121,24 @@ function Reports({ orgId }: { orgId: string }) {
         />
       </div>
 
+      <p className="text-sm text-muted-foreground">{t("attendance.draftsExcluded")}</p>
+      {(sessions.data?.length ?? 0) >= 500 || (records.data?.length ?? 0) >= 5000 ? (
+        <Alert>
+          <AlertDescription>{t("attendance.truncated")}</AlertDescription>
+        </Alert>
+      ) : null}
       {rangeError ? null : summary.isLoading || sessions.isLoading ? (
         <LoadingState />
-      ) : summary.isError || sessions.isError ? (
-        <ErrorState title={t("attendance.loadError")} onRetry={() => void summary.refetch()} />
-      ) : summaryRows.length === 0 ? (
+      ) : summary.isError || sessions.isError || records.isError ? (
+        <ErrorState
+          title={t("attendance.loadError")}
+          onRetry={() => {
+            void summary.refetch();
+            void sessions.refetch();
+            void records.refetch();
+          }}
+        />
+      ) : summaryRows.length === 0 && absenceRows.length === 0 ? (
         <EmptyState title={t("attendance.emptyReport")} hint={t("attendance.emptyReportHint")} />
       ) : (
         <>
