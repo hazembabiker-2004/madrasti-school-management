@@ -151,8 +151,10 @@ direct API callers cannot bypass them (tenant-isolation suite T14):
 
 ## التقارير المتقدمة: خصوصية وتصدير — Advanced reports privacy & export
 
-Migration `20261224140000` (g31-05, local only — live application stays
-behind the actual-backup gate like `110000`/`120000`/`130000`) closes two
+Migration `20261224140000` (g31-05; applied live on 2026-12-24 together
+with `110000`/`120000`/`130000`, under Hazem's documented explicit
+bypass of the actual-backup condition for those four migrations only)
+closes two
 report findings in SQL, because the RPC is the surface a direct API
 caller reaches:
 
@@ -211,21 +213,37 @@ caller reaches:
   SQL on a throwaway database, not on production.
 - A first actual backup with a proven, documented restore trial is a
   launch gate, not optional hardening (daily backups instead of PITR for
-  first launch, by owner decision); the full list is in
+  first launch, by owner decision); backups are still empty and PITR is
+  still off, so both remain required before real users or launch. The
+  documented bypass covered applying migrations `110000`–`140000` only
+  and does not close this gate; the full list is in
   [launch-checklist.md](launch-checklist.md).
 
 ## بوابة إعدادات Auth الحية — Live Auth settings gate
 
-Verified live state (2026-12-24, read-only): all 16 canonical migrations
-applied stage by stage (60 tables, all RLS; 99 policies; 172 functions;
-zero table grants to `anon`/`PUBLIC`; private `org-assets` bucket),
+Verified live state (2026-12-24, read-only): all 20 canonical migrations
+applied stage by stage — 20 unique names in 21 entries, the old duplicate
+being `100000` only. The last four (`20261224110000`–`20261224140000`)
+were applied live on 2026-12-24 under Hazem's documented explicit bypass
+of the actual-backup condition for those four only (new project, zero
+users and zero organizations). Result: 60 tables, RLS on 60/60; 99
+policies; 184 functions; zero table grants to `anon`/`PUBLIC`; private
+`org-assets` bucket,
 public sign-up **closed** (`disable_signup=true`), anonymous users off,
 email confirmation on, and still zero users, zero organizations, and no
-platform admin claimed (deferred by the owner's decision). Still open:
-`site_url` is local and the redirect allow-list is empty pending the
-production domain, and there is no actual backup yet and PITR is off —
-the live application proceeded under the owner's documented bypass of the
-actual-backup condition, which does not close the backup gate. No launch
+platform admin claimed (deferred by the owner's decision). Executed live
+2026-12-24 and verified by an independent read: `site_url` is
+`https://madrasti-azure.vercel.app` (the project site, separate from the
+phone apps) and the redirect allow-list holds
+`https://madrasti-azure.vercel.app/set-password` and
+`madrasti://set-password`, with public sign-up still closed. That read
+proves the Auth settings only: it does not prove the deployed site's
+commit matches `main`, and no live QA is claimed. Still open: the
+planned `/login` and `/setup` redirect entries (see the SMTP plan
+below), SMTP, and backups are still empty and PITR is off — the bypass
+for migrations `110000`–`140000` does not close the backup gate, and a
+first actual backup plus a documented restore trial remain required
+before real users or launch. No launch
 to users until the open items in [launch-checklist.md](launch-checklist.md)
 close with evidence. The required settings are codified in
 `supabase/config.toml` (`[auth]` / `[auth.email]`) and pinned by
@@ -249,10 +267,14 @@ are marked; the rest remain open gates):
 1. [x] `project_id` in `supabase/config.toml` points at the verified live
        project; confirm no linked CLI command targets another project.
 2. [x] Public sign-up closed live and re-read verified: sign-up closed,
-       anonymous off, confirmation on. Still open in this item: set
-       `SITE_URL` + redirect URLs to the production HTTPS origin once the
-       owner provides the domain, push Auth config, and re-read to confirm
-       no localhost remains.
+       anonymous off, confirmation on. Also executed live 2026-12-24 and
+       verified by an independent read: `site_url` =
+       `https://madrasti-azure.vercel.app` and redirect allow-list =
+       `https://madrasti-azure.vercel.app/set-password` +
+       `madrasti://set-password` (no localhost in either). The planned
+       `/login` and `/setup` entries on the same origin are not executed
+       yet; they stay tracked in the SMTP plan below and in
+       [launch-checklist.md](launch-checklist.md), which remains open.
 3. [ ] Create the first admin account through the privileged channel with
        a confirmed email, allowlist that exact email in
        `bootstrap_admin_email` through the privileged parameter channel only,
@@ -271,29 +293,37 @@ are marked; the rest remain open gates):
    e-mails — before replacing an active session of a different or
    unknown account; admin invitations (fragment tokens, `type=invite`)
    keep working through the same path, and the Expo screen applies the
-   same rules to `madrasti://set-password`. It only works end-to-end once the production domain is
-   allow-listed in the Auth redirect URLs below and SMTP can send; until
-   then the operator still sets initial passwords through the privileged
-   channel. Captcha code likewise ships behind optional configuration
+   same rules to `madrasti://set-password`. The set-password redirects
+   are now allow-listed live (web + `madrasti://set-password`,
+   2026-12-24), but it only works end-to-end once SMTP can send and a
+   real invite/recovery flow is proven live — neither is claimed yet;
+   until then the operator still sets initial passwords through the
+   privileged channel. Captcha code likewise ships behind optional configuration
    (web `VITE_CAPTCHA_*`, Expo `EXPO_PUBLIC_CAPTCHA_URL`, both off by
    default): set the client configuration first, verify the widget, and
    only then enable Captcha in the Supabase dashboard.
 
-### SMTP + domain execution plan (ready to run, awaiting Hazem's domain decision)
+### SMTP execution plan (SMTP still open; site_url + set-password redirects executed 2026-12-24)
 
-No value below is decided here: `<PROD_DOMAIN>`, the sender address, and the
-SMTP provider are Hazem's call. Everything else is prepared so the gate is a
-single sitting once he decides. Nothing in this section is executed live yet.
+The site origin is no longer undecided: `site_url` =
+`https://madrasti-azure.vercel.app` and the two set-password redirects
+below were executed live 2026-12-24 and verified by an independent read,
+with public sign-up closed. The sender address and the SMTP provider are
+still Hazem's call and SMTP is not executed live yet; neither is any
+claim that the deployed site's commit matches `main`, nor any live QA.
 
-1. **Domain/DNS (operator, after decision):** point `<PROD_DOMAIN>` at the
-   production deployment with HTTPS; add the SMTP provider's SPF and DKIM
-   records and a DMARC record (`p=none` first, tighten after a clean week);
-   verify the sender identity in the provider before sending anything.
-2. **Config values:** set `SITE_URL=https://<PROD_DOMAIN>` and exactly
-   these four `additional_redirect_urls` — three web redirects plus the
-   mobile deep link, no more:
-   `["https://<PROD_DOMAIN>/login", "https://<PROD_DOMAIN>/setup",
-"https://<PROD_DOMAIN>/set-password", "madrasti://set-password"]`
+1. **Sender DNS (operator, after the SMTP decision):** add the SMTP
+   provider's SPF and DKIM records and a DMARC record (`p=none` first,
+   tighten after a clean week); verify the sender identity in the
+   provider before sending anything.
+2. **Config values:** `SITE_URL=https://madrasti-azure.vercel.app` is
+   already set live. Of the planned exactly-four
+   `additional_redirect_urls` — three web redirects plus the mobile
+   deep link, no more — the two set-password entries are executed live
+   and the `/login` + `/setup` entries are not yet:
+   `["https://madrasti-azure.vercel.app/login",
+"https://madrasti-azure.vercel.app/setup",
+"https://madrasti-azure.vercel.app/set-password", "madrasti://set-password"]`
    (no localhost, no wildcards). The mobile entry is the Expo
    set-password deep link; without it mobile recovery falls back to the
    web `site_url` instead of the app. `productionAuthUrlIssues()` in
@@ -342,9 +372,10 @@ single sitting once he decides. Nothing in this section is executed live yet.
    Raise
    `rate_limit_email_sent` from the live value of 2 to the provider's
    agreed quota in the same change, so invites are not throttled.
-4. **Apply + verify (one sitting, with rollback):** push Auth config, then
+4. **Apply + verify (one sitting, with rollback):** apply the remaining
+   values above (SMTP, templates, `/login` + `/setup` redirects), then
    re-read live Auth settings and assert: sign-up closed, anonymous off,
-   confirmation on, site URL is the production HTTPS origin, the redirect
+   confirmation on, site URL is `https://madrasti-azure.vercel.app`, the redirect
    allow-list is exactly the four entries in step 2 (three web HTTPS +
    `madrasti://set-password` — the mobile captcha return
    `madrasti://captcha` is a client-side auth-browser redirect Supabase
@@ -357,8 +388,9 @@ single sitting once he decides. Nothing in this section is executed live yet.
    values; no schema or data is touched by this gate.
 5. **Then** the bootstrap claim (checklist item 3 above), followed by
    full live QA across roles on web, mobile, API, and storage with zero
-   test-data residue. The first 16 canonical migrations are applied
-   live and verified; the four local corrective migrations
-   `20261224110000`, `20261224120000`, `20261224130000`, and
-   `20261224140000` are **not** live yet and wait for a later GO
-   gate after the first actual backup and restore trial.
+   test-data residue. All 20 canonical migrations are applied live and
+   verified (20 unique names in 21 entries), including the four
+   corrective migrations `20261224110000`, `20261224120000`,
+   `20261224130000`, and `20261224140000`, applied on 2026-12-24 under
+   the documented bypass for those four only; the first actual backup
+   and restore trial remain open gates before real users or launch.
