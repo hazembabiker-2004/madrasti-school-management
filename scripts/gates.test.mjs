@@ -634,6 +634,10 @@ describe("ci-db destination guard", () => {
       "scripts/concurrency/setup.sql": "select 1;\n",
       "scripts/concurrency/assert.sql": "select 1;\n",
       "scripts/db-guard.sh": readFileSync(join(here, "db-guard.sh"), "utf8"),
+      "scripts/db-notice-classifier.sh": readFileSync(
+        join(here, "db-notice-classifier.sh"),
+        "utf8",
+      ),
       "supabase/migrations/20261223233800_phase06.sql": "select 1;\n",
       "supabase/tests/ci_bootstrap.sql": "select 1;\n",
       "supabase/tests/tenant_isolation.sql": "select 1;\n",
@@ -684,7 +688,63 @@ describe("ci-db destination guard", () => {
       `WARNING: something drifted\nERROR: TESTS_PASSED ${pinned}`,
     );
     assert.equal(status, 1);
-    assert.match(output, /emitted a WARNING/);
+    assert.match(output, /emitted an unclassified WARNING\/NOTICE/);
+  });
+
+  it("rejects a suite that emits a NOTICE even with the pinned marker", () => {
+    const { status, output } = runCiDbWithFakePsql(
+      `NOTICE: something drifted\nERROR: TESTS_PASSED ${pinned}`,
+    );
+    assert.equal(status, 1);
+    assert.match(output, /emitted an unclassified WARNING\/NOTICE/);
+  });
+
+  // The published 150000 migration emits exactly one informational
+  // NOTICE on a fresh database (drop policy if exists, line 171) and a
+  // published migration is never edited, so the shared classifier
+  // accepts that single exact line for that file only and fails closed
+  // on any WARNING, any other NOTICE, a duplicate, or the same text
+  // from another file.
+  it("classifies only the single published-150000 NOTICE line", () => {
+    const line =
+      'psql:supabase/migrations/20261224150000_advisors_fk_indexes.sql:171: NOTICE:  policy "finance_number_sequences_deny_all" for relation "public.finance_number_sequences" does not exist, skipping';
+    const file = "supabase/migrations/20261224150000_advisors_fk_indexes.sql";
+    const check = (appliedFile, output) =>
+      spawnSync(
+        "bash",
+        [
+          "-c",
+          '. "$1"; check_no_warning_notice "$2" "$3"',
+          "classifier",
+          join(here, "db-notice-classifier.sh"),
+          appliedFile,
+          output,
+        ],
+        { encoding: "utf8" },
+      ).status;
+    assert.equal(check(file, line), 0);
+    assert.equal(check(file, ""), 0);
+    assert.equal(check("supabase/migrations/other.sql", line), 1);
+    assert.equal(check(file, `${line}\n${line}`), 1);
+    assert.equal(check(file, "NOTICE: something else"), 1);
+    assert.equal(check(file, `WARNING: drift\n${line}`), 1);
+    assert.equal(check("", line), 1);
+    assert.equal(check(file, `${line} NOTICE: extra`), 1);
+  });
+
+  it("wires the classifier into every database gate surface", () => {
+    // No WARNING/NOTICE may bypass the classifier through a side door:
+    // refusal steps, scalar fingerprint queries, the concurrency
+    // harness sessions, and the reset step's scoped silence.
+    const rollback = readFileSync(join(here, "ci-rollback.sh"), "utf8");
+    assert.match(rollback, /refusal emitted an unclassified WARNING\/NOTICE/);
+    assert.match(rollback, /scalar query emitted an unclassified WARNING\/NOTICE/);
+    assert.match(rollback, /set client_min_messages = warning/);
+    assert.doesNotMatch(rollback, /2>\/dev\/null/);
+    const harness = readFileSync(join(here, "concurrency-harness.sh"), "utf8");
+    assert.match(harness, /db-notice-classifier\.sh/);
+    assert.match(harness, /raced session emitted an unclassified WARNING\/NOTICE/);
+    assert.doesNotMatch(harness, /psql "\$DATABASE_URL"/);
   });
 
   it("refuses a non-local host without the explicit override", () => {
@@ -1242,6 +1302,10 @@ exit 0
       "bin/psql": fakePsql,
       "scripts/ci-rollback.sh": readFileSync(join(here, "ci-rollback.sh"), "utf8"),
       "scripts/db-guard.sh": readFileSync(join(here, "db-guard.sh"), "utf8"),
+      "scripts/db-notice-classifier.sh": readFileSync(
+        join(here, "db-notice-classifier.sh"),
+        "utf8",
+      ),
       "supabase/migrations/20261223233659_phase01_default_privileges.sql": "select 1;\n",
       "supabase/migrations/20261223233700_phase01_core.sql": "select 1;\n",
       "supabase/migrations/20261223233701_phase01_grants.sql": "select 1;\n",

@@ -31,6 +31,11 @@ const SELF = "src/test/architecture.test.ts";
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    // Never descend into installed dependencies: the Expo scan below
+    // filters node_modules paths out afterwards, but walking the whole
+    // installed tree first made that test time out once expo/ was
+    // installed (as CI does before running quality).
+    if (entry.isDirectory() && entry.name === "node_modules") return [];
     const path = join(dir, entry.name);
     if (entry.isDirectory()) return sourceFiles(path);
     return /\.(ts|tsx)$/.test(entry.name) ? [path] : [];

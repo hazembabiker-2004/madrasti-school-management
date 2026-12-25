@@ -31,6 +31,9 @@ set -u
 DB_GUARD_PREFIX="ci-db"
 DB_GUARD_ALLOW_NONLOCAL=1
 . "$(dirname "$0")/db-guard.sh"
+# WARNING/NOTICE classifier: zero warnings, and the single classified
+# NOTICE of the published 150000 migration (see that file).
+. "$(dirname "$0")/db-notice-classifier.sh"
 
 command -v psql >/dev/null 2>&1 || {
   echo "ci-db: psql not found on PATH" >&2
@@ -47,12 +50,10 @@ apply() {
     exit 1
   }
   echo "$out"
-  case "$out" in
-  *"WARNING:"* | *"NOTICE:"*)
-    echo "ci-db: FAIL applying $1 emitted a WARNING/NOTICE" >&2
+  if ! check_no_warning_notice "$1" "$out"; then
+    echo "ci-db: FAIL applying $1 emitted an unclassified WARNING/NOTICE" >&2
     exit 1
-    ;;
-  esac
+  fi
 }
 
 apply supabase/tests/ci_bootstrap.sql
@@ -82,12 +83,10 @@ for suite in supabase/tests/*.sql; do
   echo "$output"
   markers="$(echo "$output" | grep -oE 'TESTS_PASSED [0-9]+' | wc -l | tr -d ' ')"
   count="$(echo "$output" | grep -oE 'TESTS_PASSED [0-9]+' | tail -n 1 | awk '{ print $2 }')"
-  case "$output" in
-  *"WARNING:"*)
-    echo "ci-db: suite '$name' emitted a WARNING" >&2
+  if ! check_no_warning_notice "" "$output"; then
+    echo "ci-db: suite '$name' emitted an unclassified WARNING/NOTICE" >&2
     fail=1
-    ;;
-  esac
+  fi
   if [ "$markers" != "1" ]; then
     echo "ci-db: suite '$name' reported $markers TESTS_PASSED markers, exactly one required" >&2
     fail=1

@@ -25,6 +25,9 @@ set -u
 DB_GUARD_PREFIX="concurrency-harness"
 DB_GUARD_ALLOW_NONLOCAL=1
 . "$(dirname "$0")/db-guard.sh"
+# WARNING/NOTICE classifier: the harness is part of quality:db, so its
+# setup/assert/session output is held to the same zero rule.
+. "$(dirname "$0")/db-notice-classifier.sh"
 
 command -v psql >/dev/null 2>&1 || {
   echo "concurrency-harness: psql not found on PATH" >&2
@@ -76,7 +79,7 @@ wait_for() {
 wait_blocked() {
   local tag="$1" waited=0 blocked
   while [ "$waited" -lt 150 ]; do
-    blocked="$(psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -A -t -c \
+    blocked="$(psql --dbname="$DATABASE_URL" -v ON_ERROR_STOP=1 -q -A -t -c \
       "select count(*) from pg_stat_activity where wait_event_type = 'Lock' and query like '%$tag%'" \
       2>/dev/null)"
     if [ "${blocked:-0}" -ge 1 ] 2>/dev/null; then return 0; fi
@@ -120,21 +123,24 @@ select '${marker}_B_RESOLVED';"
 }
 
 echo "concurrency-harness: applying fixture"
-setup_output="$(psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -A -t \
+setup_output="$(psql --dbname="$DATABASE_URL" -v ON_ERROR_STOP=1 -q -A -t \
   -f scripts/concurrency/setup.sql 2>&1)" || {
   echo "$setup_output" >&2
   fail "fixture setup failed"
 }
 echo "$setup_output"
+if ! check_no_warning_notice "" "$setup_output"; then
+  fail "fixture setup emitted an unclassified WARNING/NOTICE"
+fi
 case "$setup_output" in
 *CONCURRENCY_SETUP_OK*) ;;
 *) fail "fixture setup did not report CONCURRENCY_SETUP_OK" ;;
 esac
 
 mkfifo "$tmp/a.in" "$tmp/b.in"
-psql "$DATABASE_URL" -v ON_ERROR_STOP=0 -q -A -t <"$tmp/a.in" >"$tmp/a.out" 2>&1 &
+psql --dbname="$DATABASE_URL" -v ON_ERROR_STOP=0 -q -A -t <"$tmp/a.in" >"$tmp/a.out" 2>&1 &
 pid_a=$!
-psql "$DATABASE_URL" -v ON_ERROR_STOP=0 -q -A -t <"$tmp/b.in" >"$tmp/b.out" 2>&1 &
+psql --dbname="$DATABASE_URL" -v ON_ERROR_STOP=0 -q -A -t <"$tmp/b.in" >"$tmp/b.out" 2>&1 &
 pid_b=$!
 exec 3>"$tmp/a.in"
 exec 4>"$tmp/b.in"
@@ -176,13 +182,22 @@ wait "$pid_b" 2>/dev/null
 pid_a=""
 pid_b=""
 
+for session_out in "$tmp/a.out" "$tmp/b.out"; do
+  if ! check_no_warning_notice "" "$(cat "$session_out")"; then
+    fail "a raced session emitted an unclassified WARNING/NOTICE"
+  fi
+done
+
 echo "concurrency-harness: asserting pinned final counts"
-assert_output="$(psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -A -t \
+assert_output="$(psql --dbname="$DATABASE_URL" -v ON_ERROR_STOP=1 -q -A -t \
   -f scripts/concurrency/assert.sql 2>&1)" || {
   echo "$assert_output" >&2
   fail "final count assertions failed"
 }
 echo "$assert_output"
+if ! check_no_warning_notice "" "$assert_output"; then
+  fail "final count assertions emitted an unclassified WARNING/NOTICE"
+fi
 case "$assert_output" in
 *"CONCURRENCY_PASSED 3"*) ;;
 *) fail "assertions did not report CONCURRENCY_PASSED 3" ;;
