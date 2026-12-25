@@ -191,6 +191,8 @@ export const DEFAULT_CACHE_LIMITS: CacheLimits = {
 
 /** No cached read may claim a longer life than this, however it was written. */
 export const MAX_CACHE_TTL_MS = 8 * 24 * 60 * 60 * 1000;
+/** Quarantined corrupt cache bytes are deleted after this, not kept forever. */
+export const CACHE_QUARANTINE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const CLOCK_SKEW_MS = 5 * 60 * 1000;
 
 type CacheEnvelope = {
@@ -291,6 +293,32 @@ export function createOfflineCache(
     }
   }
 
+  /**
+   * Quarantine corrupt bytes with a timestamp sibling so they expire
+   * (CACHE_QUARANTINE_TTL_MS) instead of living forever. Legacy
+   * quarantine without a stamp is stamped on first sight.
+   */
+  async function quarantineRaw(key: string, raw: string): Promise<void> {
+    await store.setItem(`${key}.corrupt`, raw).catch(() => undefined);
+    await store.setItem(`${key}.corrupt.at`, String(now())).catch(() => undefined);
+  }
+
+  async function pruneQuarantine(key: string): Promise<void> {
+    const stamp = await store.getItem(`${key}.corrupt.at`).catch(() => null);
+    if (stamp === null) {
+      const existing = await store.getItem(`${key}.corrupt`).catch(() => null);
+      if (existing !== null) {
+        await store.setItem(`${key}.corrupt.at`, String(now())).catch(() => undefined);
+      }
+      return;
+    }
+    const at = Number(stamp);
+    if (!Number.isFinite(at) || at <= now() - CACHE_QUARANTINE_TTL_MS) {
+      await store.removeItem(`${key}.corrupt`).catch(() => undefined);
+      await store.removeItem(`${key}.corrupt.at`).catch(() => undefined);
+    }
+  }
+
   /** Rebuild a scope index from its real entry keys (index lost/corrupt). */
   async function rebuildIndex(scope: OfflineScope): Promise<IndexEntry[]> {
     const keys = await allKeys();
@@ -300,7 +328,8 @@ export function createOfflineCache(
     for (const key of keys) {
       if (!key.startsWith(prefix)) continue;
       const segment = key.slice(prefix.length);
-      if (segment === "__index" || segment.endsWith(".corrupt")) continue;
+      if (segment === "__index" || segment.endsWith(".corrupt") || segment.endsWith(".corrupt.at"))
+        continue;
       let name: string;
       try {
         name = decodeURIComponent(segment);
@@ -333,7 +362,7 @@ export function createOfflineCache(
       }
       // Corrupt index: preserve its bytes, then rebuild from real keys
       // instead of pretending the scope is empty.
-      await store.setItem(`${scopeKey(scope)}.__index.corrupt`, raw).catch(() => undefined);
+      await quarantineRaw(`${scopeKey(scope)}.__index`, raw);
       return rebuildIndex(scope);
     }
     // No index: entries may still exist (index write lost). Rebuild so
@@ -443,6 +472,7 @@ export function createOfflineCache(
     get<T>(scope: OfflineScope, name: string): Promise<CachedValue<T> | null> {
       return serialized(async () => {
         const key = entryKey(scope, name);
+        await pruneQuarantine(key);
         const raw = await store.getItem(key).catch(() => null);
         if (raw === null) return null;
         let parsed: unknown = null;
@@ -462,7 +492,7 @@ export function createOfflineCache(
             // Corrupt/forged bytes of this scope are quarantined, never
             // silently overwritten; a foreign envelope is simply deleted
             // (its owner's original lives under their own key).
-            await store.setItem(`${key}.corrupt`, raw).catch(() => undefined);
+            await quarantineRaw(key, raw);
           }
           await removeEntry(scope, name);
           return null;

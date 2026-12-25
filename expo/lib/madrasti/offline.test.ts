@@ -725,8 +725,8 @@ describe("wave318: corrupt data is quarantined, never silently deleted (defects 
     const base = {
       userId: "user-a",
       orgId: "org-1",
-      createdAt: 1,
-      updatedAt: 1,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
       attempts: 0,
       nextAttemptAt: 0,
       status: "pending",
@@ -1105,8 +1105,8 @@ describe("wave318 R2: a newer save supersedes an older failed save", () => {
       const base = {
         userId: "user-a",
         orgId: "org-1",
-        createdAt: 1,
-        updatedAt: 1,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
         attempts: 1,
         nextAttemptAt: 0,
         lastError: "boom",
@@ -1280,8 +1280,8 @@ describe("wave318 R4: no duplicate close across a save", () => {
     const base = {
       userId: "user-a",
       orgId: "org-1",
-      createdAt: 1,
-      updatedAt: 1,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
       attempts: 0,
       nextAttemptAt: 0,
       status: "pending",

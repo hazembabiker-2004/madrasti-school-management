@@ -104,6 +104,12 @@ describe("supabase Auth config hardening", () => {
         expect(html).not.toContain("{{ .Email }}");
         // The code stays out of the subject line and the preheader.
         expect(value(body, "subject")).not.toContain("{{ .Token }}");
+      } else if (name === "invite" || name === "recovery") {
+        // Token-hash links only: fragment session tokens must never be
+        // minted into mail (custom-scheme interception, wave320).
+        expect(html).toContain("{{ .TokenHash }}");
+        expect(html).not.toContain("{{ .ConfirmationURL }}");
+        expect(html).not.toContain("{{ .Token }}");
       } else {
         expect(html).toContain("{{ .ConfirmationURL }}");
         expect(html).not.toContain("{{ .Token }}");
@@ -125,7 +131,13 @@ describe("supabase Auth config hardening", () => {
       } else {
         expect(hrefs.length).toBeGreaterThan(0);
         for (const href of hrefs) {
-          expect(["{{ .ConfirmationURL }}", "{{ .SiteURL }}"]).toContain(href);
+          expect(
+            href === "{{ .ConfirmationURL }}" ||
+              href === "{{ .SiteURL }}" ||
+              (href ?? "").startsWith(
+                "{{ .SiteURL }}/set-password?token_hash={{ .TokenHash }}&type=",
+              ),
+          ).toBe(true);
         }
       }
       // {{ .NewEmail }} exists only in the email_change template (official

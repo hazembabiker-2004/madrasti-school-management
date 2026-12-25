@@ -29,9 +29,9 @@ const h = vi.hoisted(() => ({
   }[],
   serverFetch: (async () => new Response("ok", { headers: { "content-type": "text/html" } })) as (
     request: Request,
-    env: unknown,
-    ctx: unknown,
+    options: { context: { nonce: string } },
   ) => Promise<Response>,
+  startContext: undefined as { nonce: string } | undefined,
   startOptions: null as {
     functionMiddleware: unknown[];
     requestMiddleware: unknown[];
@@ -42,6 +42,7 @@ const h = vi.hoisted(() => ({
     context: { queryClient: unknown };
     scrollRestoration: boolean;
     defaultPreloadStaleTime: number;
+    ssr?: { nonce: string };
   } | null,
 }));
 
@@ -63,7 +64,8 @@ vi.mock("@supabase/supabase-js", () => ({
 
 vi.mock("@tanstack/react-start/server-entry", () => ({
   default: {
-    fetch: (request: Request, env: unknown, ctx: unknown) => h.serverFetch(request, env, ctx),
+    fetch: (request: Request, options: { context: { nonce: string } }) =>
+      h.serverFetch(request, options),
   },
 }));
 
@@ -79,6 +81,10 @@ vi.mock("@tanstack/react-start", () => ({
   createStart: (factory: () => { functionMiddleware: unknown[]; requestMiddleware: unknown[] }) => {
     h.startOptions = factory();
     return { getOptions: factory };
+  },
+  getGlobalStartContext: () => {
+    if (!h.startContext) throw new Error("No Start context found");
+    return h.startContext;
   },
 }));
 
@@ -153,6 +159,7 @@ beforeEach(() => {
   h.claims = { data: { claims: { sub: "user-1" } }, error: null };
   h.createClientCalls = [];
   h.serverFetch = async () => new Response("ok", { headers: { "content-type": "text/html" } });
+  h.startContext = undefined;
   consumeLastCapturedError();
   stubServerEnv();
 });
@@ -167,7 +174,9 @@ describe("renderErrorPage", () => {
     const html = renderErrorPage();
     expect(html).toContain('lang="ar" dir="rtl"');
     expect(html).toContain("لم تُحمَّل الصفحة");
-    expect(html).toContain("location.reload()");
+    // Retry is a same-URL anchor: production CSP refuses inline handlers.
+    expect(html).toContain('href=""');
+    expect(html).not.toContain("onclick");
     expect(html).toContain('href="/"');
     // No external assets: it must render when the bundle itself failed.
     expect(html).not.toMatch(/src=|href="https?:/);
@@ -632,9 +641,20 @@ describe("api-route runtime", () => {
 
 describe("src/server.ts fetch", () => {
   it("passes the handler response through with security headers", async () => {
-    h.serverFetch = async () =>
-      new Response("<html>ok</html>", { headers: { "content-type": "text/html" } });
+    let seenNonce = "";
+    h.serverFetch = async (_request, options) => {
+      seenNonce = options.context.nonce;
+      return new Response("<html>ok</html>", { headers: { "content-type": "text/html" } });
+    };
     const response = await server.fetch(request("/"), undefined, undefined);
+    // The nonce handed to SSR is the nonce the CSP header admits, and
+    // production script-src carries no 'unsafe-inline'.
+    expect(seenNonce).toMatch(/^[A-Za-z0-9_-]{16,64}$/);
+    const csp = response.headers.get("content-security-policy") ?? "";
+    expect(csp).toContain(`script-src 'self' 'nonce-${seenNonce}'`);
+    expect(csp.split("; ").find((d) => d.startsWith("script-src "))).not.toContain(
+      "'unsafe-inline'",
+    );
     expect(response.status).toBe(200);
     await expect(response.text()).resolves.toContain("ok");
     expect(response.headers.get("x-content-type-options")).toBe("nosniff");
@@ -736,5 +756,16 @@ describe("src/router.tsx getRouter", () => {
     getRouter();
     // One client per router: no cache shared between SSR requests.
     expect(h.routerOptions?.context.queryClient).not.toBe(firstClient);
+    // Outside a Start request there is no nonce to stamp.
+    expect(h.routerOptions?.ssr).toBeUndefined();
+  });
+
+  it("stamps the request-context nonce as the router SSR nonce", () => {
+    h.startContext = { nonce: "abcdefghijklmnop" };
+    getRouter();
+    expect(h.routerOptions?.ssr).toEqual({ nonce: "abcdefghijklmnop" });
+    h.startContext = { nonce: "bad nonce!" };
+    getRouter();
+    expect(h.routerOptions?.ssr).toBeUndefined();
   });
 });

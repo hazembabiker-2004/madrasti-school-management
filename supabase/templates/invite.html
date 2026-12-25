@@ -101,7 +101,7 @@
                 </p>
                 <p style="margin: 0 0 22px">
                   <a
-                    href="{{ .ConfirmationURL }}"
+                    href="{{ .SiteURL }}/set-password?token_hash={{ .TokenHash }}&type=invite"
                     style="
                       display: inline-block;
                       background-color: #175c3a;
@@ -128,7 +128,11 @@
                     text-align: left;
                   "
                 >
-                  <a href="{{ .ConfirmationURL }}" style="color: #175c3a">{{ .ConfirmationURL }}</a>
+                  <a
+                    href="{{ .SiteURL }}/set-password?token_hash={{ .TokenHash }}&type=invite"
+                    style="color: #175c3a"
+                    >{{ .SiteURL }}/set-password?token_hash={{ .TokenHash }}&type=invite</a
+                  >
                 </p>
                 <p
                   style="

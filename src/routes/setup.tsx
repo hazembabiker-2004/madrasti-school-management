@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { ShieldCheck, TriangleAlert } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { AppShell } from "@/components/app/AppShell";
@@ -10,7 +10,7 @@ import { ErrorState, LoadingState } from "@/components/app/states";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
-import { isAlreadyClaimed } from "@/lib/auth-flow";
+import { isAlreadyClaimed, scrubCredentialUrl } from "@/lib/auth-flow";
 import { errorKey } from "@/lib/errors";
 import { useCtx } from "@/lib/session";
 
@@ -30,6 +30,12 @@ function SetupPage() {
   const ctx = useCtx();
   const [claiming, setClaiming] = useState(false);
   const [message, setMessage] = useState<{ kind: "error" | "info"; text: string } | null>(null);
+
+  useEffect(() => {
+    // Credential parameters belong on /set-password only; scrub any
+    // token/code that landed on /setup out of the address bar/history.
+    scrubCredentialUrl();
+  }, []);
 
   async function claim() {
     setClaiming(true);

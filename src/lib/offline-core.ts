@@ -111,6 +111,8 @@ export const MAX_MARKS_PER_ENTRY = 1000;
 export const MAX_QUARANTINE_BYTES = 1024 * 1024;
 /** Automatic retries before an entry parks as `failed` (never deleted). */
 export const MAX_SYNC_ATTEMPTS = 24;
+/** Queued writes older than this are quarantined, never replayed. */
+export const QUEUE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 /** Clock-skew allowance when sanity-checking stored timestamps. */
 const CLOCK_SKEW_MS = 5 * 60 * 1000;
 
@@ -273,6 +275,7 @@ export function readReadCache<T>(
   identity: OfflineIdentity,
   scope: string,
   now: number,
+  maxAgeMs?: number,
 ): CachedRead<T> | null {
   if (!identity.userId || !identity.orgId || FORBIDDEN_SCOPE.test(scope)) return null;
   const key = offlineKey(identity, "read", scope);
@@ -310,6 +313,14 @@ export function readReadCache<T>(
   if (now >= parsed.expiresAt) {
     // Expired copies are deleted, not served: stale beyond TTL is
     // indistinguishable from wrong for attendance/grades.
+    store.remove(key);
+    return null;
+  }
+  if (maxAgeMs !== undefined && now - parsed.savedAt >= maxAgeMs) {
+    // Caller-side ceiling tighter than the stored expiry (shared-
+    // device mode, shortened TTLs): a copy written under a longer
+    // lifetime must not outlive the current policy. Delete it so the
+    // sensitive bytes do not rest on the device any longer.
     store.remove(key);
     return null;
   }
@@ -533,6 +544,7 @@ export function isValidQueueEntry(
     Number.isFinite(entry.createdAt) &&
     entry.createdAt > 0 &&
     entry.createdAt <= now + CLOCK_SKEW_MS &&
+    entry.createdAt > now - QUEUE_TTL_MS &&
     typeof entry.updatedAt === "number" &&
     Number.isFinite(entry.updatedAt) &&
     entry.updatedAt >= entry.createdAt - CLOCK_SKEW_MS &&

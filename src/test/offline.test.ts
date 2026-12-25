@@ -53,7 +53,7 @@ import {
 const A = { userId: "user-a", orgId: "org-1" };
 const B = { userId: "user-b", orgId: "org-1" };
 const A2 = { userId: "user-a", orgId: "org-2" };
-const NOW = 1_700_000_000_000;
+const NOW = Date.now();
 
 function entry(partial: Partial<QueueEntry>): QueueEntry {
   return {

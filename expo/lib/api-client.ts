@@ -2,6 +2,7 @@
 import Constants from "expo-constants";
 import { Platform } from "react-native";
 
+import { validateApiBaseUrl, validateApiPath } from "./api-url";
 import { API_VERSION } from "./api-version";
 // Re-exported so app code that imported it from a first-release client keeps compiling.
 export { API_VERSION };
@@ -96,13 +97,16 @@ export function appVersion(): string {
 }
 
 export function isBackendAvailable(): boolean {
-  return Boolean(process.env.EXPO_PUBLIC_API_URL);
+  return validateApiBaseUrl(process.env.EXPO_PUBLIC_API_URL) !== null;
 }
 
 export function apiBaseUrl(): string {
-  const baseUrl = process.env.EXPO_PUBLIC_API_URL;
+  // https + allowlisted host only (see api-url.ts): the bearer token
+  // attached below must never be sendable to a configured-elsewhere
+  // or cleartext backend by a stray EXPO_PUBLIC_API_URL value.
+  const baseUrl = validateApiBaseUrl(process.env.EXPO_PUBLIC_API_URL);
   if (!baseUrl) throw new BackendUnavailableError();
-  return baseUrl.replace(/\/+$/, "");
+  return baseUrl;
 }
 
 async function send(path: string, init: RequestInit, versionCheckSeq?: number): Promise<Response> {
@@ -117,8 +121,11 @@ async function send(path: string, init: RequestInit, versionCheckSeq?: number): 
   else headers.delete("App-Env");
   const token = tokenProvider ? await tokenProvider() : null;
   if (token) headers.set("Authorization", "Bearer " + token);
-  // A path without a leading slash would parse as URL userinfo and send the token to another host.
-  const response = await fetch(apiBaseUrl() + (path.startsWith("/") ? path : "/" + path), {
+  // The path must stay on the validated host (no //host, no absolute
+  // URL, no backslashes) or the token would go to another host.
+  const safePath = validateApiPath(path);
+  if (!safePath) throw new BackendUnavailableError();
+  const response = await fetch(apiBaseUrl() + safePath, {
     ...init,
     headers,
   });

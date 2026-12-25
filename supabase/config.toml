@@ -28,6 +28,13 @@ enable_signup = false
 enable_anonymous_sign_ins = false
 minimum_password_length = 10
 
+# Session lifetime bounds (shared school devices): a forgotten session
+# must not refresh forever. Applying live is a launch gate (config push
+# + read-back), not done by this file alone.
+[auth.sessions]
+timebox = "24h"
+inactivity_timeout = "8h"
+
 [auth.email]
 enable_signup = false
 double_confirm_changes = true
@@ -45,7 +52,7 @@ secure_password_change = true
 # ConfirmationURL / SiteURL), and the code is deliberately kept out of
 # the subject line. The magic_link, email_change, and reauthentication
 # templates are preventive only: no code path triggers them today (no
-# signInWithOtp, no email updateUser, no reauthenticate() nonce UI), and
+# signInWithOtp, no email updateUser, reauthenticate() nonce UI exists in web and Expo), and
 # they are wired now so enabling any of those flows later can never fall
 # back to Supabase's English defaults. Before any of those flows is
 # enabled, its template must be applied to the hosted project and proven

@@ -19,9 +19,11 @@
 //   removeItem deletes the pointer first (the commit), then sweeps the
 //              chunks best-effort; orphaned chunks are unreachable.
 // Operations on the same key are serialized, so a token refresh racing a
-// sign-out cannot interleave chunk writes. Values written by the old
-// layout (`${key}.n` + `${key}.<i>`, or a plain `${key}`) are still read
-// once and replaced on the next write.
+// sign-out cannot interleave chunk writes. The pre-pointer legacy
+// layout (`${key}.n` + `${key}.<i>`, or a plain `${key}`) is no longer
+// read at all: accepting it would resurrect a stale session remnant
+// with no integrity check. Legacy keys are swept on read/write/remove
+// so no session material lingers in the secure store.
 
 export type KeyValueStore = {
   getItem: (key: string) => Promise<string | null>;
@@ -102,31 +104,28 @@ export function createAtomicStorage(store: KeyValueStore): KeyValueStore {
       }
     }
     const legacyCount = Number((await store.getItem(`${key}.n`).catch(() => null)) ?? "0");
-    if (Number.isInteger(legacyCount) && legacyCount > 0) {
+    if (Number.isInteger(legacyCount) && legacyCount > 0 && legacyCount <= 64) {
       deletions.push(store.removeItem(`${key}.n`));
       for (let i = 0; i < legacyCount; i += 1) deletions.push(store.removeItem(`${key}.${i}`));
     }
     deletions.push(store.removeItem(key));
+    deletions.push(store.removeItem(`${key}.n`));
     await Promise.allSettled(deletions);
   }
 
-  async function readLegacy(key: string): Promise<string | null> {
-    const count = Number((await store.getItem(`${key}.n`)) ?? "0");
-    if (!Number.isInteger(count) || count <= 0) return store.getItem(key);
-    let value = "";
-    for (let i = 0; i < count; i += 1) {
-      const chunk = await store.getItem(`${key}.${i}`);
-      if (chunk === null) return null; // torn legacy write: sign out cleanly
-      value += chunk;
-    }
-    return value || null;
+  /** Delete pre-pointer legacy remnants; never read them back. */
+  async function sweepLegacy(key: string): Promise<void> {
+    await sweep(key, null);
   }
 
   return {
     getItem: (key) =>
       serialized(key, async () => {
         const pointer = parsePointer(await store.getItem(`${key}.ptr`));
-        if (!pointer) return readLegacy(key);
+        if (!pointer) {
+          await sweepLegacy(key);
+          return null;
+        }
         let value = "";
         for (let i = 0; i < pointer.chunks; i += 1) {
           const chunk = await store.getItem(`${key}.g${pointer.gen}.${i}`);

@@ -181,6 +181,77 @@ export function isAlreadyClaimed(error: unknown): boolean {
 }
 
 /**
+ * True when Supabase refused a password update until the user
+ * reauthenticates (secure password change: session older than the
+ * recent-sign-in window). The caller then sends a reauthentication
+ * code (auth.reauthenticate) and retries updateUser with it as nonce.
+ */
+export function isReauthenticationRequired(error: unknown): boolean {
+  const e = (error ?? {}) as { message?: unknown; code?: unknown };
+  const message = typeof e.message === "string" ? e.message : "";
+  const code = typeof e.code === "string" ? e.code : "";
+  return (
+    code === "reauthentication_needed" ||
+    /reauthentication (is )?(required|needed)|requires reauthentication/i.test(message)
+  );
+}
+
+const SCRUB_PATHS = new Set(["/login", "/setup"]);
+const SCRUB_PARAMS = [
+  "access_token",
+  "refresh_token",
+  "code",
+  "token_hash",
+  "token",
+  "otp",
+  "nonce",
+  "error",
+  "error_code",
+  "error_description",
+] as const;
+
+/**
+ * Credential parameters have no business on /login or /setup (the one
+ * credential landing page is /set-password, which scrubs itself):
+ * a recovery/invite link misdirected or pasted there would otherwise
+ * sit in the address bar, history, and any same-origin Referer.
+ * Returns the cleaned path+query+fragment to replaceState with, or
+ * null when the URL carries nothing credential-shaped. Benign
+ * parameters survive; the link `type` goes with its credential.
+ */
+export function credentialScrubbedUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  if (!SCRUB_PATHS.has(parsed.pathname)) return null;
+  const fragment = new URLSearchParams(parsed.hash.replace(/^#/, ""));
+  const hadCredential = SCRUB_PARAMS.some(
+    (name) => parsed.searchParams.has(name) || fragment.has(name),
+  );
+  if (!hadCredential) return null;
+  for (const name of SCRUB_PARAMS) {
+    parsed.searchParams.delete(name);
+    fragment.delete(name);
+  }
+  parsed.searchParams.delete("type");
+  fragment.delete("type");
+  const query = parsed.searchParams.toString();
+  const hash = fragment.toString();
+  return `${parsed.pathname}${query ? `?${query}` : ""}${hash ? `#${hash}` : ""}`;
+}
+
+/** Scrub credential parameters from the current /login or /setup URL. */
+export function scrubCredentialUrl(): void {
+  if (typeof window === "undefined") return;
+  const cleaned = credentialScrubbedUrl(window.location.href);
+  if (cleaned) window.history.replaceState(null, "", cleaned);
+}
+
+/**
  * Set-password return links (V-01). The web client runs with
  * detectSessionInUrl disabled, so a credential in the URL is consumed
  * only here, only on /set-password, and only in the exact shapes
@@ -200,7 +271,6 @@ export function isAlreadyClaimed(error: unknown): boolean {
 export type AuthLinkType = "invite" | "recovery";
 
 export type SetPasswordLink =
-  | { kind: "tokens"; accessToken: string; refreshToken: string; type: AuthLinkType }
   | { kind: "code"; code: string; type: AuthLinkType | null }
   | { kind: "tokenHash"; tokenHash: string; type: AuthLinkType };
 
@@ -254,17 +324,19 @@ export function parseSetPasswordLink(url: string | null | undefined): SetPasswor
   if (queryType && fragmentType && queryType !== fragmentType) return null;
   const type = fragmentType ?? queryType;
 
-  const accessToken = credentialValue(fromFragment.access_token, 4096);
-  const refreshToken = credentialValue(fromFragment.refresh_token, 4096);
-  if (fromFragment.access_token || fromFragment.refresh_token) {
-    if (!accessToken || !refreshToken || !type) return null;
-    if (fromQuery.access_token || fromQuery.refresh_token) return null;
-    if (fromQuery.code || fromFragment.code || fromQuery.token_hash || fromFragment.token_hash) {
-      return null;
-    }
-    return { kind: "tokens", accessToken, refreshToken, type };
+  // Session tokens in a link (fragment or query) are bearer credentials
+  // any app/browser history can harvest: rejected outright, exactly as
+  // in Expo. Only PKCE code and token_hash links are consumed; invite
+  // and recovery templates must generate token_hash links.
+  if (
+    fromFragment.access_token ||
+    fromFragment.refresh_token ||
+    fromQuery.access_token ||
+    fromQuery.refresh_token ||
+    fromFragment.code
+  ) {
+    return null;
   }
-  if (fromQuery.access_token || fromQuery.refresh_token || fromFragment.code) return null;
   const code = credentialValue(fromQuery.code, 512);
   if (fromQuery.code) {
     if (!code || fromQuery.token_hash || fromFragment.token_hash) return null;

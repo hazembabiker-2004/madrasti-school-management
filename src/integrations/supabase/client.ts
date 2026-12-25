@@ -1,19 +1,8 @@
 import { createClient } from "@supabase/supabase-js";
+
+import { createAuthStorage } from "@/lib/device-security";
 import { assertSupabaseProject, resolveServerSupabaseUrl } from "./project-guard";
 import type { Database } from "./types";
-
-/** Undefined on the server or when the browser blocks storage, so Supabase keeps the session in memory. */
-function safeLocalStorage(): Storage | undefined {
-  if (typeof window === "undefined") return undefined;
-  try {
-    const storage = window.localStorage;
-    // Storage at quota still holds a session to restore, so probe with a read.
-    storage.getItem("__madrasti_storage_probe__");
-    return storage;
-  } catch {
-    return undefined;
-  }
-}
 
 function isNewSupabaseApiKey(value: string): boolean {
   return value.startsWith("sb_publishable_") || value.startsWith("sb_secret_");
@@ -94,7 +83,9 @@ function createSupabaseClient() {
       fetch: createSupabaseFetch(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY),
     },
     auth: {
-      storage: safeLocalStorage(),
+      // localStorage normally; sessionStorage while shared-device mode
+      // is on, so the session dies with the tab (device-security.ts).
+      storage: typeof window === "undefined" ? undefined : createAuthStorage(),
       persistSession: true,
       autoRefreshToken: true,
       // V-01: PKCE for client-requested recovery links, and never

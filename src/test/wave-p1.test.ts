@@ -52,6 +52,85 @@ describe("wave P1: CSV formula injection", () => {
     expect(csv).toContain("'@cmd,0");
     expect(csv).toContain("شعبة أ,1");
   });
+
+  it("covers the full OWASP trigger set, including after skipped characters", () => {
+    const payloads = [
+      "=2+5+cmd|' /C calc'!A0",
+      "+2+5+cmd|' /C calc'!A0",
+      "-2+5+cmd|' /C calc'!A0",
+      "@2+5+cmd|' /C calc'!A0",
+      "|5+5|cmd|' /C calc'!A0",
+      "%0A=cmd|' /C calc'!A0",
+      "\t=2+5",
+      "\r=2+5",
+      "\n=2+5",
+      " =2+5",
+      "   @SUM(A1:A9)",
+      "\u0000=2+5",
+      "\ufeff=2+5",
+      "\u200b+2+5",
+      "\uff1d2+5", // fullwidth ＝
+      "\uff0b2+5", // fullwidth ＋
+      "\uff20SUM(A1:A9)", // fullwidth ＠
+      '=HYPERLINK("https://evil.example","x")',
+      "+249123456789", // phone-shaped string stays text, plus preserved
+      "-3", // numeric-looking string stays text
+    ];
+    const csv = reportCsv(
+      payloads.map((name) => ({ name })),
+      ["name"],
+      new Map([["name", "الاسم"]]),
+    );
+    const lines = csv
+      .replace(/^\ufeff/, "")
+      .trimEnd()
+      .split("\r\n")
+      .slice(1);
+    expect(lines).toHaveLength(payloads.length);
+    for (const line of lines) {
+      // Every payload cell is apostrophe-neutralized (quoted when it
+      // also carries a separator/quote), never a bare formula.
+      const cell = line.startsWith('"') ? line.slice(1) : line;
+      expect(cell.startsWith("'")).toBe(true);
+    }
+    expect(csv).toContain("'+249123456789");
+    expect(csv).toContain("'-3");
+  });
+
+  it("quotes separators so a cell cannot split into a formula cell", () => {
+    const csv = reportCsv(
+      [
+        { name: "أ;ب" },
+        { name: "أ\tب" },
+        { name: 'قال "مرحباً", ثم غادر' },
+        { name: "سطر\nثانٍ" },
+        { name: " محاط بمسافات " },
+        { name: "=أ;ب" },
+      ],
+      ["name"],
+      new Map([["name", "الاسم"]]),
+    );
+    expect(csv).toContain('"أ;ب"');
+    expect(csv).toContain('"أ\tب"');
+    expect(csv).toContain('"قال ""مرحباً"", ثم غادر"');
+    expect(csv).toContain('"سطر\nثانٍ"');
+    expect(csv).toContain('" محاط بمسافات "');
+    expect(csv).toContain('"\'=أ;ب"');
+  });
+
+  it("neutralizes formula-shaped headers too and keeps plain text untouched", () => {
+    const csv = reportCsv(
+      [{ name: "أحمد", note: "طالب مجتهد = ممتاز" }],
+      ["name", "note"],
+      new Map([
+        ["name", "=الاسم"],
+        ["note", "ملاحظة"],
+      ]),
+    );
+    expect(csv).toContain("'=الاسم,ملاحظة");
+    // A trigger that is not at the start is ordinary text.
+    expect(csv).toContain("أحمد,طالب مجتهد = ممتاز");
+  });
 });
 
 describe("wave P1: Arabic search normalization", () => {

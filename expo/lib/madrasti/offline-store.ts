@@ -232,6 +232,30 @@ export async function clearOfflineCacheForUser(userId: string): Promise<void> {
   await cache.clearUser(userId);
 }
 
+/**
+ * Wipe-all sign-out (explicit user choice, e.g. shared/lost device):
+ * delete every offline key on the device -- all users' cached reads,
+ * queued writes and quarantine -- not only the current user's cache.
+ * The caller additionally deletes the per-user encryption keys from
+ * the secure store, crypto-shredding anything a storage delete
+ * missed. Without key enumeration this cannot prove completeness, so
+ * it reports whether enumeration was available.
+ */
+export async function wipeAllOfflineData(): Promise<boolean> {
+  generation += 1;
+  queues.clear();
+  flushInFlight.clear();
+  if (state.scope) sealedUsers.add(state.scope.userId);
+  setState({ pending: 0, failed: 0, corrupt: 0, servingStale: false, staleSince: null });
+  if (!store.getAllKeys) return false;
+  const keys = await store.getAllKeys().catch(() => null);
+  if (!keys) return false;
+  for (const key of keys) {
+    if (key.startsWith("madrasti.offline.v1.")) await store.removeItem(key).catch(() => undefined);
+  }
+  return true;
+}
+
 /** Let api.ts drop its in-memory register keys when a user is wiped. */
 export function registerOfflineClearListener(fn: (userId: string) => void): void {
   clearListeners.add(fn);

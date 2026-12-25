@@ -5,6 +5,7 @@ import {
   createRootRouteWithContext,
   useRouter,
   HeadContent,
+  ScriptOnce,
   Scripts,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
@@ -112,7 +113,10 @@ function RootShell({ children }: { children: ReactNode }) {
   return (
     <html lang="ar" dir="rtl" suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: PREFS_BOOT_SCRIPT }} />
+        {/* ScriptOnce stamps the request CSP nonce and removes itself
+            after running, so production script-src needs no
+            'unsafe-inline' for the pre-paint preference boot. */}
+        <ScriptOnce>{PREFS_BOOT_SCRIPT}</ScriptOnce>
         <HeadContent />
       </head>
       <body>

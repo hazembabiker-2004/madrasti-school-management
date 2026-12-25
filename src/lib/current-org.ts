@@ -1,9 +1,10 @@
 import { create } from "zustand";
 
+import { CURRENT_ORG_CLEARED_EVENT, CURRENT_ORG_KEY } from "@/lib/device-security";
 import { pickCurrentOrg } from "@/lib/org";
 import { useCtx, type Membership } from "@/lib/session";
 
-const STORAGE_KEY = "madrasti.org";
+const STORAGE_KEY = CURRENT_ORG_KEY;
 
 type CurrentOrgStore = {
   storedId: string | null;
@@ -18,6 +19,21 @@ export const useCurrentOrgStore = create<CurrentOrgStore>((set) => ({
     set({ storedId: organizationId });
   },
 }));
+
+// Sign-out (this tab) and sign-out in another tab both forget the
+// remembered organization: the in-memory choice must follow storage,
+// or the next sign-in in this page load would silently reopen the
+// previous person's organization when they share a membership.
+if (typeof window !== "undefined") {
+  window.addEventListener(CURRENT_ORG_CLEARED_EVENT, () => {
+    useCurrentOrgStore.setState({ storedId: null });
+  });
+  window.addEventListener("storage", (event) => {
+    if (event.key === STORAGE_KEY && event.newValue === null) {
+      useCurrentOrgStore.setState({ storedId: null });
+    }
+  });
+}
 
 /**
  * Current organization context: the membership being worked in, every

@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { Eye, EyeOff, KeyRound, ScrollText, ShieldCheck } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Brand } from "@/components/app/Brand";
@@ -14,10 +14,12 @@ import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
 import {
   mayAcceptInvitations,
+  scrubCredentialUrl,
   sessionIdentityTracker,
   validateLogin,
   type LoginErrors,
 } from "@/lib/auth-flow";
+import { isSharedDevice, setSharedDevice } from "@/lib/device-security";
 import { errorKey } from "@/lib/errors";
 import { usePrefs } from "@/lib/prefs";
 
@@ -37,8 +39,23 @@ function LoginPage() {
   const [fieldErrors, setFieldErrors] = useState<LoginErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  // Shared-device choice: server snapshot is off (no storage there),
+  // the client snapshot reads the saved flag after hydration.
+  const savedSharedDevice = useSyncExternalStore(
+    () => () => undefined,
+    isSharedDevice,
+    () => false,
+  );
+  const [sharedDeviceOverride, setSharedDeviceState] = useState<boolean | null>(null);
+  const sharedDevice = sharedDeviceOverride ?? savedSharedDevice;
   // Inert unless Captcha is configured (see src/lib/captcha.ts).
   const captcha = useCaptchaField();
+
+  useEffect(() => {
+    // A credential link belongs on /set-password only; scrub any
+    // token/code that landed here out of the address bar and history.
+    scrubCredentialUrl();
+  }, []);
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -193,6 +210,21 @@ function LoginPage() {
                 </p>
               ) : null}
             </div>
+            <label className="flex cursor-pointer items-start gap-3 text-sm">
+              <input
+                type="checkbox"
+                className="mt-1 size-4 shrink-0 accent-primary"
+                checked={sharedDevice}
+                onChange={(e) => {
+                  setSharedDeviceState(e.target.checked);
+                  setSharedDevice(e.target.checked);
+                }}
+              />
+              <span>
+                <span className="font-medium">{t("auth.sharedDevice")}</span>
+                <span className="block text-muted-foreground">{t("auth.sharedDeviceHint")}</span>
+              </span>
+            </label>
             {captcha.element}
             <Button
               type="submit"

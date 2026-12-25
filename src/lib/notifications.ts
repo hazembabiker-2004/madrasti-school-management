@@ -382,11 +382,28 @@ export function reportTotals(
 
 function csvCell(value: string | number | null | undefined): string {
   const raw = value === null || value === undefined ? "" : String(value);
-  // Spreadsheet formula injection: a name/description starting with a
-  // formula trigger (=, +, -, @, tab, CR) must open as text, not run.
-  // Numeric cells keep their sign so totals stay numbers.
-  const text = typeof value === "string" && /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
-  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  // Spreadsheet formula injection (OWASP CSV Injection cheat sheet):
+  // a text cell must never open as a formula/DDE command. Triggers are
+  // =, +, -, @, | and % — including after leading whitespace/control
+  // characters spreadsheet parsers skip (space, tab, CR, LF, other C0
+  // controls, BOM/zero-width marks) and in fullwidth forms some
+  // parsers normalize. Neutralize with a leading apostrophe, which
+  // Excel/Sheets/LibreOffice render as "text follows" without showing
+  // it. Genuine numeric cells keep their sign so totals stay numbers;
+  // numeric-looking strings (phone numbers like +249…) stay text.
+  let text = raw;
+  if (typeof value === "string") {
+    // eslint-disable-next-line no-control-regex -- C0 controls are the point: parsers skip them
+    const stripped = raw.replace(/^[\s\u0000-\u0020\u007f\ufeff\u200b-\u200f\u202a-\u202e]+/, "");
+    if (/^[=+\-@|%\uff1d\uff0b\uff0d\uff20\uff5c\uff05]/.test(stripped)) {
+      text = `'${stripped}`;
+    }
+  }
+  // RFC 4180 quoting, plus ';' and tab: in semicolon/tab-delimited
+  // locales an unquoted separator would split one cell into two and
+  // could resurrect a formula in the second half. Leading/trailing
+  // spaces are quoted so parsers cannot trim them into a trigger.
+  return /[",\n\r;\t]/.test(text) || text !== text.trim() ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
 /** RFC 4180 CSV with a UTF-8 BOM so Arabic opens correctly in Excel. */

@@ -70,25 +70,19 @@ describe("atomic secure storage", () => {
     expect([...store.data.keys()].filter((k) => k.startsWith("session"))).toEqual([]);
   });
 
-  test("reads the legacy chunk layout once, then replaces it", async () => {
+  test("legacy layout remnants are never read and are swept", async () => {
     const store = memoryStore();
     const value = long("z");
     store.data.set("session.n", "3");
     store.data.set("session.0", value.slice(0, 1800));
     store.data.set("session.1", value.slice(1800, 3600));
     store.data.set("session.2", value.slice(3600));
+    store.data.set("session", "plain-legacy-session");
     const storage = createAtomicStorage(store);
-    expect(await storage.getItem("session")).toBe(value);
-    await storage.setItem("session", long("y"));
-    expect(await storage.getItem("session")).toBe(long("y"));
-    expect(store.data.has("session.n")).toBe(false);
-  });
-
-  test("a torn legacy value reads as null instead of a partial session", async () => {
-    const store = memoryStore();
-    store.data.set("session.n", "2");
-    store.data.set("session.0", "only-half");
-    expect(await createAtomicStorage(store).getItem("session")).toBeNull();
+    // A stale pre-pointer session must not resurrect, with or without
+    // a torn chunk set.
+    expect(await storage.getItem("session")).toBeNull();
+    expect([...store.data.keys()].filter((k) => k.startsWith("session"))).toEqual([]);
   });
 
   test("concurrent writes on one key serialize to a single whole value", async () => {

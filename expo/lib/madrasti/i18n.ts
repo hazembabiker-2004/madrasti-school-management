@@ -8,6 +8,13 @@ const ar = {
   password: "كلمة المرور",
   signIn: "دخول",
   signOut: "تسجيل الخروج",
+  signOutWipeAll: "تسجيل الخروج ومسح بيانات هذا الجهاز",
+  currentPassword: "كلمة المرور الحالية",
+  currentPasswordHint:
+    "أدخل كلمة مرورك الحالية للتأكد أنك صاحب الحساب قبل تغييرها. سيُنهى تسجيل الدخول على كل الأجهزة الأخرى.",
+  passwordChangeReauthFailed: "كلمة المرور الحالية غير صحيحة؛ لم تتغيّر كلمة المرور.",
+  passwordChangedOthersKept:
+    "تغيّرت كلمة المرور، لكن تعذّر إنهاء الجلسات الأخرى. حاول مجدداً أو تواصل مع إدارة المدرسة.",
   invalidEmail: "أدخل بريداً إلكترونياً صحيحاً",
   shortPassword: "كلمة المرور قصيرة جداً",
   loginFailed: "تعذّر تسجيل الدخول. تحقق من البيانات وحاول مجدداً.",
@@ -270,6 +277,13 @@ const en: Record<MessageKey, string> = {
   password: "Password",
   signIn: "Sign in",
   signOut: "Sign out",
+  signOutWipeAll: "Sign out and erase this device's data",
+  currentPassword: "Current password",
+  currentPasswordHint:
+    "Enter your current password to confirm this is your account before changing it. Sign-in on every other device will be ended.",
+  passwordChangeReauthFailed: "The current password is incorrect; the password was not changed.",
+  passwordChangedOthersKept:
+    "The password changed, but other sessions could not be ended. Try again or contact the school administration.",
   invalidEmail: "Enter a valid email address",
   shortPassword: "Password is too short",
   loginFailed: "Sign-in failed. Check your details and try again.",

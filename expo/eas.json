@@ -26,24 +26,26 @@
       "environment": "production"
     },
     "lite": {
-      "extends": "preview",
+      "extends": "production",
       "env": {
         "EXPO_PUBLIC_MADRASTI_VARIANT": "lite"
       },
       "android": {
         "buildType": "apk",
         "gradleCommand": ":app:assembleRelease -Pandroid.minSdkVersion=26 -PreactNativeArchitectures=armeabi-v7a,arm64-v8a -Pandroid.enableShrinkResourcesInReleaseBuilds=true"
-      }
+      },
+      "autoIncrement": true
     },
     "modern": {
-      "extends": "preview",
+      "extends": "production",
       "env": {
         "EXPO_PUBLIC_MADRASTI_VARIANT": "modern"
       },
       "android": {
         "buildType": "apk",
         "gradleCommand": ":app:assembleRelease -Pandroid.minSdkVersion=30 -PreactNativeArchitectures=arm64-v8a -Pandroid.enableShrinkResourcesInReleaseBuilds=true"
-      }
+      },
+      "autoIncrement": true
     }
   },
   "cli": {

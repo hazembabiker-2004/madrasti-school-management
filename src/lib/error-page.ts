@@ -1,4 +1,6 @@
-// Last-resort server error page: no bundle, no fonts, no i18n runtime, so
+// Last-resort server error page: no bundle, no fonts, no i18n runtime and
+// no inline script or event handler (production CSP refuses both; the
+// retry action is a plain same-URL anchor), so
 // it carries the «دفتر المدرسة» identity by hand — paper ground, ink text,
 // ledger margin at the start edge, brass double rule, chalkboard-green
 // action — and speaks Arabic first, like the rest of the product.
@@ -25,7 +27,7 @@ export function renderErrorPage(): string {
       <h1>لم تُحمَّل الصفحة</h1>
       <p>حدث خلل من جهتنا. جرّب التحديث أو عد إلى الصفحة الرئيسية.</p>
       <div class="actions">
-        <button class="primary" onclick="location.reload()">حاول مرة أخرى</button>
+        <a class="primary" href="">حاول مرة أخرى</a>
         <a class="secondary" href="/">العودة إلى الرئيسية</a>
       </div>
     </div>

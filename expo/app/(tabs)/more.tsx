@@ -54,6 +54,11 @@ export default function MoreScreen() {
           tone="ghost"
           onPress={() => void signOut().then(() => router.replace("/login"))}
         />
+        <Btn
+          label={t(locale, "signOutWipeAll")}
+          tone="ghost"
+          onPress={() => void signOut({ wipeAll: true }).then(() => router.replace("/login"))}
+        />
       </Card>
     </Screen>
   );

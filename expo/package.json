@@ -10,7 +10,7 @@
     "ios": "expo start --ios",
     "lint": "oxlint",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.web.json",
-    "test": "bun test lib/madrasti/logic.test.ts lib/madrasti/offline.test.ts lib/madrasti/secure-storage.test.ts lib/madrasti/encrypted-store.test.ts lib/madrasti/integrity.test.ts lib/madrasti/hardening.test.ts lib/madrasti/sqlite-store.test.ts lib/madrasti/screens.test.tsx lib/variant.test.ts",
+    "test": "bun test lib/madrasti/logic.test.ts lib/madrasti/offline.test.ts lib/madrasti/secure-storage.test.ts lib/madrasti/encrypted-store.test.ts lib/madrasti/integrity.test.ts lib/madrasti/hardening.test.ts lib/madrasti/sqlite-store.test.ts lib/madrasti/security.test.ts lib/madrasti/screens.test.tsx lib/variant.test.ts",
     "icon": "node scripts/generate-icon.mjs",
     "eas-build-pre-install": "node scripts/generate-icon.mjs"
   },
