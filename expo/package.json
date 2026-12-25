@@ -10,7 +10,7 @@
     "ios": "expo start --ios",
     "lint": "oxlint",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.web.json",
-    "test": "bun test lib/madrasti/logic.test.ts lib/madrasti/offline.test.ts lib/madrasti/secure-storage.test.ts lib/madrasti/encrypted-store.test.ts lib/madrasti/integrity.test.ts lib/madrasti/hardening.test.ts lib/madrasti/screens.test.tsx lib/variant.test.ts",
+    "test": "bun test lib/madrasti/logic.test.ts lib/madrasti/offline.test.ts lib/madrasti/secure-storage.test.ts lib/madrasti/encrypted-store.test.ts lib/madrasti/integrity.test.ts lib/madrasti/hardening.test.ts lib/madrasti/sqlite-store.test.ts lib/madrasti/screens.test.tsx lib/variant.test.ts",
     "icon": "node scripts/generate-icon.mjs",
     "eas-build-pre-install": "node scripts/generate-icon.mjs"
   },
@@ -42,6 +42,7 @@
     "expo-quick-actions": "6.0.2",
     "expo-router": "~58.1.0",
     "expo-secure-store": "~58.0.2",
+    "expo-sqlite": "~58.0.0",
     "expo-status-bar": "~58.0.6",
     "expo-symbols": "~58.0.5",
     "expo-system-ui": "~58.0.7",

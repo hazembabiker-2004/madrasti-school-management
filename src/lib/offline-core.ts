@@ -28,6 +28,8 @@ export interface KeyValueStore {
   set(key: string, value: string): void;
   remove(key: string): void;
   keys(): string[];
+  /** Resolves once async hydration (IndexedDB) has merged in. */
+  whenReady?: Promise<void>;
 }
 
 /** In-memory store for tests and for environments without localStorage. */
@@ -100,7 +102,7 @@ export const OFFLINE_PREFIX = "madrasti.offline.v1";
 export const MAX_READ_ENTRY_BYTES = 512 * 1024;
 export const MAX_READ_TOTAL_BYTES = 2 * 1024 * 1024;
 /** No read copy may claim a lifetime longer than this, forged or not. */
-export const MAX_READ_TTL_MS = 24 * 60 * 60 * 1000;
+export const MAX_READ_TTL_MS = 8 * 24 * 60 * 60 * 1000;
 /** Queue budgets per user+org: entries and UTF-8 bytes. Overflow is visible. */
 export const MAX_QUEUE_ENTRIES = 50;
 export const MAX_QUEUE_BYTES = 1024 * 1024;
@@ -108,7 +110,7 @@ export const MAX_MARKS_PER_ENTRY = 1000;
 /** Quarantined corrupt payloads kept per user+org for explicit recovery. */
 export const MAX_QUARANTINE_BYTES = 1024 * 1024;
 /** Automatic retries before an entry parks as `failed` (never deleted). */
-export const MAX_SYNC_ATTEMPTS = 8;
+export const MAX_SYNC_ATTEMPTS = 24;
 /** Clock-skew allowance when sanity-checking stored timestamps. */
 const CLOCK_SKEW_MS = 5 * 60 * 1000;
 
@@ -820,10 +822,11 @@ export function enqueueEntries(
   return next;
 }
 
-/** Exponential backoff: 5s, 10s, 20s, … capped at 5 minutes. */
+/** Exponential backoff: 5s, 10s, 20s, … capped at 30 minutes, so a
+ * queue survives days of disconnection before parking as `failed`. */
 export function backoffMs(attempts: number): number {
   const exponent = Math.max(0, Math.min(attempts - 1, 10));
-  return Math.min(5_000 * 2 ** exponent, 300_000);
+  return Math.min(5_000 * 2 ** exponent, 1_800_000);
 }
 
 /**

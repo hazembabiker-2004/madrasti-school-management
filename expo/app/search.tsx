@@ -62,7 +62,13 @@ export default function SearchScreen() {
       {query.trim().length < 2 ? (
         <StateView locale={locale} kind="empty" message={t(locale, "searchShort")} />
       ) : null}
-      {loading ? <StateView locale={locale} kind="loading" /> : null}
+      {loading ? (
+        <StateView
+          locale={locale}
+          kind="loading"
+          orgName={org ? (locale === "ar" ? org.name : (org.name_en ?? org.name)) : undefined}
+        />
+      ) : null}
       {error ? <StateView locale={locale} kind="error" /> : null}
       {!loading && query.trim().length >= 2 && hits.length === 0 && !error ? (
         <StateView locale={locale} kind="empty" />

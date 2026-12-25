@@ -308,7 +308,23 @@ function Dashboard({
         overdue_students: number;
       }
     | undefined;
-  if (!s || s.invoice_count === 0) return <EmptyState title={t("finance.noData")} />;
+  // A summary without its numeric fields is no summary: never render
+  // NaN/undefined money figures while data is incomplete.
+  if (
+    !s ||
+    s.invoice_count === 0 ||
+    ![
+      s.invoiced_total,
+      s.collected_total,
+      s.outstanding_total,
+      s.overdue_total,
+      s.discount_total,
+      s.invoice_count,
+      s.paid_count,
+      s.overdue_students,
+    ].every((value) => Number.isFinite(value))
+  )
+    return <EmptyState title={t("finance.noData")} />;
   const rate = collectionRate(s);
   // Real monthly collection series (completed payments only). Months with
   // no collection between the first and last payment month are real zeros,

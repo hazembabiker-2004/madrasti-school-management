@@ -12,6 +12,7 @@ import { useEffect, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import appCss from "../styles.css?url";
+import { DaftarMascot } from "@/components/app/MosaicWelcome";
 import { Button } from "@/components/ui/button";
 import "@/lib/i18n";
 import { usePrefs } from "@/lib/prefs";
@@ -21,8 +22,9 @@ function NotFoundComponent() {
   const { t } = useTranslation();
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
-      <div className="max-w-md text-center">
-        <h1 className="text-7xl font-bold text-foreground">404</h1>
+      <div className="notebook-surface ledger-margin max-w-md px-8 py-8 text-center">
+        <DaftarMascot className="mx-auto size-20" />
+        <h1 className="mt-2 text-5xl font-bold text-foreground">404</h1>
         <h2 className="mt-4 text-xl font-semibold text-foreground">{t("errors.notFoundTitle")}</h2>
         <p className="mt-2 text-sm leading-6 text-muted-foreground">{t("errors.notFoundBody")}</p>
         <Button asChild className="mt-6">
@@ -41,8 +43,9 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
   }, [error]);
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
-      <div className="max-w-md text-center">
-        <h1 className="text-xl font-semibold text-foreground">{t("errors.pageErrorTitle")}</h1>
+      <div className="notebook-surface ledger-margin max-w-md px-8 py-8 text-center">
+        <DaftarMascot className="mx-auto size-20" />
+        <h1 className="mt-2 text-xl font-semibold text-foreground">{t("errors.pageErrorTitle")}</h1>
         <p className="mt-2 text-sm leading-6 text-muted-foreground">{t("errors.pageErrorBody")}</p>
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           <Button

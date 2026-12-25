@@ -4,6 +4,7 @@ export const en = {
     appName: "Madrasti",
     tagline: "School management platform",
     loading: "Loading…",
+    welcomeMosaic: "Welcome to",
     retry: "Try again",
     goHome: "Go home",
     signOut: "Sign out",
@@ -212,6 +213,8 @@ export const en = {
   dashboard: {
     title: "Dashboard",
     welcome: "Hello, {{name}}",
+    welcomeHint:
+      "Your school register is ready: attendance, timetable, results and notices in one place.",
     subtitle: "This is your current account context as the database sees it.",
     account: "Account",
     email: "Email",

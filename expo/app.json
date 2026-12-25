@@ -41,7 +41,8 @@
           "color": "#175c3a"
         }
       ],
-      "./plugins/with-madrasti-hardening"
+      "./plugins/with-madrasti-hardening",
+      "expo-sqlite"
     ],
     "android": {
       "package": "app.madrasti.school",

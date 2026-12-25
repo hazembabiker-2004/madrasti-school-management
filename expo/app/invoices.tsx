@@ -50,11 +50,18 @@ export default function InvoicesScreen() {
 
   return (
     <Screen locale={locale} title={t(locale, "invoices")}>
-      {state.loading ? <StateView locale={locale} kind="loading" /> : null}
+      {state.loading ? (
+        <StateView
+          locale={locale}
+          kind="loading"
+          orgName={org ? (locale === "ar" ? org.name : (org.name_en ?? org.name)) : undefined}
+        />
+      ) : null}
       {state.error ? <StateView locale={locale} kind="error" onRetry={state.reload} /> : null}
       {state.data ? (
         <>
-          <View style={[dir.row, { gap: 12, flexWrap: "wrap" }]}>
+          {/* دفتر الرسوم: one divided index strip, never floating KPI cards. */}
+          <Card>
             {(
               [
                 ["billed", totals.billed],
@@ -62,15 +69,34 @@ export default function InvoicesScreen() {
                 ["outstanding", totals.outstanding],
                 ["overdue", totals.overdueAmount],
               ] as const
-            ).map(([key, amount]) => (
-              <Card key={key}>
-                <Text style={[styles.figure, dir.align]}>
+            ).map(([key, amount], index) => (
+              <View
+                key={key}
+                style={[
+                  dir.row,
+                  {
+                    justifyContent: "space-between",
+                    alignItems: "baseline",
+                    paddingVertical: 8,
+                    borderTopWidth: index === 0 ? 0 : 1,
+                    borderTopColor: colors.border,
+                  },
+                ]}
+              >
+                <Text style={[styles.muted, dir.align]}>{t(locale, key)}</Text>
+                <Text
+                  style={[
+                    styles.strong,
+                    dir.align,
+                    { fontVariant: ["tabular-nums"] },
+                    key === "overdue" && amount > 0 ? { color: colors.stamp } : null,
+                  ]}
+                >
                   {formatMoney(amount, currency, locale)}
                 </Text>
-                <Text style={[styles.muted, dir.align]}>{t(locale, key)}</Text>
-              </Card>
+              </View>
             ))}
-          </View>
+          </Card>
           {invoices.length === 0 ? <StateView locale={locale} kind="empty" /> : null}
           {invoices.map((invoice) => {
             const overdue = isOverdue(invoice, today);
@@ -82,7 +108,23 @@ export default function InvoicesScreen() {
                     {state.data?.names.get(invoice.student_id) ?? invoice.student_id.slice(0, 8)}
                   </Text>
                   <Text
-                    style={{ color: overdue ? colors.absent : colors.muted, fontWeight: "700" }}
+                    style={[
+                      {
+                        color: overdue ? colors.stamp : colors.muted,
+                        fontWeight: "700",
+                        fontFamily: styles.strong.fontFamily,
+                      },
+                      overdue
+                        ? {
+                            borderWidth: 1.5,
+                            borderColor: colors.stamp,
+                            borderRadius: 6,
+                            paddingHorizontal: 6,
+                            paddingVertical: 1,
+                            overflow: "hidden",
+                          }
+                        : null,
+                    ]}
                   >
                     {overdue
                       ? t(locale, "overdue")

@@ -14,6 +14,7 @@ import {
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
+import { WelcomeMosaic } from "@/components/app/MosaicWelcome";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
@@ -173,12 +174,15 @@ export function LoadingState({
   className,
   variant = "cards",
   rows = 5,
+  orgName,
 }: {
   label?: string | undefined;
   className?: string | undefined;
   /** Match the layout that will replace this placeholder. */
   variant?: LoadingVariant | undefined;
   rows?: number | undefined;
+  /** Organization name for the mosaic greeting; defaults to the known session org. */
+  orgName?: string | undefined;
 }) {
   const { t } = useTranslation();
   return (
@@ -188,10 +192,17 @@ export function LoadingState({
       aria-live="polite"
       aria-busy="true"
     >
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
+      {/* Every wait is greeted the same way: دفتر waves while the
+          organization name assembles as mosaic, then the data lands. */}
+      <WelcomeMosaic
+        compact
+        {...(orgName ? { orgName } : {})}
+        greeting={t("common.welcomeMosaic")}
+        hint={label ?? t("common.loading")}
+      />
+      <span className="sr-only">
         <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden />
-        {label ?? t("common.loading")}
-      </div>
+      </span>
       <div aria-hidden>
         {variant === "table" ? (
           <TableSkeleton rows={rows} />

@@ -121,7 +121,13 @@ export default function TimetableScreen() {
 
   return (
     <Screen locale={locale} title={t(locale, "timetable")}>
-      {state.loading ? <StateView locale={locale} kind="loading" /> : null}
+      {state.loading ? (
+        <StateView
+          locale={locale}
+          kind="loading"
+          orgName={org ? (locale === "ar" ? org.name : (org.name_en ?? org.name)) : undefined}
+        />
+      ) : null}
       {state.error ? <StateView locale={locale} kind="error" onRetry={state.reload} /> : null}
       {state.data && !state.data.term ? (
         <StateView locale={locale} kind="empty" message={t(locale, "noTerm")} />

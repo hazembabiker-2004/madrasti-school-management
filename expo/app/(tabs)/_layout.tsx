@@ -134,6 +134,7 @@ export default function TabsLayout() {
         options={{
           title: t(locale, "notifications"),
           tabBarBadge: unread > 0 ? unread : undefined,
+          tabBarBadgeStyle: { backgroundColor: colors.stamp, color: colors.onPrimary },
           tabBarIcon: ({ color }) => <TabIcon kind="notices" color={color} />,
         }}
       />

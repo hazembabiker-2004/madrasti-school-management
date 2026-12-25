@@ -5,6 +5,7 @@ import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Brand } from "@/components/app/Brand";
+import { DaftarMascot } from "@/components/app/MosaicWelcome";
 import { useCaptchaField } from "@/components/app/CaptchaField";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -94,7 +95,10 @@ function LoginPage() {
   return (
     <main className="grid min-h-screen lg:grid-cols-[1.05fr_1fr]">
       <section className="relative hidden overflow-hidden bg-sidebar text-sidebar-foreground lg:flex lg:flex-col lg:justify-between lg:p-12">
-        <Brand />
+        <div className="flex items-center gap-4">
+          <Brand />
+          <DaftarMascot className="size-20" />
+        </div>
         <div className="max-w-lg">
           <h2 className="text-4xl font-bold leading-snug">{t("auth.panelTitle")}</h2>
           <p className="mt-4 leading-8 opacity-80">{t("auth.panelBody")}</p>
@@ -116,6 +120,7 @@ function LoginPage() {
         <div className="w-full max-w-md">
           <div className="mb-8 flex items-center justify-between lg:hidden">
             <Brand />
+            <DaftarMascot className="size-14" />
           </div>
           <div className="mb-6 flex items-start justify-between gap-4">
             <div>

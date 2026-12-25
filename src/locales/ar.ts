@@ -4,6 +4,7 @@ export const ar = {
     appName: "مدرستي",
     tagline: "منصة إدارة المدارس",
     loading: "جارٍ التحميل…",
+    welcomeMosaic: "أهلاً بك في",
     retry: "حاول مرة أخرى",
     goHome: "العودة إلى الرئيسية",
     signOut: "تسجيل الخروج",
@@ -203,6 +204,7 @@ export const ar = {
   dashboard: {
     title: "لوحة البداية",
     welcome: "أهلاً، {{name}}",
+    welcomeHint: "دفتر مدرستك جاهز: حضورك وجدولك ونتائجك وإشعاراتك في مكان واحد.",
     subtitle: "هذا سياق حسابك الحالي كما تراه قاعدة البيانات.",
     account: "الحساب",
     email: "البريد",

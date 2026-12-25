@@ -9,6 +9,7 @@ import {
   type AttentionItem,
   type QuickAction,
 } from "@/components/app/dashboard-ui";
+import { WelcomeMosaic } from "@/components/app/MosaicWelcome";
 import { RequireAuth } from "@/components/app/RequireAuth";
 import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
 import { Badge } from "@/components/ui/badge";
@@ -68,6 +69,12 @@ function DashboardPage() {
         <ErrorState title={t("dashboard.contextError")} onRetry={() => void ctx.refetch()} />
       ) : (
         <div className="space-y-6">
+          {/* Welcome sheet: دفتر greets the person, the organization name
+              assembles as mosaic, then their data follows below. */}
+          <WelcomeMosaic
+            greeting={name ? t("dashboard.welcome", { name }) : t("common.welcomeMosaic")}
+            hint={t("dashboard.welcomeHint")}
+          />
           <AttentionQueue
             title={t("dashboard.needsAttention")}
             items={
