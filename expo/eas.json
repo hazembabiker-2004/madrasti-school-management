@@ -1,23 +1,55 @@
 {
   "build": {
     "development": {
-      "android": { "buildType": "apk" },
+      "android": {
+        "buildType": "apk"
+      },
       "developmentClient": true,
       "distribution": "internal",
       "environment": "development",
-      "ios": { "simulator": false }
+      "ios": {
+        "simulator": false
+      }
     },
     "preview": {
-      "android": { "buildType": "apk" },
+      "android": {
+        "buildType": "apk"
+      },
       "distribution": "internal",
       "environment": "preview"
     },
     "production": {
-      "android": { "buildType": "app-bundle" },
+      "android": {
+        "buildType": "app-bundle"
+      },
       "autoIncrement": true,
       "environment": "production"
+    },
+    "lite": {
+      "extends": "preview",
+      "env": {
+        "EXPO_PUBLIC_MADRASTI_VARIANT": "lite"
+      },
+      "android": {
+        "buildType": "apk",
+        "gradleCommand": ":app:assembleRelease -Pandroid.minSdkVersion=26 -PreactNativeArchitectures=armeabi-v7a,arm64-v8a -Pandroid.enableShrinkResourcesInReleaseBuilds=true"
+      }
+    },
+    "modern": {
+      "extends": "preview",
+      "env": {
+        "EXPO_PUBLIC_MADRASTI_VARIANT": "modern"
+      },
+      "android": {
+        "buildType": "apk",
+        "gradleCommand": ":app:assembleRelease -Pandroid.minSdkVersion=30 -PreactNativeArchitectures=arm64-v8a -Pandroid.enableShrinkResourcesInReleaseBuilds=true"
+      }
     }
   },
-  "cli": { "appVersionSource": "remote" },
-  "submit": { "production": {} }
+  "cli": {
+    "appVersionSource": "remote"
+  },
+  "submit": {
+    "production": {}
+  }
 }

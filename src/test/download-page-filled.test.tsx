@@ -1,0 +1,62 @@
+// Download page in its published state (g-tech §6-9): with both
+// variants filled from one measured build, the page must show both
+// https download buttons with size, version and both SHA-256
+// fingerprints (file + signing certificate). The real
+// ANDROID_DOWNLOADS stay null; only this test's module mock is filled.
+import { render, screen } from "@testing-library/react";
+import type { ComponentType, ReactNode } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@tanstack/react-router", () => ({
+  createFileRoute: (path: string) => (options: unknown) => ({ options, path }),
+  Link: ({ to, children, ...rest }: { to?: string; children?: ReactNode }) => (
+    <a href={typeof to === "string" ? to : "#"} {...rest}>
+      {children}
+    </a>
+  ),
+}));
+
+vi.mock("@/lib/downloads", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/downloads")>();
+  const filled = (variant: "lite" | "modern", minAndroid: string) => ({
+    variant,
+    url: `https://example.invalid/madrasti-${variant}.apk`,
+    sizeMiB: variant === "lite" ? 42.5 : 38.1,
+    sha256: "a".repeat(64),
+    signingCertSha256: "b".repeat(64),
+    minAndroid,
+    version: "1.0.0",
+  });
+  return { ...actual, ANDROID_DOWNLOADS: [filled("lite", "8.0"), filled("modern", "11")] };
+});
+
+import i18n from "@/lib/i18n";
+import { Route as DownloadRoute } from "@/routes/download";
+
+function pageComponent(route: { path: string; options: unknown }): ComponentType {
+  const options = route.options as { component?: unknown };
+  if (typeof options.component !== "function") throw new Error(`${route.path} has no component`);
+  return options.component as ComponentType;
+}
+
+describe("download page with both variants published", () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage("ar");
+  });
+
+  it("shows both https buttons, sizes, version and both fingerprints", () => {
+    const Page = pageComponent(DownloadRoute);
+    const { container } = render(<Page />);
+    const links = container.querySelectorAll("a[download]");
+    expect(links).toHaveLength(2);
+    expect(links[0]?.getAttribute("href")).toBe("https://example.invalid/madrasti-lite.apk");
+    expect(links[1]?.getAttribute("href")).toBe("https://example.invalid/madrasti-modern.apk");
+    expect(screen.queryByText("قيد التجهيز")).toBeNull();
+    expect(screen.getByText(/42\.5 MiB/)).toBeInTheDocument();
+    expect(screen.getByText(/38\.1 MiB/)).toBeInTheDocument();
+    expect(screen.getAllByText("1.0.0")).toHaveLength(2);
+    expect(screen.getAllByText("a".repeat(64))).toHaveLength(2);
+    expect(screen.getAllByText("b".repeat(64))).toHaveLength(2);
+    expect(screen.getByText("بصمة شهادة التوقيع SHA-256")).toBeInTheDocument();
+  });
+});

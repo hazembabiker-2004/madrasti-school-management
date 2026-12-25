@@ -1,4 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+
+import { performanceProfile } from "@/lib/variant";
 import { createElement, useEffect, useState, useSyncExternalStore } from "react";
 import { AccessibilityInfo, Platform, type ScrollViewProps, Settings } from "react-native";
 import { usePanGesture } from "react-native-gesture-handler";
@@ -15,8 +17,16 @@ import {
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 
-/** Spring durations in ms (Reanimated's perceptual `duration`), by how far the thing travels. */
-export const tempo = { press: 240, card: 400, screen: 550 } as const;
+/**
+ * Spring durations in ms (Reanimated's perceptual `duration`), by how far the thing travels.
+ * The lite build (older/weaker phones) shortens decorative motion via its performance profile.
+ */
+const scale = performanceProfile.animationDurationScale;
+export const tempo = {
+  press: Math.round(240 * scale),
+  card: Math.round(400 * scale),
+  screen: Math.round(550 * scale),
+} as const;
 
 // null until the system answers; Reanimated's launch-time value stands in until then.
 let reduceMotion: boolean | null = null;
