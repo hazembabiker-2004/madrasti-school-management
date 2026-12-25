@@ -4432,6 +4432,10 @@ export type Database = {
         }
         Returns: undefined
       }
+      list_my_invitations: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
       log_activity: {
         Args: {
           _activity: string
@@ -4758,6 +4762,13 @@ export type Database = {
           _org: string
         }
         Returns: boolean
+      }
+      respond_to_invitation: {
+        Args: {
+          _accept: boolean
+          _membership: string
+        }
+        Returns: string
       }
       require_finance_feature: {
         Args: {

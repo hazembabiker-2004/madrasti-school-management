@@ -2,6 +2,7 @@ import { queryOptions } from "@tanstack/react-query";
 
 import { supabase } from "@/integrations/supabase/client";
 import type { Database, Tables } from "@/integrations/supabase/types";
+import type { InviteDelivery } from "@/lib/invitations";
 import { fetchAllRows } from "@/lib/pagination";
 import { unwrap } from "@/lib/session";
 import { buildRolePermissions, type InviteInput, type RoleInput } from "@/lib/users";
@@ -232,7 +233,14 @@ type InviteMemberArgs = Omit<InviteMemberGeneratedArgs, "_role_id" | "_branch_id
   _branch_id: string | null;
 };
 
-export async function inviteMember(orgId: string, input: InviteInput) {
+/**
+ * Creates the invited membership only. The browser holds no privileged server key
+ * secret and there is no server Auth-invite endpoint yet, so this cannot
+ * create the invitee's Auth account or send e-mail — the returned
+ * delivery state says so explicitly and the UI must not claim "sent"
+ * (docs/invitation-consent-and-delivery.md).
+ */
+export async function inviteMember(orgId: string, input: InviteInput): Promise<InviteDelivery> {
   const args: InviteMemberArgs = {
     _org: orgId,
     _full_name: input.fullName.trim(),
@@ -241,7 +249,10 @@ export async function inviteMember(orgId: string, input: InviteInput) {
     _scope_type: input.scopeType,
     _branch_id: input.scopeType === "branch" ? input.branchId : null,
   };
-  return unwrap(await supabase.rpc("invite_member", args as InviteMemberGeneratedArgs)) as string;
+  const membershipId = unwrap(
+    await supabase.rpc("invite_member", args as InviteMemberGeneratedArgs),
+  ) as string;
+  return { membershipId, authAccount: "not_created_by_app", emailDelivery: "not_sent" };
 }
 
 export async function setMembershipStatus(membershipId: string, status: string) {

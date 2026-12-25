@@ -10,6 +10,7 @@ import {
   isLogoPath,
   latestUsage,
   limitState,
+  logoDimensions,
   logoPath,
   selectOrphanLogoPaths,
   parseScopeKey,
@@ -19,6 +20,7 @@ import {
   shortId,
   splitAuditAction,
   validateBranding,
+  validateLogoDimensions,
   validateLogoFile,
   validateManualIdentifier,
   validateScheme,
@@ -290,5 +292,52 @@ describe("branding", () => {
     expect(validateBranding({ primaryColor: "#123456", accentColor: "blue" })).toEqual({
       accentColor: "color",
     });
+  });
+
+  it("bounds free-form branding jsonb on read", () => {
+    const defaults = { primaryColor: "#175c3a", accentColor: "#8a6414" };
+    expect(readBranding(["#123456"])).toEqual(defaults);
+    expect(readBranding("x".repeat(100_000))).toEqual(defaults);
+    const bloated: Record<string, unknown> = { primaryColor: "#123456" };
+    for (let i = 0; i < 40; i += 1) bloated[`k${i}`] = "v".repeat(1000);
+    expect(readBranding(bloated)).toEqual(defaults);
+    expect(readBranding({ primaryColor: `#${"a".repeat(100_000)}` })).toEqual(defaults);
+  });
+
+  it("reads declared logo dimensions and caps pixel bombs", () => {
+    const png = (width: number, height: number) => {
+      const bytes = new Uint8Array(24);
+      bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+      bytes.set([0x49, 0x48, 0x44, 0x52], 12);
+      new DataView(bytes.buffer).setUint32(16, width);
+      new DataView(bytes.buffer).setUint32(20, height);
+      return bytes;
+    };
+    expect(logoDimensions(png(512, 256), "image/png")).toEqual({ width: 512, height: 256 });
+    expect(validateLogoDimensions(logoDimensions(png(512, 256), "image/png"))).toBeNull();
+    // 100k x 100k declared in a 24-byte header: the pixel bomb.
+    expect(validateLogoDimensions(logoDimensions(png(100_000, 100_000), "image/png"))).toBe(
+      "logoDimensions",
+    );
+    expect(validateLogoDimensions(logoDimensions(png(4096, 4097), "image/png"))).toBe(
+      "logoDimensions",
+    );
+    expect(logoDimensions(png(1, 1).slice(0, 12), "image/png")).toBeNull();
+    expect(validateLogoDimensions(null)).toBe("logoDimensions");
+
+    const jpeg = new Uint8Array([
+      0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xc0,
+      0x00, 0x11, 0x08, 0x02, 0x00, 0x04, 0x00, 0x03,
+    ]);
+    expect(logoDimensions(jpeg, "image/jpeg")).toEqual({ width: 1024, height: 512 });
+
+    const webp = new Uint8Array(30);
+    webp.set([0x52, 0x49, 0x46, 0x46], 0);
+    webp.set([0x57, 0x45, 0x42, 0x50], 8);
+    webp.set([0x56, 0x50, 0x38, 0x58], 12); // VP8X
+    webp.set([0xff, 0x0f, 0x00], 24); // width-1 = 4095
+    webp.set([0xff, 0x0f, 0x00], 27); // height-1 = 4095
+    expect(logoDimensions(webp, "image/webp")).toEqual({ width: 4096, height: 4096 });
+    expect(validateLogoDimensions(logoDimensions(webp, "image/webp"))).toBeNull();
   });
 });

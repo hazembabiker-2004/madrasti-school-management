@@ -236,10 +236,11 @@ export async function clearOfflineCacheForUser(userId: string): Promise<void> {
  * Wipe-all sign-out (explicit user choice, e.g. shared/lost device):
  * delete every offline key on the device -- all users' cached reads,
  * queued writes and quarantine -- not only the current user's cache.
- * The caller additionally deletes the per-user encryption keys from
- * the secure store, crypto-shredding anything a storage delete
- * missed. Without key enumeration this cannot prove completeness, so
- * it reports whether enumeration was available.
+ * Per-user keyrings stay in the secure store (SecureStore cannot be
+ * enumerated, and they also seal other users' queues), so this is a
+ * ciphertext wipe, not crypto-shredding. Without key enumeration of
+ * the data store this cannot prove completeness, so it reports
+ * whether enumeration was available.
  */
 export async function wipeAllOfflineData(): Promise<boolean> {
   generation += 1;
@@ -254,6 +255,29 @@ export async function wipeAllOfflineData(): Promise<boolean> {
     if (key.startsWith("madrasti.offline.v1.")) await store.removeItem(key).catch(() => undefined);
   }
   return true;
+}
+
+/**
+ * A fresh server context confirmed the user's active organizations:
+ * purge cached reads of every other organization (removed/suspended),
+ * so a removed org's data cannot be served from cache afterwards.
+ * Returns the purged org ids. Queued writes stay sealed and unflushed
+ * for non-active orgs (session never selects them), never silently
+ * deleted. In-flight reads for a purged current scope are invalidated.
+ */
+export async function purgeRemovedOrgCache(
+  userId: string,
+  activeOrgIds: readonly string[],
+): Promise<string[]> {
+  const purged = await cache.clearOrgsExcept(userId, new Set(activeOrgIds));
+  if (purged.length > 0) {
+    for (const listener of clearListeners) listener(userId);
+    if (state.scope?.userId === userId && purged.includes(state.scope.orgId)) {
+      generation += 1;
+      setState({ servingStale: false, staleSince: null });
+    }
+  }
+  return purged;
 }
 
 /** Let api.ts drop its in-memory register keys when a user is wiped. */

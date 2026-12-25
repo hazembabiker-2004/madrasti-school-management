@@ -235,7 +235,7 @@ export const en = {
     organizations: "Your organizations",
     noOrganizations: "You do not belong to any active organization yet.",
     noOrganizationsHint:
-      "When an organization owner invites this confirmed email, the organization will appear here after sign-in.",
+      "When an organization owner invites this confirmed email, the invitation will appear here for you to explicitly accept or reject; signing in never joins you automatically.",
     needsAttention: "Needs your attention",
     setupNeeded: "The platform has no admin yet — finish setup now.",
     allClearTitle: "Platform setup is complete",
@@ -249,6 +249,26 @@ export const en = {
     openSetup: "Finish platform setup",
     contextError: "Could not read your account context from the database.",
     active: "Active",
+  },
+  invitations: {
+    title: "Pending organization invitations",
+    hint: "Each invitation is a separate decision: accepting one organization never accepts another, and signing in never joins you automatically.",
+    accept: "Accept & join",
+    reject: "Reject invitation",
+    working: "Working…",
+    expires: "Valid until {{date}}",
+    accepted: "You joined “{{name}}”.",
+    rejected: "You rejected the “{{name}}” invitation; its admins can invite you again later.",
+    unavailable:
+      "Explicit invitation acceptance is not enabled on the server yet, and your invitation will not be accepted automatically. Contact the organization admins; the server step is completed before launch.",
+    loadError: "Your pending invitations could not be loaded.",
+    state: {
+      expired: "This invitation has expired (30 days); ask the organization to invite you again.",
+      blocked:
+        "You already have a previous membership in this organization, which blocks accepting; ask its admins to reactivate your membership.",
+      org_inactive:
+        "This organization is not active right now, so its invitation cannot be accepted.",
+    },
   },
   platform: {
     title: "Platform administration",
@@ -331,7 +351,7 @@ export const en = {
     },
     createTitle: "Create a new organization",
     createSubtitle:
-      "The organization is created with its starter roles and subscription, and the owner is invited by email to accept on sign-in.",
+      "The organization is created with its starter roles, subscription and an invited owner membership. The app creates no sign-in account and sends no e-mail today; the owner needs an account with the same confirmed e-mail, then explicitly accepts the invitation from their dashboard.",
     sectionOrganization: "Organization details",
     sectionOwner: "Organization owner",
     sectionSubscription: "Subscription",
@@ -348,7 +368,7 @@ export const en = {
     ownerName: "Owner name",
     ownerEmail: "Owner email (invitation)",
     ownerEmailHint:
-      "The owner accepts the invitation automatically when signing in with this confirmed email.",
+      "The invitation is never accepted automatically: the owner signs in with this confirmed e-mail, then explicitly accepts or rejects the organization invitation from their dashboard. The app does not send e-mail today.",
     plan: "Subscription plan",
     planPlaceholder: "Choose a plan…",
     noPlans: "No active subscription plans. Create a plan in the database first.",
@@ -561,7 +581,7 @@ export const en = {
     invite: "Invite member",
     inviteTitle: "Invite a new member",
     inviteHint:
-      "A person and an invited membership are created; the member accepts automatically by signing in with the same confirmed email.",
+      "Only a person and an invited membership are created: the app does not create a sign-in account or send e-mail today. The invitee needs an account with the same confirmed e-mail, then explicitly accepts or rejects this organization's invitation from their dashboard; signing in never accepts automatically.",
     fullName: "Full name",
     email: "Email (invitation)",
     role: "Role",
@@ -607,12 +627,24 @@ export const en = {
     reactivate: "Reactivate",
     archive: "Archive",
     cancel: "Cancel",
-    create: "Send invitation",
-    creating: "Sending…",
+    create: "Create invitation",
+    creating: "Creating…",
     save: "Save",
     saving: "Saving…",
     confirm: "Yes, continue",
-    invited: "Invitation sent.",
+    invited:
+      "Invited membership created. No e-mail was sent and no sign-in account was created by the app; tell the invitee to sign in with the same confirmed e-mail and accept the invitation from their dashboard.",
+    reissued:
+      "The expired invitation was archived and a new 30-day invitation created. No e-mail was sent and no sign-in account was created by the app.",
+    reissueCreate: "Archive expired & re-invite",
+    existingAlreadyMember:
+      "This e-mail is already a member (active or suspended); no new invitation is needed — manage the membership from the list.",
+    existingInvitedValid:
+      "This e-mail already has a live invitation (valid 30 days from creation); wait for their explicit acceptance or archive it from the list first.",
+    existingInvitedExpired:
+      "This e-mail has an expired invitation blocking a new one. Continuing archives the expired invitation and creates a new one; the app sends no e-mail.",
+    existingArchivedWithAccount:
+      "This e-mail is a former archived member with a linked account; a fresh e-mail invitation could never be claimed. Reactivate the archived membership from the list instead.",
     statusDone: "Member status updated.",
     lastOwnerHint:
       "The organization's last owner cannot be suspended, archived or stripped of the owner role.",
@@ -1011,6 +1043,7 @@ export const en = {
     validation: {
       logoType: "Choose a PNG, JPG or WebP image.",
       logoSize: "The image must be at most 2 MB.",
+      logoDimensions: "The image dimensions are too large; at most 4096x4096 pixels.",
       color: "Enter a color as #RRGGBB.",
     },
   },
@@ -2046,7 +2079,17 @@ export const en = {
   errors: {
     LIMIT_USERS_REACHED:
       "You've reached your plan's user limit. Upgrade the subscription or archive another membership first.",
-    MEMBER_EXISTS: "This email is already a member or invitee of the organization.",
+    MEMBER_EXISTS:
+      "This email is already a member or invitee of the organization; check its state in the members list (an expired invitation is archived, then re-issued).",
+    INVITATION_EXPIRED:
+      "This invitation has expired (30 days); ask the organization to invite you again.",
+    INVITATION_MEMBERSHIP_EXISTS:
+      "You already have a previous membership in this organization, which blocks accepting; ask its admins to reactivate it.",
+    INVITATION_ORG_INACTIVE:
+      "This organization is not active right now, so its invitation cannot be accepted.",
+    INVITATION_CONSENT_REQUIRED:
+      "Invitations are never accepted automatically; explicitly accept or reject each organization invitation from your dashboard.",
+    INVITATION_NOT_FOUND: "This invitation does not exist or is no longer pending.",
     LAST_OWNER: "The organization cannot be left without an owner.",
     CANNOT_CHANGE_SELF: "You cannot change your own membership status.",
     ROLE_EXCEEDS_AUTHORITY: "This role carries permissions beyond yours at this scope.",
@@ -2176,6 +2219,8 @@ export const en = {
     NOTIFICATION_RATE_LIMITED: "Announcement limit reached (30 per hour). Wait, then try again.",
     INVALID_NOTIFICATION_FILTER: "The notification filter is invalid.",
     INVALID_REPORT: "The report type is invalid.",
+    REPORT_EXPORT_INCOMPLETE:
+      "The export was incomplete; no partial file was downloaded. Refresh the report and retry.",
     INVALID_REPORT_RANGE: "The report date range is invalid or wider than five years.",
     ACADEMIC_TERM_CLOSED: "The academic term is closed; this change cannot be made in it.",
     SECTION_REQUIRED: "Pick a section before enrolling the student; enrollment requires a section.",
@@ -2194,6 +2239,9 @@ export const en = {
     FEATURE_NOT_FOUND: "That feature does not exist or is not available.",
     HOMEROOM_BRANCH_MISMATCH: "The homeroom teacher does not belong to the section's branch.",
     INVALID_ACTIVITY: "The audit activity details are invalid.",
+    ACTIVITY_RATE_LIMITED: "Activity logging limit reached (120 per hour). Wait and try again.",
+    DEVICE_LIMIT_REACHED: "Registered device limit reached (10). Remove an old device first.",
+    INVALID_DEVICE: "The device details are invalid.",
     INVALID_CONTACT: "The contact details are invalid.",
     INVALID_COUNTRY: "That country code is not valid.",
     INVALID_CURRENCY: "That currency code is not valid.",
@@ -2234,6 +2282,8 @@ export const en = {
     LOGO_TYPE_INVALID: "Choose a valid PNG, JPG, or WebP image.",
     LOGO_SIZE_INVALID: "The image must not exceed 2 MiB.",
     LOGO_PATH_INVALID: "The logo path is invalid.",
+    LOGO_DIMENSIONS_INVALID: "The logo dimensions are too large or invalid.",
+    BRANDING_INVALID: "The branding colours are invalid.",
     ALREADY_CLAIMED: "A platform admin has already been assigned.",
     SETUP_NOT_CONFIGURED:
       "Platform setup is not configured yet; the operator must allowlist the admin email first.",

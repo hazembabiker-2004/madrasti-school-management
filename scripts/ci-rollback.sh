@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Automated rollback rehearsal (بقايا #26/#39, adapted to the unified
-# stack through 20261224150000): applies ci_bootstrap + every migration
+# stack through 20261225160000): applies ci_bootstrap + every migration
 # to a throwaway local Postgres, runs every pinned SQL suite, exercises
 # the rollback guards (missing confirm flag, out-of-order, missing
 # security-regression flag), rolls back in strict reverse order
-# (21 -> 20 -> 19 -> 18 -> 17 -> 16 -> 15 -> 14 -> 13 -> 12 -> 11 -> 10c -> 10b -> 10 -> 09 ->
-# 08 -> 07 -> 06) to the phase-01 baseline, re-applies 06..150000, and runs the
+# (22 -> 21 -> 20 -> 19 -> 18 -> 17 -> 16 -> 15 -> 14 -> 13 -> 12 -> 11 -> 10c -> 10b -> 10 -> 09 ->
+# 08 -> 07 -> 06) to the phase-01 baseline, re-applies 06..160000, and runs the
 # suites again. The public-schema fingerprint after re-apply must equal
 # the fingerprint before rollback, so a rollback that silently leaves
 # (or a re-apply that silently loses) a table/function/policy/trigger
@@ -232,7 +232,7 @@ run_step "migration history table" -c \
   "create schema if not exists supabase_migrations;
    create table if not exists supabase_migrations.schema_migrations (version text primary key)"
 
-echo "== apply baseline -> 150000"
+echo "== apply baseline -> 160000"
 for migration in supabase/migrations/*.sql; do
   apply_migration "$migration"
 done
@@ -243,6 +243,15 @@ assert_eq "anon table grants after apply" \
 run_suites "after apply"
 
 echo "== rollback guards refuse"
+expect_refusal "22 without confirm flag" "ROLLBACK_NOT_CONFIRMED" \
+  -f supabase/rollback/22_wave324160000_rollback.sql
+expect_refusal "22 without security-regression flag" "ROLLBACK_REFUSED_SECURITY_REGRESSION" \
+  -c "set madrasti.rollback_confirm = 'wave324160000'" \
+  -f supabase/rollback/22_wave324160000_rollback.sql
+expect_refusal "21 out of order" "ROLLBACK_OUT_OF_ORDER" \
+  -c "set madrasti.rollback_confirm = 'advisors150000'" \
+  -c "set madrasti.rollback_allow_security_regression = 'I_UNDERSTAND_THIS_REOPENS_ADVISORS_FK_INDEX_FINDINGS'" \
+  -f supabase/rollback/21_advisors150000_rollback.sql
 expect_refusal "21 without confirm flag" "ROLLBACK_NOT_CONFIRMED" \
   -f supabase/rollback/21_advisors150000_rollback.sql
 expect_refusal "21 without security-regression flag" "ROLLBACK_REFUSED_SECURITY_REGRESSION" \
@@ -292,7 +301,9 @@ expect_refusal "12 out of order" "ROLLBACK_OUT_OF_ORDER" \
   -c "set madrasti.rollback_confirm = 'phase12'" \
   -f supabase/rollback/12_phase12_rollback.sql
 
-echo "== reverse rollback 21 -> 06"
+echo "== reverse rollback 22 -> 06"
+rollback_step 22_wave324160000_rollback.sql 20261225160000 wave324160000 \
+  I_UNDERSTAND_THIS_REOPENS_WAVE324_RBAC_FINDINGS ROLLBACK_WAVE324160000_OK
 rollback_step 21_advisors150000_rollback.sql 20261224150000 advisors150000 \
   I_UNDERSTAND_THIS_REOPENS_ADVISORS_FK_INDEX_FINDINGS ROLLBACK_ADVISORS150000_OK
 rollback_step 20_reports_privacy_export140000_rollback.sql 20261224140000 reports140000 \
@@ -340,7 +351,7 @@ assert_eq "org-assets bucket absent at baseline" \
 assert_eq "migration ledger back to baseline trio" \
   "$(scalar "select count(*) from supabase_migrations.schema_migrations")" "3"
 
-echo "== re-apply 06 -> 150000"
+echo "== re-apply 06 -> 160000"
 for migration in supabase/migrations/*.sql; do
   case "$migration" in
   *_phase01_*)

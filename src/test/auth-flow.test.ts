@@ -238,6 +238,20 @@ describe("set-password links (V-01 strict parsing)", () => {
     expect(parseSetPasswordLink(`${origin}/set-password`)).toBeNull();
   });
 
+  it("rejects magic-link credentials in every shape (invite/recovery only)", () => {
+    // The model is invite/recovery only: a magic link is broader than the
+    // set-password form and must never create or replace a session here.
+    expect(
+      parseSetPasswordLink(`${origin}/set-password#access_token=a&refresh_token=r&type=magiclink`),
+    ).toBeNull();
+    expect(parseSetPasswordLink(`${origin}/set-password?token_hash=h&type=magiclink`)).toBeNull();
+    expect(parseSetPasswordLink(`${origin}/set-password?code=x&type=magiclink`)).toBeNull();
+    expect(
+      parseSetPasswordLink(`${origin}/set-password?token_hash=h&type=email_change`),
+    ).toBeNull();
+    expect(parseSetPasswordLink(`${origin}/set-password?token_hash=h&type=signup`)).toBeNull();
+  });
+
   it("flags credential-shaped URLs for scrubbing, valid or not", () => {
     expect(looksLikeSetPasswordCredential(`${origin}/set-password?code=x`)).toBe(true);
     expect(looksLikeSetPasswordCredential(`${origin}/set-password#access_token=a`)).toBe(true);

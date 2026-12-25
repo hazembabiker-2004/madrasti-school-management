@@ -65,7 +65,7 @@ begin
   perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
   execute 'set local role authenticated';
   if public.has_permission(org_a, 'branches.create') then raise exception 'T3 invited-but-not-accepted member has permissions'; end if; passed := passed + 1;
-  n := public.accept_invitations(); if n <> 1 then raise exception 'T3b owner A accepted % invitations', n; end if; passed := passed + 1;
+  select count(*) into n from (select public.respond_to_invitation((e->>'membership_id')::uuid, true) from jsonb_array_elements(public.list_my_invitations()) e where e->>'state' = 'pending') accepted; if n <> 1 then raise exception 'T3b owner A accepted % invitations', n; end if; passed := passed + 1;
   if not public.has_permission(org_a, 'branches.create') then raise exception 'T3c owner A lacks branches.create'; end if; passed := passed + 1;
   if public.has_permission(org_b, 'branches.view') then raise exception 'T3d owner A has permission in org B'; end if; passed := passed + 1;
 
@@ -84,7 +84,7 @@ begin
   -- ===== 5. Organization isolation: owner B attacks organization A
   perform set_config('request.jwt.claims', json_build_object('sub', ub, 'email', 'owner-b@test.madrasti')::text, true);
   execute 'set local role authenticated';
-  perform public.accept_invitations();
+  perform public.respond_to_invitation((e->>'membership_id')::uuid, true) from jsonb_array_elements(public.list_my_invitations()) e where e->>'state' = 'pending';
   select count(*) into n from public.organizations; if n <> 1 then raise exception 'T5 owner B sees % organizations', n; end if; passed := passed + 1;
   select count(*) into n from public.branches where organization_id = org_a; if n <> 0 then raise exception 'T5b owner B reads branches of A'; end if; passed := passed + 1;
   select count(*) into n from public.persons where organization_id = org_a; if n <> 0 then raise exception 'T5c owner B reads persons of A'; end if; passed := passed + 1;
@@ -127,7 +127,7 @@ begin
   -- ===== 8. Branch scope and privilege escalation: branch manager C (branch A1 only)
   perform set_config('request.jwt.claims', json_build_object('sub', uc, 'email', 'manager-c@test.madrasti')::text, true);
   execute 'set local role authenticated';
-  perform public.accept_invitations();
+  perform public.respond_to_invitation((e->>'membership_id')::uuid, true) from jsonb_array_elements(public.list_my_invitations()) e where e->>'state' = 'pending';
   select count(*) into n from public.branches; if n <> 1 then raise exception 'T8 branch manager sees % branches', n; end if; passed := passed + 1;
   update public.branches set address = 'شارع النيل' where id = br_a1; get diagnostics n = row_count;
   if n <> 1 then raise exception 'T8b branch manager cannot edit own branch'; end if; passed := passed + 1;
@@ -236,7 +236,7 @@ begin
     values (org_a, pe, 'unconfirmed@test.madrasti', 'invited');
     perform set_config('request.jwt.claims', json_build_object('sub', ue, 'email', 'unconfirmed@test.madrasti')::text, true);
     execute 'set local role authenticated';
-    begin perform public.accept_invitations(); ok := false;
+    begin perform public.list_my_invitations(); ok := false;
     exception when others then ok := (sqlerrm = 'EMAIL_NOT_CONFIRMED'); end;
     if not ok then raise exception 'T13b unconfirmed email accepted an invitation'; end if; passed := passed + 1;
     execute 'reset role';
@@ -350,11 +350,11 @@ begin
     mem_g := public.invite_member(org_a, 'مدقق الفرع ج', 'auditor-g@test.madrasti', role_aud_br, 'branch', br_a1);
     execute 'reset role';
     perform set_config('request.jwt.claims', json_build_object('sub', ud, 'email', 'manager-d@test.madrasti')::text, true);
-    execute 'set local role authenticated'; perform public.accept_invitations(); execute 'reset role';
+    execute 'set local role authenticated'; perform public.respond_to_invitation((e->>'membership_id')::uuid, true) from jsonb_array_elements(public.list_my_invitations()) e where e->>'state' = 'pending'; execute 'reset role';
     perform set_config('request.jwt.claims', json_build_object('sub', uf, 'email', 'sec-f@test.madrasti')::text, true);
-    execute 'set local role authenticated'; perform public.accept_invitations(); execute 'reset role';
+    execute 'set local role authenticated'; perform public.respond_to_invitation((e->>'membership_id')::uuid, true) from jsonb_array_elements(public.list_my_invitations()) e where e->>'state' = 'pending'; execute 'reset role';
     perform set_config('request.jwt.claims', json_build_object('sub', ug, 'email', 'auditor-g@test.madrasti')::text, true);
-    execute 'set local role authenticated'; perform public.accept_invitations(); execute 'reset role';
+    execute 'set local role authenticated'; perform public.respond_to_invitation((e->>'membership_id')::uuid, true) from jsonb_array_elements(public.list_my_invitations()) e where e->>'state' = 'pending'; execute 'reset role';
 
     -- 14a. archived branch: update-only actor cannot edit or reactivate it
     perform set_config('request.jwt.claims', json_build_object('sub', uf, 'email', 'sec-f@test.madrasti')::text, true);

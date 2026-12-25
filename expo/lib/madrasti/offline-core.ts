@@ -558,6 +558,72 @@ export function createOfflineCache(
       });
     },
 
+    /**
+     * Drop every cached read of organizations the user is no longer an
+     * active member of (removed/suspended, confirmed by a fresh server
+     * context). The no-org context scope always survives. Returns the
+     * purged organization ids. Queued writes are deliberately untouched:
+     * they stay sealed under their scope and are never flushed for a
+     * non-active org, rather than being silently deleted.
+     */
+    clearOrgsExcept(userId: string, keepOrgIds: ReadonlySet<string>): Promise<string[]> {
+      return serialized(async () => {
+        const keep = new Set([...keepOrgIds, NO_ORG]);
+        const purged = new Set<string>();
+        const prefix = `${PREFIX}.cache.${encodeSegment(userId)}.`;
+        const keys = await allKeys();
+        if (keys) {
+          for (const key of keys) {
+            if (!key.startsWith(prefix)) continue;
+            const orgSegment = key.slice(prefix.length).split(".")[0] as string;
+            if (orgSegment === "__orgs") continue;
+            let orgId: string;
+            try {
+              orgId = decodeURIComponent(orgSegment);
+            } catch {
+              continue;
+            }
+            if (keep.has(orgId)) continue;
+            await store.removeItem(key);
+            purged.add(orgId);
+          }
+        } else {
+          // No enumeration: fall back to the orgs bookkeeping list.
+          let orgs: string[] = [];
+          try {
+            const raw = await store.getItem(orgsKey(userId));
+            const parsed: unknown = raw ? JSON.parse(raw) : [];
+            if (Array.isArray(parsed)) orgs = parsed.filter((o) => typeof o === "string");
+          } catch {
+            orgs = [];
+          }
+          for (const orgId of orgs) {
+            if (keep.has(orgId)) continue;
+            const scope = { userId, orgId };
+            const index = await readIndex(scope);
+            for (const entry of index) await store.removeItem(entryKey(scope, entry.name));
+            await store.removeItem(`${scopeKey(scope)}.__index`);
+            purged.add(orgId);
+          }
+        }
+        if (purged.size > 0) {
+          // Keep the bookkeeping list honest for stores without
+          // enumeration; best effort, enumeration is authoritative.
+          try {
+            const raw = await store.getItem(orgsKey(userId));
+            const parsed: unknown = raw ? JSON.parse(raw) : [];
+            const list = Array.isArray(parsed)
+              ? parsed.filter((o) => typeof o === "string" && keep.has(o))
+              : [];
+            await store.setItem(orgsKey(userId), JSON.stringify(list));
+          } catch {
+            // Ignored: purged entries are already gone.
+          }
+        }
+        return [...purged];
+      });
+    },
+
     /** Drop every cached read of a user, across all their organizations. */
     clearUser(userId: string): Promise<void> {
       return serialized(async () => {

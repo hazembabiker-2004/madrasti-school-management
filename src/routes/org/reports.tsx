@@ -23,6 +23,7 @@ import {
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { errorKey } from "@/lib/errors";
 import {
+  assertCompleteReportExport,
   downloadCsv,
   REPORT_COLUMNS,
   REPORT_KINDS,
@@ -126,6 +127,9 @@ function Reports({ orgId, orgName }: { orgId: string; orgName: string }) {
   };
 
   const exportCsv = async () => {
+    // Guard in the handler too, not only the disabled button.
+    const view = report.data;
+    if (!canExport || !canKind || rangeProblem || !view) return;
     setExporting(true);
     setExportError(null);
     try {
@@ -133,6 +137,8 @@ function Reports({ orgId, orgName }: { orgId: string; orgName: string }) {
       // reports.export; the view rows on screen are never exported
       // directly (g31-05).
       const exported = await exportAdvancedReport(orgId, kind, from, to, branchId);
+      // Never download a partial export as if it were complete.
+      assertCompleteReportExport(view, exported, { kind, from, to });
       const headers = new Map(columns.map((c) => [c, t(`reports.columns.${c}`)]));
       downloadCsv(`madrasti-${kind}-${from}-${to}.csv`, reportCsv(exported.rows, columns, headers));
     } catch (error) {
@@ -226,7 +232,7 @@ function Reports({ orgId, orgName }: { orgId: string; orgName: string }) {
       ) : rows.length === 0 ? (
         <EmptyState title={t("reports.empty")} hint={t("reports.emptyHint")} />
       ) : (
-        <div className="print-landscape space-y-6">
+        <div className={canExport ? "print-landscape space-y-6" : "space-y-6 print:hidden"}>
           <PrintHeader
             title={t(`reports.kinds.${kind}`)}
             subtitle={t("reports.title")}

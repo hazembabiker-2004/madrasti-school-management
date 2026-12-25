@@ -417,6 +417,43 @@ export function reportCsv(
   return `\uFEFF${lines.join("\r\n")}\r\n`;
 }
 
+/**
+ * Fail-closed completeness check for a CSV export: the exported report
+ * must be the report that was asked for (kind + range) and must carry
+ * exactly as many rows as the view of the same parameters. A truncated
+ * or silently filtered export therefore errors instead of downloading
+ * as if complete; if data changed between view and export the caller
+ * retries against a fresh view. Row cells must be scalars of the
+ * declared columns, so a malformed payload cannot smuggle objects
+ * into the CSV.
+ */
+export function assertCompleteReportExport(
+  view: AdvancedReport,
+  exported: AdvancedReport,
+  expected: { kind: ReportKind; from: string; to: string },
+): void {
+  const incomplete = () => {
+    throw new Error("REPORT_EXPORT_INCOMPLETE");
+  };
+  if (
+    exported.kind !== expected.kind ||
+    exported.from !== expected.from ||
+    exported.to !== expected.to ||
+    !Array.isArray(exported.rows) ||
+    exported.rows.length !== view.rows.length
+  )
+    incomplete();
+  const columns = new Set(REPORT_COLUMNS[expected.kind]);
+  for (const row of exported.rows) {
+    if (typeof row !== "object" || row === null || Array.isArray(row)) incomplete();
+    for (const [key, value] of Object.entries(row)) {
+      if (!columns.has(key)) incomplete();
+      if (value !== null && typeof value !== "string" && typeof value !== "number") incomplete();
+      if (typeof value === "number" && !Number.isFinite(value)) incomplete();
+    }
+  }
+}
+
 export function downloadCsv(filename: string, csv: string): void {
   const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
   const anchor = document.createElement("a");

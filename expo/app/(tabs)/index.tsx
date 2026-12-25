@@ -24,22 +24,32 @@ import { useSession } from "@/lib/madrasti/session";
 import { useAsync } from "@/lib/madrasti/use-async";
 
 export default function DashboardScreen() {
-  const { ctx, org, locale, can, error, reload } = useSession();
+  const { ctx, org, locale, can, canAllWithoutDeny, canIn, perms, error, reload } = useSession();
   const dir = rtl(locale);
   const colors = useMadrastiColors();
   const styles = useMadrastiStyles();
   const orgId = org?.organization_id ?? "";
 
+  const canViewTimetable = can("timetable.view");
   const state = useAsync(async () => {
     if (!orgId) return null;
-    const [terms, sections, subjects, unread] = await Promise.all([
+    const unread = await fetchUnreadCount(orgId).catch(() => 0);
+    // Timetable data is fetched only with the permission, and only
+    // the branches the user may view are counted or listed.
+    if (!canViewTimetable) {
+      return { unread, sections: 0, todayLessons: [], today: new Date().getDay() };
+    }
+    const [terms, allSections, subjects] = await Promise.all([
       fetchTerms(orgId),
       fetchSections(orgId),
       fetchSubjects(orgId),
-      fetchUnreadCount(orgId).catch(() => 0),
     ]);
+    const sections = allSections.filter((section) => canIn("timetable.view", section.branch_id));
+    const sectionIds = new Set(sections.map((section) => section.id));
     const term = terms.find((row) => row.status === "active") ?? terms[0];
-    const entries = term ? await fetchTimetable(orgId, term.id) : [];
+    const entries = (term ? await fetchTimetable(orgId, term.id) : []).filter((entry) =>
+      sectionIds.has(entry.class_section_id),
+    );
     const today = new Date().getDay();
     return {
       unread,
@@ -58,7 +68,7 @@ export default function DashboardScreen() {
         })),
       today,
     };
-  }, [orgId]);
+  }, [orgId, canViewTimetable, perms]);
 
   if (!org) {
     return (
@@ -66,7 +76,13 @@ export default function DashboardScreen() {
         <StateView
           locale={locale}
           kind={error ? "error" : "empty"}
-          message={ctx?.needs_setup ? t(locale, "needsSetup") : t(locale, "noOrganization")}
+          message={
+            ctx?.needs_setup
+              ? t(locale, "needsSetup")
+              : (ctx?.memberships.length ?? 0) > 0
+                ? t(locale, "suspended")
+                : t(locale, "noOrganization")
+          }
           onRetry={error ? () => void reload() : undefined}
         />
       </Screen>
@@ -171,7 +187,7 @@ export default function DashboardScreen() {
               />
             ) : null}
             <Btn label={t(locale, "search")} tone="ghost" onPress={() => router.push("/search")} />
-            {can("finance.view") ? (
+            {canAllWithoutDeny("finance.view") ? (
               <Btn
                 label={t(locale, "invoices")}
                 tone="ghost"

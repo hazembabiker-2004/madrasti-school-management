@@ -134,12 +134,17 @@ export function securityHeaders(
     headers.set("strict-transport-security", "max-age=31536000; includeSubDomains");
   }
 
-  // Cache posture, only where the handler did not already decide:
-  // hashed build assets are immutable; HTML and API responses carry
-  // per-user data and must never be stored by a shared cache.
-  if (!headers.has("cache-control")) {
+  // Cache posture: hashed build assets are immutable only on success.
+  // An error under /assets/ (stale chunk 404 during a deploy, a 500)
+  // must never be pinned immutable for a year, even if an upstream
+  // handler already set a cache decision, so errors override it.
+  // HTML and API responses carry per-user data and must never be
+  // stored by a shared cache.
+  if (response.status >= 400) {
+    headers.set("cache-control", "no-store");
+  } else if (!headers.has("cache-control")) {
     const contentType = headers.get("content-type") ?? "";
-    if (url.pathname.startsWith("/assets/")) {
+    if (url.pathname.startsWith("/assets/") && response.ok) {
       headers.set("cache-control", "public, max-age=31536000, immutable");
     } else if (contentType.includes("text/html") || url.pathname.startsWith("/api/")) {
       headers.set("cache-control", "no-store");

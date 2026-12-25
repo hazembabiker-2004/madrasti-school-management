@@ -139,6 +139,7 @@ import {
 } from "@/lib/grades-api";
 import {
   advancedReportOptions,
+  clampNotificationsLimit,
   exportAdvancedReport,
   generateDueInvoiceNotifications,
   globalSearchOptions,
@@ -448,6 +449,27 @@ describe("notifications-api runtime", () => {
     expect(await generateDueInvoiceNotifications("org-1")).toBe(2);
   });
 
+  it("clamps notification limits, bounds search, and throttles due generation", async () => {
+    expect(clampNotificationsLimit(10_000)).toBe(200);
+    expect(clampNotificationsLimit(0)).toBe(1);
+    expect(clampNotificationsLimit(Number.NaN)).toBe(200);
+    fake.state.rpcResults.set("my_notifications", { data: [], error: null });
+    await runQueryFn(notificationsOptions("org-1", "all", 10_000));
+    expect(lastRpc()?.args).toMatchObject({ _limit: 200 });
+
+    const long = globalSearchOptions("org-1", `  ${"أ".repeat(500)}  `);
+    expect(long.queryKey[2]).toHaveLength(100);
+
+    fake.state.rpcResults.set("generate_due_invoice_notifications", { data: 3, error: null });
+    const t0 = 1_800_000_000_000;
+    expect(await generateDueInvoiceNotifications("org-throttle", t0)).toBe(3);
+    // Remount inside the throttle window: no second RPC.
+    const callsBefore = fake.state.rpcCalls.length;
+    expect(await generateDueInvoiceNotifications("org-throttle", t0 + 60_000)).toBe(0);
+    expect(fake.state.rpcCalls.length).toBe(callsBefore);
+    expect(await generateDueInvoiceNotifications("org-throttle", t0 + 6 * 60_000)).toBe(3);
+  });
+
   it("setNotificationState forwards nullable read/archived independently", async () => {
     await setNotificationState("n-1", true, null);
     expect(lastRpc()).toEqual({
@@ -584,14 +606,20 @@ describe("timetable-api runtime", () => {
 describe("users-api runtime", () => {
   it("inviteMember lowercases email and nulls role/branch outside their scope", async () => {
     fake.state.rpcResults.set("invite_member", { data: "inv-1", error: null });
-    const id = await inviteMember("org-1", {
+    const delivery = await inviteMember("org-1", {
       fullName: "  سارة أحمد ",
       email: " Sara@School.EDU ",
       roleId: "",
       scopeType: "organization",
       branchId: "branch-1",
     });
-    expect(id).toBe("inv-1");
+    // Honest delivery (wave324 vuln 4): membership created, but the app
+    // created no Auth account and sent no e-mail.
+    expect(delivery).toEqual({
+      membershipId: "inv-1",
+      authAccount: "not_created_by_app",
+      emailDelivery: "not_sent",
+    });
     expect(lastRpc()?.args).toEqual({
       _org: "org-1",
       _full_name: "سارة أحمد",

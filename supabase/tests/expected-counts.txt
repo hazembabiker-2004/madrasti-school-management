@@ -46,3 +46,13 @@ team150_sql_a 59
 # period_end) = 58.
 # g31-01-a digit scripts (20261224130000): +1 (T4159 Thai/Myanmar/
 # mathematical-bold phone redaction) = 59.
+# Wave324 SQL/RBAC corrective (20261225160000): new suite, 39 assertions
+# (T31a..T31am: owner minting/status immunity, role authority ceiling,
+# sensitive/admin denies, registration-code reads, voided idempotency,
+# payment-before-invoice, log_activity, devices, oracle helpers,
+# subscription applicant/move limits, owner assignment guards), then
+# items 7/8 in the same unpublished migration: +26 assertions
+# (T32a..T32z: explicit invitation consent states/errors, bulk-accept
+# revocation, expired renewal, declined revival, blocked/org-inactive,
+# e-mail sync, governance-grant removal/replacement) = 65.
+wave324_rbac 65

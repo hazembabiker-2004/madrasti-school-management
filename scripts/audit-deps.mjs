@@ -44,7 +44,7 @@ async function queryBatch(packages) {
       }),
     });
     if (!res.ok) throw new Error(`OSV querybatch HTTP ${res.status}`);
-    const data = await res.json();
+    const data = /** @type {{ results?: { vulns?: { id: string }[] }[] }} */ (await res.json());
     if (!Array.isArray(data.results) || data.results.length !== chunk.length)
       throw new Error("OSV querybatch result count mismatch");
     chunk.forEach((p, j) => {
@@ -60,7 +60,10 @@ async function vulnDetail(id) {
     signal: AbortSignal.timeout(30_000),
   });
   if (!res.ok) throw new Error(`OSV vuln ${id} HTTP ${res.status}`);
-  const vuln = await res.json();
+  const vuln =
+    /** @type {{ id: string, summary?: string, database_specific?: { severity?: string }, affected?: { ranges?: { events?: { fixed?: string }[] }[] }[] }} */ (
+      await res.json()
+    );
   const fixed = new Set();
   for (const affected of vuln.affected ?? [])
     for (const range of affected.ranges ?? [])

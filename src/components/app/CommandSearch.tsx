@@ -24,7 +24,7 @@ import {
   type SearchHit,
   type SearchKind,
 } from "@/lib/notifications";
-import { globalSearchOptions } from "@/lib/notifications-api";
+import { globalSearchOptions, SEARCH_MAX_QUERY_LENGTH } from "@/lib/notifications-api";
 import { useOrgPerms } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
@@ -153,6 +153,7 @@ export function CommandSearch({ disabled = false }: { disabled?: boolean }) {
             <Input
               autoFocus
               value={query}
+              maxLength={SEARCH_MAX_QUERY_LENGTH}
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={onInputKey}
               placeholder={t("search.placeholder")}

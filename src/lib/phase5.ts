@@ -303,6 +303,88 @@ export function sniffLogoType(bytes: Uint8Array): string | null {
   return null;
 }
 
+/** Decoded-pixel caps: a 2 MiB file can still declare gigapixel dimensions. */
+export const LOGO_MAX_DIMENSION = 4096;
+export const LOGO_MAX_PIXELS = 16_777_216; // 4096 x 4096
+
+export type LogoDimensions = { width: number; height: number };
+
+/**
+ * Reads declared dimensions from the image header only (PNG IHDR,
+ * JPEG SOF, WebP VP8/VP8L/VP8X) without decoding pixels. Returns null
+ * when the header is truncated or malformed, so callers fail closed
+ * instead of storing an image no decoder has vouched for.
+ */
+export function logoDimensions(bytes: Uint8Array, mimeType: string): LogoDimensions | null {
+  const u16be = (at: number) => (bytes[at]! << 8) | bytes[at + 1]!;
+  const u32be = (at: number) =>
+    bytes[at]! * 0x1000000 + (bytes[at + 1]! << 16) + (bytes[at + 2]! << 8) + bytes[at + 3]!;
+  const u24le = (at: number) => bytes[at]! | (bytes[at + 1]! << 8) | (bytes[at + 2]! << 16);
+  if (mimeType === "image/png") {
+    // Signature (8) + IHDR length/type (8) + width/height (8).
+    if (bytes.length < 24) return null;
+    const ihdr = [0x49, 0x48, 0x44, 0x52].every((b, i) => bytes[12 + i] === b);
+    return ihdr ? { width: u32be(16), height: u32be(20) } : null;
+  }
+  if (mimeType === "image/jpeg") {
+    // Walk marker segments to a Start-Of-Frame (C0-CF except C4/C8/CC).
+    let at = 2;
+    while (at + 9 < bytes.length) {
+      if (bytes[at] !== 0xff) return null;
+      const marker = bytes[at + 1]!;
+      if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+        at += 2;
+        continue;
+      }
+      const length = u16be(at + 2);
+      if (length < 2) return null;
+      const isSof =
+        marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
+      // Dimensions sit in the first bytes of SOF; the rest of the
+      // segment need not be present to read them.
+      if (isSof) return length >= 7 ? { width: u16be(at + 7), height: u16be(at + 5) } : null;
+      if (at + 2 + length > bytes.length) return null;
+      at += 2 + length;
+    }
+    return null;
+  }
+  if (mimeType === "image/webp") {
+    if (bytes.length < 30) return null;
+    const fourCc = String.fromCharCode(...bytes.slice(12, 16));
+    if (fourCc === "VP8X") return { width: u24le(24) + 1, height: u24le(27) + 1 };
+    if (fourCc === "VP8L") {
+      if (bytes[20] !== 0x2f) return null;
+      const bits = bytes[21]! | (bytes[22]! << 8) | (bytes[23]! << 16) | (bytes[24]! * 0x1000000);
+      return { width: (bits & 0x3fff) + 1, height: ((bits >> 14) & 0x3fff) + 1 };
+    }
+    if (fourCc === "VP8 ") {
+      // Frame tag (3) + start code 9D 01 2A (3) + scaled dims (2+2).
+      if (bytes[23] !== 0x9d || bytes[24] !== 0x01 || bytes[25] !== 0x2a) return null;
+      const u16le = (i: number) => bytes[i]! | (bytes[i + 1]! << 8);
+      return { width: u16le(26) & 0x3fff, height: u16le(28) & 0x3fff };
+    }
+    return null;
+  }
+  return null;
+}
+
+/** Translation-key suffix under branding.validation.*, or null when fine. */
+export function validateLogoDimensions(dimensions: LogoDimensions | null): string | null {
+  if (!dimensions) return "logoDimensions";
+  const { width, height } = dimensions;
+  if (
+    !Number.isSafeInteger(width) ||
+    !Number.isSafeInteger(height) ||
+    width <= 0 ||
+    height <= 0 ||
+    width > LOGO_MAX_DIMENSION ||
+    height > LOGO_MAX_DIMENSION ||
+    width * height > LOGO_MAX_PIXELS
+  )
+    return "logoDimensions";
+  return null;
+}
+
 const ORG_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /**
@@ -393,13 +475,29 @@ export type Branding = { primaryColor: string; accentColor: string };
 
 export const DEFAULT_BRANDING: Branding = { primaryColor: "#175c3a", accentColor: "#8a6414" };
 
-/** organization_settings.branding is free-form jsonb; read only known keys. */
+/**
+ * organization_settings.branding is free-form jsonb in the database, so
+ * the web side bounds what it will read or write: a plain object with
+ * at most BRANDING_MAX_KEYS keys, and colour values that are exactly
+ * #rrggbb (length-checked before the regex, so a megabyte string is
+ * refused without scanning it). Anything else falls back to defaults
+ * on read and is refused on write (updateBranding). The database-side
+ * check constraint is the other team's migration; this is the web
+ * boundary, not a claim the column itself is bounded.
+ */
+export const BRANDING_MAX_KEYS = 16;
+
+function isHexColor(value: unknown): value is string {
+  return typeof value === "string" && value.length === 7 && HEX_COLOR_RE.test(value);
+}
+
 export function readBranding(value: unknown): Branding {
-  const obj = (value ?? {}) as Record<string, unknown>;
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    return { ...DEFAULT_BRANDING };
+  const obj = value as Record<string, unknown>;
+  if (Object.keys(obj).length > BRANDING_MAX_KEYS) return { ...DEFAULT_BRANDING };
   const pick = (key: string, fallback: string) =>
-    typeof obj[key] === "string" && HEX_COLOR_RE.test(obj[key] as string)
-      ? (obj[key] as string).toLowerCase()
-      : fallback;
+    isHexColor(obj[key]) ? obj[key].toLowerCase() : fallback;
   return {
     primaryColor: pick("primaryColor", DEFAULT_BRANDING.primaryColor),
     accentColor: pick("accentColor", DEFAULT_BRANDING.accentColor),
@@ -408,7 +506,7 @@ export function readBranding(value: unknown): Branding {
 
 export function validateBranding(branding: Branding): Partial<Record<keyof Branding, string>> {
   const errors: Partial<Record<keyof Branding, string>> = {};
-  if (!HEX_COLOR_RE.test(branding.primaryColor.trim())) errors.primaryColor = "color";
-  if (!HEX_COLOR_RE.test(branding.accentColor.trim())) errors.accentColor = "color";
+  if (!isHexColor(branding.primaryColor.trim())) errors.primaryColor = "color";
+  if (!isHexColor(branding.accentColor.trim())) errors.accentColor = "color";
   return errors;
 }

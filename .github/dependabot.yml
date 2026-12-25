@@ -1,15 +1,50 @@
-# Keeps the SHA-pinned GitHub Actions in .github/workflows/ current:
-# Dependabot opens a reviewed PR per pin update instead of the pins
-# freezing forever or floating on mutable tags. Merging is a human /
-# Tech Lead decision after the quality, db and secret-scan jobs pass
-# on that PR; nothing here auto-merges.
+# Reviewed update proposals only; nothing here auto-merges. Package
+# updates cover both Bun lockfiles (web root and Expo) with a 7-day
+# cooldown, stricter than the 24h minimumReleaseAge install guard, so a
+# freshly published (possibly compromised) version is not proposed on
+# day one. Security updates are not delayed by cooldown. GitHub Actions
+# stay SHA-pinned in the workflows; Dependabot proposes pin updates.
+# This file living in the tree is not proof Dependabot or CI runs: that
+# needs the file pushed to GitHub (see docs/ci.md).
 version: 2
 updates:
+  - package-ecosystem: "bun"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    groups:
+      web-minor-patch:
+        update-types:
+          - "minor"
+          - "patch"
+    commit-message:
+      prefix: "chore(deps)"
+  - package-ecosystem: "bun"
+    directory: "/expo"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    groups:
+      expo-minor-patch:
+        update-types:
+          - "minor"
+          - "patch"
+    commit-message:
+      prefix: "chore(deps-expo)"
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
       day: "monday"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     commit-message:
       prefix: "chore(ci)"

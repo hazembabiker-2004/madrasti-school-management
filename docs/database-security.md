@@ -51,8 +51,22 @@ re-opened bootstrap.
 
 ## قواعد مرحلة 06 — Phase 06 rules
 
-- `accept_invitations()` requires a confirmed email (`auth.users`), not just
-  a JWT email claim: `EMAIL_NOT_CONFIRMED`.
+- Invitations are never accepted automatically (wave324 items 7/8): no
+  client calls the bulk `accept_invitations()` on sign-in, session
+  restore, or password set, and the server revokes it outright
+  (`INVITATION_CONSENT_REQUIRED`). Consent is explicit per organization
+  through `list_my_invitations()` / `respond_to_invitation()` with
+  `pending|expired|blocked|org_inactive` states and explicit errors;
+  `invite_member` atomically renews an expired invitation (or revives
+  an archived account-less one) in place, an `auth.users` trigger plus
+  every invitation response keep `user_accounts.email` synced to the
+  confirmed Auth e-mail, and removing or replacing a
+  governance-permission grant is owner-only. This SQL is in the local,
+  unpublished migration `20261225160000`; see
+  [invitation-consent-and-delivery.md](invitation-consent-and-delivery.md).
+  Creating an invitation still sends no e-mail and creates no Auth
+  account today (the server-only Auth-invite delivery endpoint is the
+  remaining operator step), and the UI says so.
 - Partial platform grants compose safely: creating an organization requires
   `platform.organizations.manage` + `.view` + `platform.subscriptions.manage`
   (it also creates the first subscription and owner); changing organization

@@ -13,7 +13,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
 import {
-  mayAcceptInvitations,
   scrubCredentialUrl,
   sessionIdentityTracker,
   validateLogin,
@@ -82,14 +81,9 @@ function LoginPage() {
       await queryClient.cancelQueries();
       queryClient.clear();
       sessionIdentityTracker.record(data.user?.id ?? null);
-      // Claim pending invitations only for a confirmed email; failure here
-      // must not block sign-in — the dashboard context is the source of truth.
-      if (mayAcceptInvitations(data.user)) {
-        await supabase.rpc("accept_invitations").then(
-          () => undefined,
-          () => undefined,
-        );
-      }
+      // Invitations are never claimed automatically (wave324 vuln 7):
+      // the dashboard lists each pending organization invitation for an
+      // explicit accept/reject decision by the invitee.
       await navigate({ to: "/", replace: true });
     } catch (error) {
       // Captcha tokens are single-use; re-arm the widget for the retry.

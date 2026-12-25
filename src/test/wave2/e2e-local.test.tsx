@@ -276,7 +276,7 @@ describe("local E2E: login page", () => {
     expect(fake.state.navigate).not.toHaveBeenCalled();
   });
 
-  it("signs in, claims invitations for a confirmed email, clears cache and navigates home", async () => {
+  it("signs in without auto-accepting invitations, clears cache and navigates home", async () => {
     fake.state.signIn.mockResolvedValue({
       data: { user: { id: "user-1", email_confirmed_at: "2026-12-01T00:00:00Z" } },
       error: null,
@@ -292,12 +292,14 @@ describe("local E2E: login page", () => {
       email: "Head@School.edu",
       password: "correct-horse",
     });
-    expect(fake.state.rpcCalls.map((c) => c.name)).toEqual(["accept_invitations"]);
+    // Wave324 vuln 7: sign-in never claims invitations automatically;
+    // consent is explicit per organization on the dashboard.
+    expect(fake.state.rpcCalls).toEqual([]);
     // Previous account's cached context must not survive into this session.
     expect(queryClient.getQueryData(["ctx"])).toBeUndefined();
   });
 
-  it("does not claim invitations for an unconfirmed email but still signs in", async () => {
+  it("does not claim invitations for an unconfirmed email either and still signs in", async () => {
     fake.state.signIn.mockResolvedValue({
       data: { user: { id: "user-2", email_confirmed_at: null } },
       error: null,

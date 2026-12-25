@@ -69,7 +69,10 @@ begin
     true
   );
   execute 'set local role authenticated';
-  perform public.accept_invitations();
+  perform public.respond_to_invitation(
+    (e->>'membership_id')::uuid, true)
+    from jsonb_array_elements(public.list_my_invitations()) e
+   where e->>'state' = 'pending';
   insert into public.branches (organization_id, name, code)
   values (org, 'الفرع الرئيسي', '01') returning id into branch;
   insert into public.academic_years

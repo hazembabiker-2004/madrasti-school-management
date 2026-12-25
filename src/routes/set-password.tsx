@@ -14,7 +14,6 @@ import {
   authLinkNeedsConfirmation,
   isReauthenticationRequired,
   looksLikeSetPasswordCredential,
-  mayAcceptInvitations,
   parseSetPasswordLink,
   sessionIdentityTracker,
   validateLogin,
@@ -204,13 +203,9 @@ function SetPasswordPage() {
       await queryClient.cancelQueries();
       queryClient.clear();
       sessionIdentityTracker.record(data.user?.id ?? null);
-      // An invited user sets their password before claiming memberships.
-      if (mayAcceptInvitations(data.user)) {
-        await supabase.rpc("accept_invitations").then(
-          () => undefined,
-          () => undefined,
-        );
-      }
+      // Setting a password never accepts invitations automatically
+      // (wave324 vuln 7): each organization invitation is accepted or
+      // rejected explicitly on the dashboard.
       await navigate({ to: "/", replace: true });
     } catch (error) {
       setNotice({ kind: "error", text: t(errorKey(error)) });
