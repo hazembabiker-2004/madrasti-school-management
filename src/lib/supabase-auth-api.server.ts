@@ -1,4 +1,4 @@
-// lovable-skill: supabase-auth-expo@1. A newer skill release replaces this file; extend behavior in app code.
+// madrasti-api-contract: maintained in this repository; extend behavior in app code.
 import { createClient } from "@supabase/supabase-js";
 
 import { assertSupabaseProject } from "@/integrations/supabase/project-guard";

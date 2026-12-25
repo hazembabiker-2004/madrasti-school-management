@@ -1,7 +1,7 @@
-// lovable-skill: expo-backend-api@14. Generated from src/routes/api/public/ by `bun run gen:api`; do not edit.
-import { api, setTokenProvider } from "./lovable-api";
+// madrasti-api-contract: generated client v14. Generated from src/routes/api/public/ by `bun run gen:api`; do not edit.
+import { api, setTokenProvider } from "./api-client";
 import { getAccessToken } from "./api-auth";
 
-export { ApiError } from "./lovable-api";
+export { ApiError } from "./api-client";
 
 setTokenProvider(getAccessToken);

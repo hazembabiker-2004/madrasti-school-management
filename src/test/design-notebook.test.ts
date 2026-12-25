@@ -1,7 +1,31 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-const read = (path: string) => readFileSync(path, "utf8");
+// Pages split for the file-size standard (docs/clean-code-standard.md)
+// keep their container in the route and move tabs/dialogs to
+// src/components/org/<page>/; source assertions read both together so
+// they keep pinning the whole page surface, wherever a chunk now lives.
+const SPLIT_PAGES = new Set([
+  "academics",
+  "attendance",
+  "fees",
+  "grades",
+  "registration",
+  "students",
+  "timetable",
+  "users",
+]);
+const readPageSource = (path: string): string => {
+  const base = readFileSync(path, "utf8");
+  const page = /^src\/routes\/org\/(\w+)\.tsx$/.exec(path)?.[1];
+  if (!page || !SPLIT_PAGES.has(page)) return base;
+  const dir = `src/components/org/${page}`;
+  const parts = readdirSync(dir)
+    .sort()
+    .map((name) => readFileSync(`${dir}/${name}`, "utf8"));
+  return [base, ...parts].join("\n");
+};
+const read = readPageSource;
 const styles = read("src/styles.css");
 
 describe("«دفتر المدرسة» identity tokens", () => {

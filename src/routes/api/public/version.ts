@@ -1,24 +1,21 @@
-// lovable-skill: expo-backend-api@11. A newer skill release replaces this file; extend behavior in app code.
+// madrasti-api-contract: maintained in this repository; extend behavior in app code.
 import { createFileRoute } from "@tanstack/react-router";
 
-// A whole number, bumped together with API_VERSION in <app>/lib/lovable-api-version.ts on an incompatible route change.
+// A whole number, bumped together with API_VERSION in <app>/lib/api-version.ts on an incompatible route change.
 const API_VERSION = "1";
 
-// The minimum app versions from src/lib/lovable-api-floor.json, in the format the skill's section 2 defines: "*"
+// The minimum app versions from src/lib/api-floor.json: "*"
 // for every platform, "ios" and "android" for one. Vite resolves the glob at build time, so a project without
 // the file builds with no minimum. Only the numeric version parts compare, never the build number.
 type PlatformFloor = { min?: unknown; updateAvailable?: unknown };
-const floorFiles = import.meta.glob<Record<string, PlatformFloor>>(
-  "../../../lib/lovable-api-floor.json",
-  {
-    eager: true,
-    import: "default",
-  },
-);
+const floorFiles = import.meta.glob<Record<string, PlatformFloor>>("../../../lib/api-floor.json", {
+  eager: true,
+  import: "default",
+});
 const FLOORS: Record<string, PlatformFloor> = Object.values(floorFiles)[0] ?? {};
 const NO_MINIMUM = "0.0.0";
 
-// Quick view calls this route from another origin. Methods list only GET because
+// The phone app calls this route from another origin. Methods list only GET because
 // this route answers GET alone; a write route lists its own methods plus OPTIONS.
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",

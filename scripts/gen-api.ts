@@ -1,4 +1,4 @@
-// lovable-skill: expo-backend-api@11. A newer skill release replaces this file; extend behavior in app code.
+// madrasti-api-contract: maintained in this repository; extend behavior in app code.
 //
 // `bun run gen:api` regenerates the phone's typed client; `bun run gen:api --check` exits 1 when it is stale.
 import path from "node:path";
@@ -8,7 +8,7 @@ import { ContractError, generateFromServer, versionProblems } from "./api-contra
 
 const check = process.argv.includes("--check");
 const root = path.resolve(import.meta.dirname, "..");
-process.env["LOVABLE_API_CONTRACT_CLI"] = "1";
+process.env["MADRASTI_API_CONTRACT_CLI"] = "1";
 
 // TanStack Start registers the ssr environment as fetchable (worker-style),
 // but generateFromServer loads route modules through a server module runner,

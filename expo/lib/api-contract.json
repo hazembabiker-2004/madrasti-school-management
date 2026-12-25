@@ -3,7 +3,7 @@
   "unknownEnumValue": "__unknown__",
   "operations": [],
   "sources": {
-    "expo/lib/lovable-api-version.ts": "sha256:bbc28bb4d07a1e7199dd69f190bbfaac8cdd318c897aebaf1647153f5536ce16",
-    "src/routes/api/public/version.ts": "sha256:9e6b533b0f177cd0b45672d980691207ab4373b074d49f6cd377fa90dff88f9f"
+    "expo/lib/api-version.ts": "sha256:d2173a4ebcc31b661042d00adc663f8e287c6a928363546cb3e68135c5723a78",
+    "src/routes/api/public/version.ts": "sha256:083a96bee49fc3f7544e6f0c3edccb04ea7ef685429d776d8753b131fb409044"
   }
 }

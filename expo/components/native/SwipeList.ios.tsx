@@ -25,6 +25,8 @@ import {
 import type { SFSymbol } from "sf-symbols-typescript";
 import { View } from "react-native";
 
+import { useDirection } from "@/lib/madrasti/direction";
+import { t } from "@/lib/madrasti/i18n";
 import { useThemeColors } from "@/lib/theme";
 
 import { NativeHost } from "./NativeHost";
@@ -40,7 +42,7 @@ export function SwipeList<T>({
   renderRow,
   rowLabel,
   onDelete,
-  deleteLabel = "Delete",
+  deleteLabel,
   trailing = [],
   leading = [],
   onMove,
@@ -51,9 +53,15 @@ export function SwipeList<T>({
   screenAction,
 }: SwipeListProps<T>) {
   const c = useThemeColors();
+  const { locale } = useDirection();
   const end: SwipeAction<T>[] = onDelete
     ? [
-        { label: deleteLabel, systemImage: "trash", destructive: true, onPress: onDelete },
+        {
+          label: deleteLabel ?? t(locale, "delete"),
+          systemImage: "trash",
+          destructive: true,
+          onPress: onDelete,
+        },
         ...trailing,
       ]
     : trailing;

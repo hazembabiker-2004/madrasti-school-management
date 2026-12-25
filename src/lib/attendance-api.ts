@@ -120,7 +120,7 @@ export function summaryOptions(orgId: string, filters: ReportFilters) {
     queryFn: async () =>
       fetchAllRows<AttendanceSummaryRow>((from, to) =>
         db
-          .rpc("attendance_summary", {
+          .rpc<AttendanceSummaryRow[]>("attendance_summary", {
             _org: orgId,
             _from: filters.from,
             _to: filters.to,

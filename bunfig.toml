@@ -1,6 +1,4 @@
 [install]
 saveTextLockfile = true
 # 24h supply-chain guard: skip package versions published less than a day ago.
-# No minimumReleaseAgeExcludes: bypassing this guard for any package requires
-# a reviewed PR that names the package and the reason.
 minimumReleaseAge = 86400

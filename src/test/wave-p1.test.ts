@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { errorKey } from "@/lib/errors";
@@ -6,6 +6,31 @@ import { validateInvoiceDraft, validatePayment } from "@/lib/finance";
 import { normalizeSearchText, reportCsv, safeInternalPath } from "@/lib/notifications";
 import { fmtPercent } from "@/lib/prefs";
 import { filterRows, validateStaff, validateStudent } from "@/lib/school";
+
+// Pages split for the file-size standard (docs/clean-code-standard.md)
+// keep their container in the route and move tabs/dialogs to
+// src/components/org/<page>/; source assertions read both together so
+// they keep pinning the whole page surface, wherever a chunk now lives.
+const SPLIT_PAGES = new Set([
+  "academics",
+  "attendance",
+  "fees",
+  "grades",
+  "registration",
+  "students",
+  "timetable",
+  "users",
+]);
+const readPageSource = (path: string): string => {
+  const base = readFileSync(path, "utf8");
+  const page = /^src\/routes\/org\/(\w+)\.tsx$/.exec(path)?.[1];
+  if (!page || !SPLIT_PAGES.has(page)) return base;
+  const dir = `src/components/org/${page}`;
+  const parts = readdirSync(dir)
+    .sort()
+    .map((name) => readFileSync(`${dir}/${name}`, "utf8"));
+  return [base, ...parts].join("\n");
+};
 
 describe("wave P1: CSV formula injection", () => {
   it("neutralizes formula-leading text cells but keeps numeric signs", () => {
@@ -184,7 +209,7 @@ describe("wave P1: percent formatting and explicit columns", () => {
   });
 
   it("timetable never double-prefixes error keys", () => {
-    const source = readFileSync("src/routes/org/timetable.tsx", "utf8");
+    const source = readPageSource("src/routes/org/timetable.tsx");
     expect(source).not.toContain("errors.${actionError}");
     expect(source).toContain("noteFailed");
   });

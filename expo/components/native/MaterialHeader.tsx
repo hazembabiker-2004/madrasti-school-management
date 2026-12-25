@@ -27,6 +27,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
 
 import { useMaterial } from "@/lib/material";
+import { useDirection } from "@/lib/madrasti/direction";
+import { t } from "@/lib/madrasti/i18n";
 import { symbolProps } from "@/lib/symbols";
 import { useThemeColors } from "@/lib/theme";
 
@@ -52,6 +54,7 @@ export function MaterialHeader({ options, route, back, navigation }: NativeStack
   const insets = useSafeAreaInsets();
   const m = useMaterial();
   const c = useThemeColors();
+  const { locale } = useDirection();
   const [query, setQuery] = useState("");
   const transparent = Boolean(options.headerTransparent);
   const large =
@@ -122,7 +125,7 @@ export function MaterialHeader({ options, route, back, navigation }: NativeStack
     let timer: ReturnType<typeof setInterval> | undefined;
     // The screen's content can swap its scroll view at any time (loading, empty state), so look again while focused.
     const look = () => {
-      const header = rootRef.current as unknown as DomNode | null;
+      const header = isDomNode(rootRef.current) ? rootRef.current : null;
       if (header)
         setTarget((current) => (current?.view.isConnected ? current : findScrollTarget(header)));
     };
@@ -198,7 +201,7 @@ export function MaterialHeader({ options, route, back, navigation }: NativeStack
           {showBack ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Back"
+              accessibilityLabel={t(locale, "back")}
               onPress={navigation.goBack}
               android_ripple={ripple}
               style={styles.icon}
@@ -271,7 +274,7 @@ export function MaterialHeader({ options, route, back, navigation }: NativeStack
                     search.autoCapitalize === "systemDefault" ? undefined : search.autoCapitalize
                   }
                   keyboardType={SEARCH_KEYBOARD[search.inputType ?? "text"]}
-                  placeholder={search.placeholder ?? "Search"}
+                  placeholder={search.placeholder ?? t(locale, "search")}
                   placeholderTextColor={m?.onSurfaceVariant ?? c.mutedForeground}
                   returnKeyType="search"
                   style={[styles.searchInput, { color: m?.onSurface ?? c.foreground }]}
@@ -279,7 +282,7 @@ export function MaterialHeader({ options, route, back, navigation }: NativeStack
                 {query ? (
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="Clear search"
+                    accessibilityLabel={t(locale, "clearSearch")}
                     hitSlop={12}
                     onPress={cancelSearch}
                   >
@@ -354,6 +357,21 @@ type DomNode = {
 };
 
 type ScrollTarget = { id: number; view: DomNode; content: DomNode; refresh: DomNode | null };
+
+/** On web the View ref is a DOM node; on native it is not, and there is no scroll target to find. */
+function isDomNode(value: unknown): value is DomNode {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "tagName" in value &&
+    typeof value.tagName === "string" &&
+    "isConnected" in value &&
+    typeof value.isConnected === "boolean" &&
+    "parentElement" in value &&
+    "getBoundingClientRect" in value &&
+    typeof value.getBoundingClientRect === "function"
+  );
+}
 
 let nextTargetId = 1;
 

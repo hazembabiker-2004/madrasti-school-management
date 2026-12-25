@@ -21,6 +21,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
 
 import { tick } from "@/lib/haptics";
+import { useDirection } from "@/lib/madrasti/direction";
+import { t } from "@/lib/madrasti/i18n";
 import { useMaterial } from "@/lib/material";
 import { rubberband, tempo } from "@/lib/motion";
 import { symbolProps } from "@/lib/symbols";
@@ -48,7 +50,7 @@ export function SwipeList<T>({
   renderRow,
   rowLabel,
   onDelete,
-  deleteLabel = "Delete",
+  deleteLabel,
   trailing = [],
   leading = [],
   onMove,
@@ -60,6 +62,8 @@ export function SwipeList<T>({
 }: SwipeListProps<T>) {
   const c = useThemeColors();
   const m = useMaterial();
+  const { locale } = useDirection();
+  const resolvedDeleteLabel = deleteLabel ?? t(locale, "delete");
   const offset = useSharedValue(0);
   const titleHeight = useSharedValue(0);
   const onScroll = useAnimatedScrollHandler((e) => {
@@ -67,7 +71,7 @@ export function SwipeList<T>({
   });
   const end: SwipeAction<T>[] = onDelete
     ? [
-        { label: deleteLabel, systemImage: "trash", destructive: true, onPress: onDelete },
+        { label: resolvedDeleteLabel, systemImage: "trash", destructive: true, onPress: onDelete },
         ...trailing,
       ]
     : trailing;
@@ -113,7 +117,7 @@ export function SwipeList<T>({
               actions={actions}
               onMove={onMove}
               onDelete={onDelete}
-              deleteLabel={deleteLabel}
+              deleteLabel={resolvedDeleteLabel}
               editing={editing}
               label={rowLabel?.(item)}
             >
@@ -199,6 +203,7 @@ function Row<T>({
 }: RowProps<T>) {
   const c = useThemeColors();
   const m = useMaterial();
+  const { locale } = useDirection();
   const [menuAt, setMenuAt] = useState<"row" | "button" | null>(null);
   const width = useSharedValue(0);
   const x = useSharedValue(0);
@@ -267,13 +272,19 @@ function Row<T>({
   const menu: AnchoredMenuItem[] = [
     ...actions.filter((a) => !a.destructive).map((a) => menuItem(a, item)),
     ...(onMove && index > 0
-      ? [{ label: "Move up", icon: "arrow.up" as const, onPress: () => onMove(index, index - 1) }]
+      ? [
+          {
+            label: t(locale, "moveUp"),
+            icon: "arrow.up" as const,
+            onPress: () => onMove(index, index - 1),
+          },
+        ]
       : []),
     // Positions count before the row is removed, as on iOS: moving down one lands before index + 2.
     ...(onMove && index < count - 1
       ? [
           {
-            label: "Move down",
+            label: t(locale, "moveDown"),
             icon: "arrow.down" as const,
             onPress: () => onMove(index, index + 2),
           },
@@ -353,7 +364,7 @@ function Row<T>({
             <View style={{ flex: 1 }}>{children}</View>
             {overflow ? (
               <Pressable
-                accessibilityLabel="More options"
+                accessibilityLabel={t(locale, "moreOptions")}
                 onPress={() => setMenuAt("button")}
                 android_ripple={{ color: `${ink.slice(0, 7)}29`, borderless: true, radius: 24 }}
                 style={styles.iconButton}

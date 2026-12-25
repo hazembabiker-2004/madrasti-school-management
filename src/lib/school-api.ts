@@ -27,6 +27,8 @@ import { fetchAllRows } from "@/lib/pagination";
 import { primaryLinksToClear } from "@/lib/school";
 import { unwrap } from "@/lib/session";
 
+export * from "@/lib/school-persons-api";
+
 // Explicit column lists instead of a star select, so a sensitive column
 // added to a school table later (or an actor id the interface never
 // shows) is never shipped to the browser by default. Each list is
@@ -76,7 +78,7 @@ async function list<T>(table: PhaseTable, orgId: string, order = "created_at"): 
       .order(order, { ascending: true })
       .order("id", { ascending: true })
       .range(from, to);
-    return result as unknown as { data: T[] | null; error: unknown };
+    return { data: result.data as T[] | null, error: result.error };
   });
 }
 
@@ -110,46 +112,6 @@ export const staffOptions = (orgId: string) =>
   schoolOptions<StaffMember>(orgId, "staff", "staff_members");
 export const enrollmentsOptions = (orgId: string) =>
   schoolOptions<Enrollment>(orgId, "enrollments", "enrollments");
-
-export function schoolPersonsOptions(orgId: string) {
-  return queryOptions({
-    queryKey: ["org", orgId, "school", "persons"],
-    queryFn: async () =>
-      fetchAllRows<SchoolPerson>((from, to) =>
-        db
-          .from("persons")
-          .select("id,organization_id,full_name,full_name_en,phone,status")
-          .eq("organization_id", orgId)
-          .order("id", { ascending: true })
-          .range(from, to),
-      ),
-    staleTime: 30_000,
-  });
-}
-
-/** Latest issued registration number per person, for list display. */
-export function personIdentifiersOptions(orgId: string) {
-  return queryOptions({
-    queryKey: ["org", orgId, "school", "identifiers"],
-    queryFn: async () => {
-      const rows = await fetchAllRows<{ person_id: string; identifier: string }>((from, to) =>
-        db
-          .from("issued_identifiers")
-          .select("id,person_id,identifier,issued_at")
-          .eq("organization_id", orgId)
-          .not("person_id", "is", null)
-          .order("issued_at", { ascending: false })
-          .order("id", { ascending: false })
-          .range(from, to),
-      );
-      const byPerson = new Map<string, string>();
-      for (const row of rows)
-        if (!byPerson.has(row.person_id)) byPerson.set(row.person_id, row.identifier);
-      return byPerson;
-    },
-    staleTime: 30_000,
-  });
-}
 
 const orNull = (value: string) => value.trim() || null;
 

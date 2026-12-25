@@ -1,6 +1,8 @@
 import { SymbolView } from "expo-symbols";
 import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
 
+import { useDirection } from "@/lib/madrasti/direction";
+import { t } from "@/lib/madrasti/i18n";
 import { symbolProps } from "@/lib/symbols";
 import { space, useThemeColors } from "@/lib/theme";
 
@@ -15,6 +17,7 @@ export function NotificationPrimer({
   onAnswer,
 }: NotificationPrimerProps) {
   const c = useThemeColors();
+  const { locale } = useDirection();
   const primer = usePrimer({ when, onAnswer });
   const close = () => {
     primer.setOpen(false);
@@ -22,7 +25,7 @@ export function NotificationPrimer({
   };
   return (
     <Modal visible={primer.open} transparent animationType="slide" onRequestClose={close}>
-      <Pressable style={styles.scrim} onPress={close} accessibilityLabel="Close" />
+      <Pressable style={styles.scrim} onPress={close} accessibilityLabel={t(locale, "close")} />
       <View style={[styles.sheet, { backgroundColor: c.card }]}>
         <SymbolView {...symbolProps(symbol)} size={46} tintColor={c.primary} />
         <Text style={[styles.title, { color: c.foreground }]}>{title}</Text>
@@ -32,7 +35,9 @@ export function NotificationPrimer({
           onPress={primer.onContinue}
           style={[styles.button, { backgroundColor: c.primary }]}
         >
-          <Text style={[styles.label, { color: c.primaryForeground }]}>Continue</Text>
+          <Text style={[styles.label, { color: c.primaryForeground }]}>
+            {t(locale, "continue")}
+          </Text>
         </Pressable>
       </View>
     </Modal>

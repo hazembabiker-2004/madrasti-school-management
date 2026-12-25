@@ -6,6 +6,7 @@ import * as SecureStore from "expo-secure-store";
 import { AppState, Platform } from "react-native";
 
 import { assertSupabaseProject } from "../../integrations/supabase/project-guard";
+import type { Database } from "../../integrations/supabase/types";
 import { createAtomicStorage } from "./secure-storage";
 
 // Only the publishable/anon key ever ships in the app bundle. It is safe to
@@ -36,7 +37,7 @@ const secureStorage: SupportedStorage = createAtomicStorage({
   removeItem: (key) => SecureStore.deleteItemAsync(key),
 });
 
-export const supabase = createClient(
+export const supabase = createClient<Database>(
   url || "https://placeholder.supabase.co",
   publishableKey || "placeholder",
   {

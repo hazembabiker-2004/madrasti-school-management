@@ -65,6 +65,14 @@ language sql immutable as $$
 $$;
 
 grant usage on schema public, auth, storage to anon, authenticated, service_role;
+-- Explicit EXECUTE: on a fresh database these stand-ins inherit the
+-- built-in PUBLIC execute default, but phase01_default_privileges
+-- revokes that default for the migration role and the revocation
+-- survives ci-rollback's schema reset — without this grant a rehearsal
+-- run after quality:db dies with "permission denied for function uid".
+-- Supabase grants execute on auth.uid() the same way.
+grant execute on function auth.jwt(), auth.uid(), storage.foldername(text)
+  to anon, authenticated, service_role;
 grant select, insert, update, delete on storage.objects to authenticated;
 grant select on storage.buckets to authenticated;
 grant all on all tables in schema auth, storage to service_role;

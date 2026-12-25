@@ -193,7 +193,21 @@ vi.mock("@tanstack/react-router", () => ({
   ),
 }));
 
-const LoginPage = (Route as unknown as { options: { component: ComponentType } }).options.component;
+// The router mock above returns { options } verbatim; read the component
+// back through a runtime check instead of casting the route.
+function loginComponent(route: { options?: unknown }): ComponentType {
+  const options = route.options;
+  if (
+    typeof options === "object" &&
+    options !== null &&
+    "component" in options &&
+    typeof options.component === "function"
+  )
+    return options.component as ComponentType;
+  throw new Error("login route has no component");
+}
+
+const LoginPage = loginComponent(Route);
 
 function renderLogin() {
   const queryClient = new QueryClient();

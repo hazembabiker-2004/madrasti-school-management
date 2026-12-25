@@ -15,7 +15,12 @@ project_id = "lprrpexfdfpfegyqnjny"
 [auth]
 enabled = true
 site_url = "env(SITE_URL)"
-additional_redirect_urls = []
+additional_redirect_urls = [
+  "https://madrasti-azure.vercel.app/login",
+  "https://madrasti-azure.vercel.app/setup",
+  "https://madrasti-azure.vercel.app/set-password",
+  "madrasti://set-password",
+]
 jwt_expiry = 3600
 enable_refresh_token_rotation = true
 refresh_token_reuse_interval = 10
@@ -131,6 +136,20 @@ content_path = "./supabase/templates/identity_linked_notification.html"
 enabled = false
 subject = "تنبيه أمني: أُزيلت طريقة دخول من حسابك في مدرستي | Madrasti"
 content_path = "./supabase/templates/identity_unlinked_notification.html"
+
+# Captcha is a launch gate and ships DISABLED (no section = off, so
+# applying this file can never break sign-in). The web widget
+# (VITE_CAPTCHA_PROVIDER / VITE_CAPTCHA_SITE_KEY) and the Expo page URL
+# (EXPO_PUBLIC_CAPTCHA_URL) must be configured, deployed and verified
+# FIRST; only then uncomment this section with the matching provider
+# secret from the operator environment and enable Captcha in the hosted
+# dashboard. Enabling the server side first locks every client out.
+# Rollback is the reverse order: disable in the dashboard first, then
+# clear the client configuration. Never commit the secret value.
+# [auth.captcha]
+# enabled = true
+# provider = "env(CAPTCHA_PROVIDER)"
+# secret = "env(CAPTCHA_SECRET)"
 
 # Custom SMTP is a launch gate (docs/database-security.md): Supabase's built-in
 # mailer is rate-limited (live rate_limit_email_sent=2) and not for production

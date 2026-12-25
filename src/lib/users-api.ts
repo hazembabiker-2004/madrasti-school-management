@@ -1,7 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 
 import { supabase } from "@/integrations/supabase/client";
-import type { Tables } from "@/integrations/supabase/types";
+import type { Database, Tables } from "@/integrations/supabase/types";
 import { fetchAllRows } from "@/lib/pagination";
 import { unwrap } from "@/lib/session";
 import { buildRolePermissions, type InviteInput, type RoleInput } from "@/lib/users";
@@ -222,8 +222,18 @@ export function rolesOptions(orgId: string, canReadRolePermissions: boolean) {
  * the generated types mark _role_id as required, so a role-less invite is
  * sent through the same call with an explicit null.
  */
+type InviteMemberGeneratedArgs = Database["public"]["Functions"]["invite_member"]["Args"];
+// The SQL parameters _role_id/_branch_id are nullable (a role-less invite
+// sends an explicit null), but the generated Args mark every parameter
+// without a default as a required string. This is the honest call shape;
+// the single cast at the rpc boundary bridges only that generator gap.
+type InviteMemberArgs = Omit<InviteMemberGeneratedArgs, "_role_id" | "_branch_id"> & {
+  _role_id: string | null;
+  _branch_id: string | null;
+};
+
 export async function inviteMember(orgId: string, input: InviteInput) {
-  const args: Record<string, string | null> = {
+  const args: InviteMemberArgs = {
     _org: orgId,
     _full_name: input.fullName.trim(),
     _email: input.email.trim().toLowerCase(),
@@ -231,12 +241,7 @@ export async function inviteMember(orgId: string, input: InviteInput) {
     _scope_type: input.scopeType,
     _branch_id: input.scopeType === "branch" ? input.branchId : null,
   };
-  return unwrap(
-    await supabase.rpc(
-      "invite_member",
-      args as unknown as { _org: string; _full_name: string; _email: string; _role_id: string },
-    ),
-  ) as string;
+  return unwrap(await supabase.rpc("invite_member", args as InviteMemberGeneratedArgs)) as string;
 }
 
 export async function setMembershipStatus(membershipId: string, status: string) {

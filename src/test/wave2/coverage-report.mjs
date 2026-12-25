@@ -20,8 +20,10 @@
 // (coverage/ is gitignored). Exit code is the test run's exit code, or 1
 // when a coverage floor below is missed (unit gap G4: measured coverage
 // must not silently shrink). Floors sit a few points under the measured
-// 2026-12-24 values (total functions 70.4%, blocks 64.2%, routes
-// functions 56.4%) to absorb Vite transform variance; ratchet them up as
+// 2026-12-24 wave307 values (files 157/157 = 100%, total functions
+// 1883/2399 = 78.5%, blocks 3283/4879 = 67.3%, routes functions
+// 170/304 = 55.9%; 734 tests, zero untouched product files) to absorb
+// Vite transform variance and in-flight file splits; ratchet them up as
 // coverage grows, never down without a recorded reason.
 import { spawnSync } from "node:child_process";
 import {
@@ -153,9 +155,10 @@ const summary = {
 };
 
 const FLOORS = [
-  ["total functions", summary.total.functionPct, 68],
-  ["total blocks", summary.total.blockPct, 62],
-  ["src/routes functions", summary.byGroup["src/routes"]?.functionPct, 50],
+  ["total files", summary.total.filePct, 98],
+  ["total functions", summary.total.functionPct, 76],
+  ["total blocks", summary.total.blockPct, 65],
+  ["src/routes functions", summary.byGroup["src/routes"]?.functionPct, 53],
 ];
 const floorFailures = FLOORS.filter(
   ([, actual, floor]) => actual === null || actual === undefined || actual < floor,

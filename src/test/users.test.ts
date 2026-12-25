@@ -73,6 +73,31 @@ function member(partial: Partial<MemberLike>): MemberLike {
   };
 }
 
+// Pages split for the file-size standard (docs/clean-code-standard.md)
+// keep their container in the route and move tabs/dialogs to
+// src/components/org/<page>/; source assertions read both together so
+// they keep pinning the whole page surface, wherever a chunk now lives.
+const SPLIT_PAGES = new Set([
+  "academics",
+  "attendance",
+  "fees",
+  "grades",
+  "registration",
+  "students",
+  "timetable",
+  "users",
+]);
+const readPageSource = (path: string): string => {
+  const base = readFileSync(path, "utf8");
+  const page = /^src\/routes\/org\/(\w+)\.tsx$/.exec(path)?.[1];
+  if (!page || !SPLIT_PAGES.has(page)) return base;
+  const dir = `src/components/org/${page}`;
+  const parts = readdirSync(dir)
+    .sort()
+    .map((name) => readFileSync(`${dir}/${name}`, "utf8"));
+  return [base, ...parts].join("\n");
+};
+
 describe("role authority mirrors role_within_authority", () => {
   it("requires every role permission at the same scope", () => {
     expect(roleWithinAuthority(ownerRows, ["users.view", "roles.delete"], null)).toBe(true);
@@ -357,7 +382,7 @@ describe("permission module labels (FE-G2-10)", () => {
   });
 
   it("users retry refetches branches and departments too (FE-G2-08)", () => {
-    const page = readFileSync("src/routes/org/users.tsx", "utf8");
+    const page = readPageSource("src/routes/org/users.tsx");
     const retry = page.split("onRetry={() => {")[1]?.split("}}")[0] ?? "";
     expect(retry).toContain("members.refetch()");
     expect(retry).toContain("rolesData.refetch()");
@@ -367,7 +392,7 @@ describe("permission module labels (FE-G2-10)", () => {
 
   it("invite/role/branding forms clear a field error when it changes (FE-G1-05)", () => {
     for (const file of ["src/routes/org/users.tsx", "src/routes/org/roles.tsx"]) {
-      expect(readFileSync(file, "utf8")).toContain("delete next[key]");
+      expect(readPageSource(file)).toContain("delete next[key]");
     }
     const branding = readFileSync("src/routes/org/branding.tsx", "utf8");
     expect(branding).toContain("delete next.primaryColor");
