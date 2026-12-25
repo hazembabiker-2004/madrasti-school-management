@@ -5,12 +5,13 @@
 // offline work is hidden: pending counts and failures stay visible
 // until they resolve.
 
-import { useSyncExternalStore } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { fontFamily, rtl, useMadrastiColors } from "@/components/madrasti/ui";
-import { t } from "./i18n";
+import { t, type MessageKey } from "./i18n";
+import { currentIntegrity, type IntegrityReasonKey } from "./integrity";
 import { formatNumber, type Locale } from "./logic";
 import {
   discardOfflineCorrupt,
@@ -21,11 +22,21 @@ import {
   subscribeOffline,
 } from "./offline-store";
 
+const INTEGRITY_MESSAGE: Record<IntegrityReasonKey, MessageKey> = {
+  emulator: "connIntegrityEmulator",
+  "dev-build": "connIntegrityDev",
+  "store-client": "connIntegrityStoreClient",
+};
+
 export function OfflineBanner({ locale }: { locale: Locale }) {
   const colors = useMadrastiColors();
   const insets = useSafeAreaInsets();
   const dir = rtl(locale);
   const offline = useSyncExternalStore(subscribeOffline, getOfflineState, getOfflineState);
+  // Environment-integrity notice (emulator / dev build / Expo Go):
+  // warn-only, never blocks anything, silent when "ok". Signals are
+  // fixed for the session, so this is computed once.
+  const integrity = useMemo(() => currentIntegrity(), []);
 
   const dotColor = offline.syncing
     ? colors.brass
@@ -77,6 +88,31 @@ export function OfflineBanner({ locale }: { locale: Locale }) {
           {statusText}
         </Text>
       </View>
+      {integrity.level === "warn" ? (
+        <View
+          accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
+          accessibilityLabel={integrity.reasons
+            .map((reason) => t(locale, INTEGRITY_MESSAGE[reason.key]))
+            .join(" ")}
+          style={{ minHeight: 44, justifyContent: "center", gap: 2 }}
+        >
+          {integrity.reasons.map((reason) => (
+            <Text
+              key={reason.code}
+              style={{
+                color: colors.brass,
+                fontSize: 13,
+                lineHeight: 20,
+                fontFamily: fontFamily.bold,
+                ...dir.align,
+              }}
+            >
+              {t(locale, INTEGRITY_MESSAGE[reason.key])}
+            </Text>
+          ))}
+        </View>
+      ) : null}
       {offline.pending > 0 && !offline.syncing ? (
         <View style={[dir.row, { alignItems: "center", gap: 16, flexWrap: "wrap" }]}>
           <Pressable
