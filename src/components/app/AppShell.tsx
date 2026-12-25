@@ -548,6 +548,24 @@ function SidebarBody({
           drawer ? "block" : "hidden lg:block",
         )}
       >
+        <nav aria-label={t("public.nav.footerNav")} className="mb-2 flex flex-wrap gap-x-3 gap-y-1">
+          {(
+            [
+              ["/download", "public.nav.download"],
+              ["/about", "public.nav.about"],
+              ["/privacy", "public.nav.privacy"],
+              ["/developer", "public.nav.developer"],
+            ] as const
+          ).map(([to, key]) => (
+            <Link
+              key={to}
+              to={to}
+              className="inline-flex min-h-11 items-center py-1 underline-offset-4 hover:text-sidebar-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+            >
+              {t(key)}
+            </Link>
+          ))}
+        </nav>
         {t("common.tagline")}
       </div>
     </>

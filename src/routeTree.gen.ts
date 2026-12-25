@@ -10,9 +10,13 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AboutRouteImport } from './routes/about'
 import { Route as CaptchaRouteImport } from './routes/captcha'
 import { Route as DashboardRouteImport } from './routes/dashboard'
+import { Route as DeveloperRouteImport } from './routes/developer'
+import { Route as DownloadRouteImport } from './routes/download'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as SetPasswordRouteImport } from './routes/set-password'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as OrgIndexRouteImport } from './routes/org/index'
@@ -46,6 +50,11 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AboutRoute = AboutRouteImport.update({
+  id: '/about',
+  path: '/about',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const CaptchaRoute = CaptchaRouteImport.update({
   id: '/captcha',
   path: '/captcha',
@@ -56,9 +65,24 @@ const DashboardRoute = DashboardRouteImport.update({
   path: '/dashboard',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DeveloperRoute = DeveloperRouteImport.update({
+  id: '/developer',
+  path: '/developer',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DownloadRoute = DownloadRouteImport.update({
+  id: '/download',
+  path: '/download',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PrivacyRoute = PrivacyRouteImport.update({
+  id: '/privacy',
+  path: '/privacy',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SetPasswordRoute = SetPasswordRouteImport.update({
@@ -202,9 +226,13 @@ const PlatformOrganizationsNewRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/about': typeof AboutRoute
   '/captcha': typeof CaptchaRoute
   '/dashboard': typeof DashboardRoute
+  '/developer': typeof DeveloperRoute
+  '/download': typeof DownloadRoute
   '/login': typeof LoginRoute
+  '/privacy': typeof PrivacyRoute
   '/set-password': typeof SetPasswordRoute
   '/setup': typeof SetupRoute
   '/org/academics': typeof OrgAcademicsRoute
@@ -235,9 +263,13 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/about': typeof AboutRoute
   '/captcha': typeof CaptchaRoute
   '/dashboard': typeof DashboardRoute
+  '/developer': typeof DeveloperRoute
+  '/download': typeof DownloadRoute
   '/login': typeof LoginRoute
+  '/privacy': typeof PrivacyRoute
   '/set-password': typeof SetPasswordRoute
   '/setup': typeof SetupRoute
   '/org/academics': typeof OrgAcademicsRoute
@@ -269,9 +301,13 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/about': typeof AboutRoute
   '/captcha': typeof CaptchaRoute
   '/dashboard': typeof DashboardRoute
+  '/developer': typeof DeveloperRoute
+  '/download': typeof DownloadRoute
   '/login': typeof LoginRoute
+  '/privacy': typeof PrivacyRoute
   '/set-password': typeof SetPasswordRoute
   '/setup': typeof SetupRoute
   '/org/academics': typeof OrgAcademicsRoute
@@ -304,9 +340,13 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/about'
     | '/captcha'
     | '/dashboard'
+    | '/developer'
+    | '/download'
     | '/login'
+    | '/privacy'
     | '/set-password'
     | '/setup'
     | '/org/academics'
@@ -337,9 +377,13 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/about'
     | '/captcha'
     | '/dashboard'
+    | '/developer'
+    | '/download'
     | '/login'
+    | '/privacy'
     | '/set-password'
     | '/setup'
     | '/org/academics'
@@ -370,9 +414,13 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/about'
     | '/captcha'
     | '/dashboard'
+    | '/developer'
+    | '/download'
     | '/login'
+    | '/privacy'
     | '/set-password'
     | '/setup'
     | '/org/academics'
@@ -404,9 +452,13 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AboutRoute: typeof AboutRoute
   CaptchaRoute: typeof CaptchaRoute
   DashboardRoute: typeof DashboardRoute
+  DeveloperRoute: typeof DeveloperRoute
+  DownloadRoute: typeof DownloadRoute
   LoginRoute: typeof LoginRoute
+  PrivacyRoute: typeof PrivacyRoute
   SetPasswordRoute: typeof SetPasswordRoute
   SetupRoute: typeof SetupRoute
   OrgAcademicsRoute: typeof OrgAcademicsRoute
@@ -445,6 +497,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/about': {
+      id: '/about'
+      path: '/about'
+      fullPath: '/about'
+      preLoaderRoute: typeof AboutRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/captcha': {
       id: '/captcha'
       path: '/captcha'
@@ -459,11 +518,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/developer': {
+      id: '/developer'
+      path: '/developer'
+      fullPath: '/developer'
+      preLoaderRoute: typeof DeveloperRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/download': {
+      id: '/download'
+      path: '/download'
+      fullPath: '/download'
+      preLoaderRoute: typeof DownloadRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/login': {
       id: '/login'
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/privacy': {
+      id: '/privacy'
+      path: '/privacy'
+      fullPath: '/privacy'
+      preLoaderRoute: typeof PrivacyRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/set-password': {
@@ -660,9 +740,13 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AboutRoute: AboutRoute,
   CaptchaRoute: CaptchaRoute,
   DashboardRoute: DashboardRoute,
+  DeveloperRoute: DeveloperRoute,
+  DownloadRoute: DownloadRoute,
   LoginRoute: LoginRoute,
+  PrivacyRoute: PrivacyRoute,
   SetPasswordRoute: SetPasswordRoute,
   SetupRoute: SetupRoute,
   OrgAcademicsRoute: OrgAcademicsRoute,

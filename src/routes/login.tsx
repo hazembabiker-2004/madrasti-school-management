@@ -206,6 +206,27 @@ function LoginPage() {
               </Link>
             </p>
           </form>
+          <nav
+            aria-label={t("public.nav.footerNav")}
+            className="mt-6 flex flex-wrap justify-center gap-x-4 gap-y-1 text-sm text-muted-foreground"
+          >
+            {(
+              [
+                ["/download", "public.nav.download"],
+                ["/about", "public.nav.about"],
+                ["/privacy", "public.nav.privacy"],
+                ["/developer", "public.nav.developer"],
+              ] as const
+            ).map(([to, key]) => (
+              <Link
+                key={to}
+                to={to}
+                className="inline-flex min-h-11 items-center py-1 underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {t(key)}
+              </Link>
+            ))}
+          </nav>
         </div>
       </section>
     </main>

@@ -38,6 +38,7 @@ mock.module("react-native", () => ({
   Linking: {
     getInitialURL: async () => null,
     addEventListener: () => ({ remove: () => {} }),
+    openURL: async () => {},
   },
   useColorScheme: () => "light",
   I18nManager: { isRTL: true },
@@ -177,6 +178,10 @@ const screens: [string, string][] = [
   ["not found", "../../app/+not-found"],
   ["search", "../../app/search"],
   ["invoices", "../../app/invoices"],
+  ["download", "../../app/download"],
+  ["about", "../../app/about"],
+  ["privacy", "../../app/privacy"],
+  ["developer", "../../app/developer"],
   ["tabs layout", "../../app/(tabs)/_layout"],
   ["dashboard", "../../app/(tabs)/index"],
   ["attendance", "../../app/(tabs)/attendance"],
@@ -187,8 +192,8 @@ const screens: [string, string][] = [
 ];
 
 describe("every Expo screen renders its first frame", () => {
-  test("covers all 15 screen/layout files", () => {
-    expect(screens).toHaveLength(15);
+  test("covers all 19 screen/layout files", () => {
+    expect(screens).toHaveLength(19);
   });
 
   for (const [name, path] of screens) {
@@ -220,5 +225,52 @@ describe("every Expo screen renders its first frame", () => {
     const setHtml = renderToString(<SetPassword />);
     expect(setHtml).toContain("تعيين كلمة المرور");
     expect(setHtml).toContain("كلمة المرور الجديدة");
+  });
+
+  test("public pages render Arabic key text and link to each other", async () => {
+    const render = async (path: string) => {
+      const Page = ((await import(path)) as { default: ComponentType }).default;
+      return renderToString(<Page />);
+    };
+    const downloadHtml = await render("../../app/download");
+    expect(downloadHtml).toContain("تنزيل التطبيق");
+    expect(downloadHtml).toContain("تطبيق Apple سيظهر قريباً");
+    // No APK is published yet: the screen must say so, never imply a
+    // download exists on the page it links to.
+    expect(downloadHtml).toContain("حزمة APK لأجهزة أندرويد قيد التجهيز");
+    expect(downloadHtml).toContain("الدخول بالدعوة فقط");
+    expect(downloadHtml).toContain("فتح صفحة التنزيل");
+    // Sibling links and back are present; the open page does not link to itself.
+    expect(downloadHtml).toContain("عن مدرستي");
+    expect(downloadHtml).toContain("الخصوصية والحماية");
+    expect(downloadHtml).toContain("عن المطور");
+    expect(downloadHtml).toContain("رجوع");
+
+    const aboutHtml = await render("../../app/about");
+    expect(aboutHtml).toContain("عن مدرستي");
+    expect(aboutHtml).toContain("مؤسسات وفروع");
+
+    const privacyHtml = await render("../../app/privacy");
+    expect(privacyHtml).toContain("الخصوصية والحماية");
+    expect(privacyHtml).toContain("RLS");
+    expect(privacyHtml).toContain("لا بيع للبيانات ولا إعلانات");
+
+    const developerHtml = await render("../../app/developer");
+    expect(developerHtml).toContain("عن المطور");
+    expect(developerHtml).toContain("حازم بابكر");
+    expect(developerHtml).toContain("السودان");
+    // No email address is published on the developer page.
+    expect(developerHtml).not.toContain("@");
+
+    // The four links are reachable before sign-in and from "more".
+    const loginHtml = await render("../../app/login");
+    for (const label of ["تنزيل التطبيق", "عن مدرستي", "الخصوصية والحماية", "عن المطور"]) {
+      expect(loginHtml).toContain(label);
+    }
+    const moreHtml = await render("../../app/(tabs)/more");
+    expect(moreHtml).toContain("صفحات عامة");
+    for (const label of ["تنزيل التطبيق", "عن مدرستي", "الخصوصية والحماية", "عن المطور"]) {
+      expect(moreHtml).toContain(label);
+    }
   });
 });

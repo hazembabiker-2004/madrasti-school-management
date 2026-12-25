@@ -159,6 +159,74 @@ const ar = {
   searchKindBranch: "فرع",
   searchKindOrganization: "مؤسسة",
   searchKindPage: "صفحة",
+  publicPages: "صفحات عامة",
+  publicDownload: "تنزيل التطبيق",
+  publicAbout: "عن مدرستي",
+  publicPrivacy: "الخصوصية والحماية",
+  publicDeveloper: "عن المطور",
+  publicDownloadIntro:
+    "اختر الطريقة المناسبة لجهازك لاستخدام مدرستي. الدخول إلى حسابك يكون بالدعوة فقط، أياً كانت الطريقة.",
+  publicDownloadAndroidTitle: "أندرويد (APK)",
+  publicDownloadAndroidBody:
+    "حزمة APK لأجهزة أندرويد قيد التجهيز: سيظهر زر تنزيلها في صفحة التنزيل في موقع مدرستي فور تجهيز حزمة متحقق منها. افتح الصفحة من الزر أدناه لمتابعة حالتها، أو ثبّت نسخة المتصفح (PWA) الآن.",
+  publicDownloadPwaTitle: "المتصفح (PWA)",
+  publicDownloadPwaBody:
+    "يعمل مدرستي أيضاً من متصفح الجهاز كتطبيق ويب تقدمي (PWA) دون تثبيت من متجر: افتح موقع مدرستي في المتصفح وأضفه إلى الشاشة الرئيسية إن أتاح المتصفح ذلك.",
+  publicDownloadAppleTitle: "أجهزة Apple",
+  publicDownloadAppleBody:
+    "تطبيق Apple سيظهر قريباً. حتى ذلك الحين يمكن استخدام مدرستي من متصفح الجهاز عبر نسخة الويب (PWA).",
+  publicDownloadInviteTitle: "الدخول بالدعوة فقط",
+  publicDownloadInviteBody:
+    "لا يوجد تسجيل عام مفتوح: تُنشأ الحسابات بدعوة من إدارة المؤسسة أو المنصة، ثم يعيّن صاحب الحساب كلمة مروره من رابط الدعوة.",
+  publicDownloadOpenPage: "فتح صفحة التنزيل",
+  publicDownloadOpenFailed: "تعذّر فتح صفحة التنزيل. تحقق من الاتصال وحاول مجدداً.",
+  publicAboutIntro:
+    "مدرستي نظام لإدارة المدارس والمؤسسات التعليمية، مصمم بالعربية أولاً ليناسب بيئة المدرسة السودانية، ويعمل من الويب ومن هذا التطبيق.",
+  publicAboutSystemTitle: "مؤسسات وفروع",
+  publicAboutSystemBody:
+    "يدير النظام مؤسسة تعليمية واحدة أو أكثر، ولكل مؤسسة فروعها وشعبها وموظفوها وطلابها، مع فصل بيانات كل مؤسسة عن غيرها.",
+  publicAboutDailyTitle: "عمل المدرسة اليومي",
+  publicAboutDailyBody:
+    "يغطي النظام الحضور اليومي، والدرجات والنتائج، والجدول الأسبوعي، والرسوم والفواتير والأرصدة، والإشعارات، والتقارير التي تحتاجها الإدارة والمعلمون وأولياء الأمور بحسب صلاحيات كل منهم.",
+  publicAboutLanguagesTitle: "العربية والإنجليزية",
+  publicAboutLanguagesBody:
+    "الواجهة عربية باتجاه من اليمين إلى اليسار أولاً، مع إنجليزية كاملة يمكن التبديل إليها من داخل التطبيق.",
+  publicAboutDevicesTitle: "الموقع والتطبيق",
+  publicAboutDevicesBody:
+    "يعمل مدرستي من متصفح الحاسوب والهاتف، ومن تطبيق الهاتف هذا؛ وصفحة التنزيل في الموقع توضح خيارات كل جهاز بصدق.",
+  publicPrivacyIntro:
+    "هذه الصفحة شرح مبسط وصادق لطريقة حماية البيانات داخل مدرستي، وليست نصاً قانونياً ولا وعداً بما لم يُبنَ بعد.",
+  publicPrivacyIsolationTitle: "عزل بيانات كل مؤسسة",
+  publicPrivacyIsolationBody:
+    "تُعزل بيانات كل مؤسسة عن غيرها في قاعدة البيانات بقواعد أمان على مستوى الصفوف (RLS)، فلا يصل حساب إلى بيانات مؤسسة لا ينتمي إليها.",
+  publicPrivacyRolesTitle: "أدوار ونطاقات صلاحية",
+  publicPrivacyRolesBody:
+    "لكل حساب دور ونطاق محددان — مثل إدارة المؤسسة أو فرع أو شعبة — وتُفحص الصلاحية عند كل عملية، لا بمجرد إخفاء الأزرار من الواجهة.",
+  publicPrivacyInvitesTitle: "الدعوات فقط",
+  publicPrivacyInvitesBody:
+    "التسجيل العام مغلق: لا يُنشأ حساب إلا بدعوة من إدارة المؤسسة أو المنصة، ويعيّن صاحب الحساب كلمة مروره بنفسه من رابط الدعوة.",
+  publicPrivacyAuditTitle: "سجل تدقيق",
+  publicPrivacyAuditBody:
+    "تُسجَّل العمليات الحساسة في سجل تدقيق داخل النظام، ليعرف المسؤولون من فعل ماذا ومتى عند الحاجة إلى المراجعة.",
+  publicPrivacyNoSaleTitle: "لا بيع للبيانات ولا إعلانات",
+  publicPrivacyNoSaleBody:
+    "بيانات المدارس والطلاب ليست سلعة: لا تُباع ولا تُستخدم في إعلانات، ولا تُعرض إلا لمن تسمح له صلاحيته داخل مؤسسته.",
+  publicPrivacySessionsTitle: "جلسات آمنة",
+  publicPrivacySessionsBody:
+    "تُحفظ جلسة الدخول في مخزن آمن على الجهاز، ويُطلب تأكيد البريد قبل قبول الدعوات، فلا يدخل حساب غير مؤكد إلى بيانات مؤسسة.",
+  publicPrivacyStudentsTitle: "بيانات الطلاب داخل مؤسستهم",
+  publicPrivacyStudentsBody:
+    "بيانات الطلاب وأولياء الأمور تبقى داخل مؤسستهم التعليمية، ولا تظهر إلا لمن تسمح له صلاحيته ونطاقه داخلها.",
+  publicDeveloperIntro: "مدرستي من تطوير حازم بابكر، مطور من السودان.",
+  publicDeveloperWhoTitle: "المطور",
+  publicDeveloperWhoBody:
+    "حازم بابكر مطور برمجيات سوداني يعمل على بناء أدوات عربية عملية للمدارس والمؤسسات التعليمية في السودان.",
+  publicDeveloperWhyTitle: "لماذا مدرستي؟",
+  publicDeveloperWhyBody:
+    "لأن إدارة المدرسة اليومية — الحضور والجدول والنتائج والرسوم — تستحق نظاماً يتكلم لغة المدرسة ويفهم دفترها، لا ترجمة متأخرة لنظام صُمم لبيئة أخرى.",
+  publicDeveloperIdentityTitle: "هوية «دفتر المدرسة»",
+  publicDeveloperIdentityBody:
+    "تستلهم واجهة مدرستي دفتر المدرسة الورقي: ورق دافئ، وحبر، وأخضر سبورة، وختم أحمر نادر، وخط الهامش الأحمر في بداية كل صفحة.",
 } as const;
 
 export type MessageKey = keyof typeof ar;
@@ -324,6 +392,75 @@ const en: Record<MessageKey, string> = {
   searchKindBranch: "Branch",
   searchKindOrganization: "Organization",
   searchKindPage: "Page",
+  publicPages: "Public pages",
+  publicDownload: "Download the app",
+  publicAbout: "About Madrasti",
+  publicPrivacy: "Privacy & protection",
+  publicDeveloper: "About the developer",
+  publicDownloadIntro:
+    "Choose the way that suits your device to use Madrasti. Access to your account is by invitation only, whichever way you choose.",
+  publicDownloadAndroidTitle: "Android (APK)",
+  publicDownloadAndroidBody:
+    "The Android APK package is in preparation: its download button will appear on the download page on the Madrasti website as soon as a verified package is ready. Open the page with the button below to follow its status, or install the browser version (PWA) now.",
+  publicDownloadPwaTitle: "Browser (PWA)",
+  publicDownloadPwaBody:
+    "Madrasti also runs in the device browser as a progressive web app (PWA), with no store installation: open the Madrasti website in your browser and add it to the home screen if the browser offers that.",
+  publicDownloadAppleTitle: "Apple devices",
+  publicDownloadAppleBody:
+    "The Apple app is coming soon. Until then, Madrasti can be used from the device browser through the web version (PWA).",
+  publicDownloadInviteTitle: "Invitation-only access",
+  publicDownloadInviteBody:
+    "There is no open public sign-up: accounts are created by invitation from the institution or platform administration, and the account holder then sets their own password from the invitation link.",
+  publicDownloadOpenPage: "Open the download page",
+  publicDownloadOpenFailed:
+    "Could not open the download page. Check your connection and try again.",
+  publicAboutIntro:
+    "Madrasti is a management system for schools and educational institutions, designed Arabic-first for the Sudanese school environment, and usable from the web and from this app.",
+  publicAboutSystemTitle: "Institutions and branches",
+  publicAboutSystemBody:
+    "The system manages one or more educational institutions, each with its own branches, sections, staff and students, with every institution's data kept separate from the others.",
+  publicAboutDailyTitle: "The school's daily work",
+  publicAboutDailyBody:
+    "The system covers daily attendance, grades and results, the weekly timetable, fees, invoices and balances, notifications, and the reports that administration, teachers and parents need, each according to their permissions.",
+  publicAboutLanguagesTitle: "Arabic and English",
+  publicAboutLanguagesBody:
+    "The interface is Arabic, right-to-left first, with complete English that can be switched to from inside the app.",
+  publicAboutDevicesTitle: "Website and app",
+  publicAboutDevicesBody:
+    "Madrasti runs in the computer and phone browser and in this phone app; the download page on the website states each device's options honestly.",
+  publicPrivacyIntro:
+    "This page is a plain, honest explanation of how data is protected inside Madrasti. It is not a legal text, and it promises nothing that has not been built.",
+  publicPrivacyIsolationTitle: "Each institution's data is isolated",
+  publicPrivacyIsolationBody:
+    "Every institution's data is isolated from the others in the database with row-level security rules (RLS), so an account cannot reach data of an institution it does not belong to.",
+  publicPrivacyRolesTitle: "Roles and permission scopes",
+  publicPrivacyRolesBody:
+    "Each account has a defined role and scope — such as institution, branch or section administration — and permission is checked on every operation, not merely by hiding buttons in the interface.",
+  publicPrivacyInvitesTitle: "Invitations only",
+  publicPrivacyInvitesBody:
+    "Public sign-up is closed: an account is created only by invitation from the institution or platform administration, and the account holder sets their own password from the invitation link.",
+  publicPrivacyAuditTitle: "Audit log",
+  publicPrivacyAuditBody:
+    "Sensitive operations are recorded in an audit log inside the system, so administrators can see who did what and when, when a review is needed.",
+  publicPrivacyNoSaleTitle: "No data selling, no advertising",
+  publicPrivacyNoSaleBody:
+    "School and student data is not a commodity: it is not sold, not used for advertising, and shown only to those whose permission allows it inside their institution.",
+  publicPrivacySessionsTitle: "Secure sessions",
+  publicPrivacySessionsBody:
+    "The sign-in session is kept in secure storage on the device, and a confirmed email is required before invitations are accepted, so an unconfirmed account cannot reach an institution's data.",
+  publicPrivacyStudentsTitle: "Student data stays in its institution",
+  publicPrivacyStudentsBody:
+    "Student and guardian data stays inside its educational institution, shown only to those whose permission and scope allow it there.",
+  publicDeveloperIntro: "Madrasti is developed by Hazem Babiker, a developer from Sudan.",
+  publicDeveloperWhoTitle: "The developer",
+  publicDeveloperWhoBody:
+    "Hazem Babiker is a Sudanese software developer building practical Arabic tools for schools and educational institutions in Sudan.",
+  publicDeveloperWhyTitle: "Why Madrasti?",
+  publicDeveloperWhyBody:
+    "Because the school's daily management — attendance, timetable, results and fees — deserves a system that speaks the school's language and understands its register, not a late translation of a system designed for another environment.",
+  publicDeveloperIdentityTitle: "The 'school notebook' identity",
+  publicDeveloperIdentityBody:
+    "Madrasti's interface draws on the paper school notebook: warm paper, ink, board green, a rare red stamp, and the red margin rule at the start of every page.",
 };
 
 export function t(locale: Locale, key: MessageKey): string {

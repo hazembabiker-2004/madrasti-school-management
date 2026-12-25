@@ -65,3 +65,6 @@ expo/dist/
 expo/web-build/
 expo/ios/
 expo/android/
+
+# PWA icons are generated at build time (scripts/generate-pwa-icons.mjs)
+public/icons/*.png

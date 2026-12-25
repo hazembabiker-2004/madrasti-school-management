@@ -15,6 +15,7 @@ import appCss from "../styles.css?url";
 import { Button } from "@/components/ui/button";
 import "@/lib/i18n";
 import { usePrefs } from "@/lib/prefs";
+import { registerServiceWorker } from "@/lib/pwa";
 
 function NotFoundComponent() {
   const { t } = useTranslation();
@@ -82,6 +83,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     links: [
       { rel: "stylesheet", href: appCss },
       { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
+      { rel: "manifest", href: "/manifest.webmanifest" },
+      { rel: "apple-touch-icon", href: "/icons/apple-touch-icon.png" },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       {
@@ -122,6 +125,8 @@ function RootComponent() {
   const hydrate = usePrefs((s) => s.hydrate);
   useEffect(() => {
     hydrate();
+    // Client-only and production/HTTPS-gated inside; SSR never sees it.
+    registerServiceWorker();
   }, [hydrate]);
   return (
     <QueryClientProvider client={queryClient}>
