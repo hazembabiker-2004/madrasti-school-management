@@ -55,6 +55,9 @@ describe("isValidAndroidDownload all-or-nothing rule", () => {
     ["javascript url", { ...filled, url: "javascript:alert(1)" }],
     ["relative url", { ...filled, url: "/madrasti-lite.apk" }],
     ["url with credentials", { ...filled, url: "https://user@example.invalid/x.apk" }],
+    ["url with password only", { ...filled, url: "https://:pass@example.invalid/x.apk" }],
+    ["url with space in path", { ...filled, url: "https://example.invalid/madrasti lite.apk" }],
+    ["version padded with whitespace", { ...filled, version: " 1.0.0 " }],
     ["infinite size", { ...filled, sizeMiB: Number.POSITIVE_INFINITY }],
     ["NaN size", { ...filled, sizeMiB: Number.NaN }],
     ["three-decimal size", { ...filled, sizeMiB: 42.123 }],
@@ -99,6 +102,21 @@ describe("areDownloadsPublishable simultaneous-publication guard", () => {
     expect(areDownloadsPublishable([{ ...unpublished, variant: "lite" }, modernFilled])).toBe(
       false,
     );
+  });
+
+  it("refuses empty, single, duplicated or oversized sets", () => {
+    expect(areDownloadsPublishable([])).toBe(false);
+    expect(areDownloadsPublishable([filled])).toBe(false);
+    expect(areDownloadsPublishable([unpublished])).toBe(false);
+    expect(areDownloadsPublishable([filled, { ...filled }])).toBe(false);
+    expect(areDownloadsPublishable([modernFilled, { ...modernFilled }])).toBe(false);
+    expect(
+      areDownloadsPublishable([
+        { ...unpublished, variant: "lite" },
+        { ...unpublished, variant: "lite" },
+      ]),
+    ).toBe(false);
+    expect(areDownloadsPublishable([filled, modernFilled, filled])).toBe(false);
   });
 
   it("refuses a set containing any invalid variant", () => {

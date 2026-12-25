@@ -59,10 +59,17 @@ export const ANDROID_DOWNLOADS: AndroidDownload[] = [
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 
 function isHttpsUrl(url: string): boolean {
-  if (url !== url.trim()) return false;
+  // Any whitespace anywhere (edges or inside the path) is refused:
+  // the URL parser would silently encode/strip it, hiding a typo.
+  if (/\s/.test(url)) return false;
   try {
     const parsed = new URL(url);
-    return parsed.protocol === "https:" && parsed.hostname.length > 0 && !parsed.username;
+    return (
+      parsed.protocol === "https:" &&
+      parsed.hostname.length > 0 &&
+      !parsed.username &&
+      !parsed.password
+    );
   } catch {
     return false;
   }
@@ -79,8 +86,9 @@ function isOneDecimalSize(sizeMiB: number): boolean {
 /**
  * The all-or-nothing publishing rule: a variant is either fully
  * unpublished (every publishable field null) or fully published
- * (https URL, finite one-decimal size, both fingerprints 64-hex,
- * non-blank version). Partial or malformed fills are invalid and
+ * (https URL without credentials or whitespace, finite one-decimal
+ * size, both fingerprints 64-hex, version without surrounding
+ * whitespace). Partial or malformed fills are invalid and
  * must never ship.
  */
 export function isValidAndroidDownload(download: AndroidDownload): boolean {
@@ -102,7 +110,8 @@ export function isValidAndroidDownload(download: AndroidDownload): boolean {
     typeof download.signingCertSha256 === "string" &&
     SHA256_HEX.test(download.signingCertSha256) &&
     typeof download.version === "string" &&
-    download.version.trim().length > 0
+    download.version.length > 0 &&
+    download.version === download.version.trim()
   );
 }
 
@@ -112,14 +121,18 @@ export function isPublishedDownload(download: AndroidDownload): boolean {
 }
 
 /**
- * Simultaneous-publication guard: the set may be shown as published
- * only when every variant is valid and either all are published or
- * none is. One published variant beside an "in preparation" other is
+ * Simultaneous-publication guard: the set must be exactly the two
+ * variants (one lite, one modern — no empty, single or duplicated
+ * set), every variant valid, and either all published or none.
+ * One published variant beside an "in preparation" other is
  * refused (fail closed: the page shows preparation for both) unless
  * the owner explicitly approves partial publication and this guard
  * is changed in that documented decision.
  */
 export function areDownloadsPublishable(downloads: readonly AndroidDownload[]): boolean {
+  if (downloads.length !== 2) return false;
+  const variants = new Set(downloads.map((download) => download.variant));
+  if (!variants.has("lite") || !variants.has("modern")) return false;
   if (!downloads.every(isValidAndroidDownload)) return false;
   const published = downloads.filter(isPublishedDownload).length;
   return published === 0 || published === downloads.length;
