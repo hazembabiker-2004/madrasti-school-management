@@ -245,6 +245,9 @@ describe("PWA assets", () => {
     expect(sw.match(/cache\.put/g)).toHaveLength(1);
   });
 
+  // Spawns a Node subprocess that renders PNGs; under parallel-team CPU
+  // contention that alone can exceed the default 5s test timeout, so
+  // this one test gets an explicit budget (assertions unchanged).
   it("icon generator produces real 192/512/180 PNGs with no dependencies", () => {
     const dir = mkdtempSync(join(tmpdir(), "madrasti-icons-"));
     try {
@@ -265,7 +268,7 @@ describe("PWA assets", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
+  }, 30_000);
 
   it("service-worker registration is a safe no-op outside production HTTPS", () => {
     expect(() => registerServiceWorker()).not.toThrow();
