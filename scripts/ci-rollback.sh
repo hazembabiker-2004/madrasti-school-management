@@ -28,6 +28,9 @@ set -u
 DB_GUARD_PREFIX="ci-rollback"
 DB_GUARD_ALLOW_NONLOCAL=0
 . "$(dirname "$0")/db-guard.sh"
+# WARNING/NOTICE classifier: zero warnings, and the single classified
+# NOTICE of the published 150000 migration (see that file).
+. "$(dirname "$0")/db-notice-classifier.sh"
 
 command -v psql >/dev/null 2>&1 || {
   echo "ci-rollback: psql not found on PATH; install the Postgres client or run inside the CI db job — refusing to report a rehearsal that never ran" >&2
@@ -38,7 +41,9 @@ cd "$(dirname "$0")/.." || exit 1
 failures=0
 last_out=""
 
-# run_step <label> <psql-args...>: must exit 0 with no WARNING.
+# run_step <label> <psql-args...>: must exit 0 with no WARNING and no
+# NOTICE except the single classified 150000 line when the label is
+# "apply <that migration>".
 run_step() {
   local label="$1"
   shift
@@ -51,12 +56,14 @@ run_step() {
     echo "ci-rollback: FAIL $label (exit $rc)" >&2
     failures=$((failures + 1))
   fi
-  case "$out" in
-  *"WARNING:"*)
-    echo "ci-rollback: FAIL $label emitted a WARNING" >&2
-    failures=$((failures + 1))
-    ;;
+  local applied_file=""
+  case "$label" in
+  "apply "*) applied_file="${label#apply }" ;;
   esac
+  if ! check_no_warning_notice "$applied_file" "$out"; then
+    echo "ci-rollback: FAIL $label emitted an unclassified WARNING/NOTICE" >&2
+    failures=$((failures + 1))
+  fi
 }
 
 # expect_refusal <label> <marker> <psql-args...>: must fail with marker.
@@ -67,6 +74,10 @@ expect_refusal() {
   out="$(psql --dbname="$DATABASE_URL" -v ON_ERROR_STOP=1 -q "$@" 2>&1)"
   rc=$?
   echo "$out"
+  if ! check_no_warning_notice "" "$out"; then
+    echo "ci-rollback: FAIL $label refusal emitted an unclassified WARNING/NOTICE" >&2
+    failures=$((failures + 1))
+  fi
   if [ "$rc" -eq 0 ]; then
     echo "ci-rollback: FAIL $label succeeded, expected refusal $marker" >&2
     failures=$((failures + 1))
@@ -82,7 +93,19 @@ expect_refusal() {
 }
 
 scalar() {
-  psql --dbname="$DATABASE_URL" -v ON_ERROR_STOP=1 -q -t -A -c "$1" 2>/dev/null | tr -d '[:space:]'
+  # Capture stderr too: a WARNING/NOTICE from a fingerprint/assertion
+  # query must fail the gate, not vanish into /dev/null. On any
+  # unclassified output (or psql failure) print it and return empty,
+  # which every caller compares against a pinned value, so the gate
+  # fails closed instead of comparing a silently truncated result.
+  local out rc
+  out="$(psql --dbname="$DATABASE_URL" -v ON_ERROR_STOP=1 -q -t -A -c "$1" 2>&1)"
+  rc=$?
+  if [ "$rc" -ne 0 ] || ! check_no_warning_notice "" "$out"; then
+    echo "ci-rollback: FAIL scalar query emitted an unclassified WARNING/NOTICE or error: $out" >&2
+    return 0
+  fi
+  printf '%s' "$out" | tr -d '[:space:]'
 }
 
 assert_eq() { # assert_eq <label> <actual> <expected>
@@ -135,12 +158,10 @@ run_suites() { # run_suites <label>
     out="$(psql --dbname="$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f "$suite" 2>&1)"
     rc=$?
     echo "$out"
-    case "$out" in
-    *"WARNING:"*)
-      echo "ci-rollback: FAIL suite '$name' ($label) emitted a WARNING" >&2
+    if ! check_no_warning_notice "" "$out"; then
+      echo "ci-rollback: FAIL suite '$name' ($label) emitted an unclassified WARNING/NOTICE" >&2
       failures=$((failures + 1))
-      ;;
-    esac
+    fi
     markers="$(echo "$out" | grep -oE 'TESTS_PASSED [0-9]+' | wc -l | tr -d ' ')"
     count="$(echo "$out" | grep -oE 'TESTS_PASSED [0-9]+' | tail -n 1 | awk '{ print $2 }')"
     if [ "$rc" -ne 0 ] && [ "$markers" != "1" ]; then
@@ -191,8 +212,14 @@ rollback_step() {
 # drop schemas in a local throwaway database. `grant usage ... to
 # public` mirrors a fresh database's public-schema default.
 echo "== reset throwaway schemas (rehearsal starts from empty)"
+# client_min_messages=warning for this step only: dropping a populated
+# throwaway schema emits informational cascade NOTICEs (and a skipping
+# NOTICE for a schema quality:db never created); the destination guard
+# already proved this is a local throwaway, and every later step runs
+# under the strict classifier above.
 run_step "reset throwaway schemas" -c \
-  "drop schema if exists public cascade;
+  "set client_min_messages = warning;
+   drop schema if exists public cascade;
    drop schema if exists auth cascade;
    drop schema if exists storage cascade;
    drop schema if exists supabase_migrations cascade;

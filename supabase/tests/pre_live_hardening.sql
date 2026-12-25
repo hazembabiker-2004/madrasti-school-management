@@ -511,10 +511,12 @@ begin
                       where cfg in ('search_path=public, pg_temp', 'search_path=pg_catalog'));
   if n <> 0 then raise exception 'H5g3 % security-definer functions lack pg_temp-last search_path', n; end if; passed := passed + 1;
   -- H5h: RLS is enabled on every public table (60 after phase 12), every
-  -- table has at least one policy except the deliberate deny-all counter
-  -- finance_number_sequences (RLS on, no policy, grants revoked from
-  -- public/anon/authenticated; only definer functions touch it), and no
-  -- policy is granted to anon/public.
+  -- table has at least one policy, and no policy is granted to
+  -- anon/public except the deliberate deny-all counter policy that
+  -- 20261224150000 added on finance_number_sequences (for all to
+  -- anon, authenticated using/with check false, so the Advisor
+  -- missing-policy warning closes without opening any row; grants stay
+  -- revoked and only definer functions touch the counter).
   select count(*) into n from pg_class c
     join pg_namespace ns on ns.oid = c.relnamespace and ns.nspname = 'public'
    where c.relkind in ('r','p') and not c.relrowsecurity;
@@ -527,11 +529,23 @@ begin
                       where pp.schemaname = 'public' and pp.tablename = c.relname);
   if n <> 0 then raise exception 'H5h2 % public tables without any policy', n; end if;
   select count(*) into n from pg_policies pp
-   where pp.schemaname = 'public' and pp.tablename = 'finance_number_sequences';
-  if n <> 0 then raise exception 'H5h5 deny-all counter gained % policies', n; end if;
+   where pp.schemaname = 'public' and pp.tablename = 'finance_number_sequences'
+     and pp.policyname = 'finance_number_sequences_deny_all'
+     and pp.cmd = 'ALL'
+     and pp.roles = array['anon','authenticated']::name[]
+     and pp.qual = 'false' and pp.with_check = 'false';
+  if n <> 1
+     or (select count(*) from pg_policies pp
+          where pp.schemaname = 'public'
+            and pp.tablename = 'finance_number_sequences') <> 1 then
+    raise exception 'H5h5 deny-all counter must carry exactly the one deny-all policy';
+  end if;
   select count(*) into n from pg_policies pp
    where pp.schemaname in ('public','storage')
-     and pp.roles && array['anon','public']::name[];
+     and pp.roles && array['anon','public']::name[]
+     and not (pp.schemaname = 'public'
+              and pp.tablename = 'finance_number_sequences'
+              and pp.policyname = 'finance_number_sequences_deny_all');
   if n <> 0 then raise exception 'H5h3 % policies granted to anon/public', n; end if;
   select count(*) into n from pg_class c
     join pg_namespace ns on ns.oid = c.relnamespace and ns.nspname = 'public'
