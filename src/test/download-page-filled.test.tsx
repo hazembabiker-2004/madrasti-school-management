@@ -21,7 +21,7 @@ vi.mock("@/lib/downloads", async (importOriginal) => {
   const filled = (variant: "lite" | "modern", minAndroid: string) => ({
     variant,
     url: `https://example.invalid/madrasti-${variant}.apk`,
-    sizeMiB: variant === "lite" ? 42.5 : 38.1,
+    sizeMiB: variant === "lite" ? 42 : 38.1,
     sha256: "a".repeat(64),
     signingCertSha256: "b".repeat(64),
     minAndroid,
@@ -52,7 +52,8 @@ describe("download page with both variants published", () => {
     expect(links[0]?.getAttribute("href")).toBe("https://example.invalid/madrasti-lite.apk");
     expect(links[1]?.getAttribute("href")).toBe("https://example.invalid/madrasti-modern.apk");
     expect(screen.queryByText("قيد التجهيز")).toBeNull();
-    expect(screen.getByText(/42\.5 MiB/)).toBeInTheDocument();
+    // Whole-number sizes keep one decimal: 42.0 MiB, never "42 MiB".
+    expect(screen.getByText(/42\.0 MiB/)).toBeInTheDocument();
     expect(screen.getByText(/38\.1 MiB/)).toBeInTheDocument();
     expect(screen.getAllByText("1.0.0")).toHaveLength(2);
     expect(screen.getAllByText("a".repeat(64))).toHaveLength(2);

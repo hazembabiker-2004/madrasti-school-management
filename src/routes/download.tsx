@@ -104,8 +104,8 @@ function DownloadPage() {
                     </th>
                     {ANDROID_DOWNLOADS.map((download) => (
                       <td key={download.variant} className="border-b border-border p-2">
-                        {anyPublished && isPublishedDownload(download)
-                          ? `${download.sizeMiB} ${t("public.download.variantSizeUnit")}`
+                        {anyPublished && isPublishedDownload(download) && download.sizeMiB !== null
+                          ? `${download.sizeMiB.toFixed(1)} ${t("public.download.variantSizeUnit")}`
                           : t("public.download.androidPreparing")}
                       </td>
                     ))}
