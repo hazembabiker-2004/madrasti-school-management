@@ -45,10 +45,11 @@ export const supabase = createClient<Database>(
       storage: Platform.OS === "web" ? AsyncStorage : secureStorage,
       autoRefreshToken: true,
       persistSession: true,
-      // V-01: PKCE for client-requested recovery links; credential
-      // deep links are consumed only by the set-password screen after
-      // strict parsing and identity-change confirmation. Admin
-      // invitations still arrive as fragment tokens (type=invite).
+      // PKCE for client-requested recovery links; credential deep
+      // links are consumed only by the set-password screen after
+      // strict parsing and explicit confirmation. Fragment
+      // access/refresh tokens are refused (any app can claim the
+      // custom scheme); invitations must use token_hash links.
       flowType: "pkce",
       detectSessionInUrl: false,
     },

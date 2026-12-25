@@ -13,7 +13,6 @@ import { resolveDirection } from "./direction";
 import {
   attendanceTotals,
   authLinkNeedsConfirmation,
-  decodeAuthTokenIdentity,
   looksLikeAuthLink,
   averagePercent,
   can,
@@ -203,13 +202,7 @@ describe("auth contracts", () => {
     expect(validateNewPassword("1234567890", "1234567890")).toBeNull();
   });
 
-  test("auth return links parse tokens and PKCE codes, nothing else", () => {
-    expect(
-      parseAuthLink("madrasti://set-password#access_token=a&refresh_token=r&type=recovery"),
-    ).toEqual({ kind: "tokens", accessToken: "a", refreshToken: "r", type: "recovery" });
-    expect(
-      parseAuthLink("madrasti://set-password#access_token=a&refresh_token=r&type=invite"),
-    ).toEqual({ kind: "tokens", accessToken: "a", refreshToken: "r", type: "invite" });
+  test("auth return links parse only PKCE codes and token hashes", () => {
     expect(parseAuthLink("madrasti://set-password?code=pkce-1")).toEqual({
       kind: "code",
       code: "pkce-1",
@@ -220,47 +213,54 @@ describe("auth contracts", () => {
       tokenHash: "h",
       type: "invite",
     });
+    // Prepared https App Link shape (server association not claimed).
+    expect(
+      parseAuthLink("https://madrasti-azure.vercel.app/set-password?token_hash=h&type=recovery"),
+    ).toEqual({ kind: "tokenHash", tokenHash: "h", type: "recovery" });
+    expect(parseAuthLink("https://madrasti-azure.vercel.app/set-password?code=pkce-1")).toEqual({
+      kind: "code",
+      code: "pkce-1",
+      type: null,
+    });
     expect(parseAuthLink("madrasti://set-password")).toBeNull();
-    expect(parseAuthLink("madrasti://set-password#access_token=only&type=invite")).toBeNull();
     expect(parseAuthLink(null)).toBeNull();
     expect(parseAuthLink(undefined)).toBeNull();
     expect(parseAuthLink("")).toBeNull();
   });
 
+  test("fragment access/refresh tokens are refused everywhere", () => {
+    const frag = "#access_token=a&refresh_token=r&type=recovery";
+    expect(parseAuthLink(`madrasti://set-password${frag}`)).toBeNull();
+    expect(parseAuthLink(`https://madrasti-azure.vercel.app/set-password${frag}`)).toBeNull();
+    expect(parseAuthLink("madrasti://set-password#access_token=a&type=invite")).toBeNull();
+    expect(parseAuthLink("madrasti://set-password#refresh_token=r&type=invite")).toBeNull();
+    expect(parseAuthLink("madrasti://set-password?access_token=a&refresh_token=r")).toBeNull();
+    expect(parseAuthLink("madrasti://set-password?code=x#access_token=a")).toBeNull();
+    expect(parseAuthLink("madrasti://set-password?token_hash=h&type=invite#code=x")).toBeNull();
+    // Still recognised as a (failed) auth link so the screen says so.
+    expect(looksLikeAuthLink(`madrasti://set-password${frag}`)).toBe(true);
+  });
+
   test("auth links reject wrong scheme, host, path and type (V-01)", () => {
-    const tokens = "#access_token=a&refresh_token=r&type=invite";
-    expect(parseAuthLink(`evil://set-password${tokens}`)).toBeNull();
-    expect(parseAuthLink(`https://school.example/set-password${tokens}`)).toBeNull();
-    expect(parseAuthLink(`madrasti://login${tokens}`)).toBeNull();
-    expect(parseAuthLink(`madrasti://set-password/extra${tokens}`)).toBeNull();
-    expect(
-      parseAuthLink("madrasti://set-password#access_token=a&refresh_token=r&type=magiclink"),
-    ).toBeNull();
-    expect(parseAuthLink("madrasti://set-password#access_token=a&refresh_token=r")).toBeNull();
-    expect(
-      parseAuthLink("madrasti://set-password?access_token=a&refresh_token=r&type=invite"),
-    ).toBeNull();
+    expect(parseAuthLink("evil://set-password?code=x")).toBeNull();
+    expect(parseAuthLink("https://school.example/set-password?code=x")).toBeNull();
+    expect(parseAuthLink("http://madrasti-azure.vercel.app/set-password?code=x")).toBeNull();
+    expect(parseAuthLink("madrasti://login?code=x")).toBeNull();
+    expect(parseAuthLink("madrasti://set-password/extra?code=x")).toBeNull();
+    expect(parseAuthLink("https://madrasti-azure.vercel.app/set-password/extra?code=x")).toBeNull();
+    expect(parseAuthLink("https://madrasti-azure.vercel.app/login?code=x")).toBeNull();
+    expect(parseAuthLink("madrasti://set-password?token_hash=h&type=magiclink")).toBeNull();
     expect(parseAuthLink("madrasti://set-password#code=x")).toBeNull();
     expect(parseAuthLink("madrasti://set-password?code=x&code=y")).toBeNull();
+    expect(parseAuthLink("madrasti://set-password?code=x&token_hash=h&type=invite")).toBeNull();
     expect(parseAuthLink("madrasti://set-password?token_hash=h")).toBeNull();
     expect(parseAuthLink("madrasti://set-password?code=x&error=access_denied")).toBeNull();
-    expect(looksLikeAuthLink(`evil://set-password${tokens}`)).toBe(true);
     expect(looksLikeAuthLink("madrasti://captcha?token=abc")).toBe(false);
     expect(looksLikeAuthLink("madrasti://set-password")).toBe(false);
   });
 
-  test("identity change requires confirmation before replacing a session", () => {
-    const payload = Buffer.from(
-      JSON.stringify({ sub: "user-b", email: "b@school.example" }),
-    ).toString("base64url");
-    const incoming = decodeAuthTokenIdentity(`header.${payload}.signature`);
-    expect(incoming).toEqual({ userId: "user-b", email: "b@school.example" });
-    expect(decodeAuthTokenIdentity("not-a-jwt")).toBeNull();
-    expect(authLinkNeedsConfirmation(null, incoming)).toBe(true);
-    expect(authLinkNeedsConfirmation("user-b", incoming)).toBe(false);
-    expect(authLinkNeedsConfirmation("user-a", incoming)).toBe(true);
-    expect(authLinkNeedsConfirmation("user-a", null)).toBe(true);
-    expect(authLinkNeedsConfirmation(null, null)).toBe(true);
+  test("every credential link requires explicit confirmation", () => {
+    expect(authLinkNeedsConfirmation()).toBe(true);
   });
 });
 

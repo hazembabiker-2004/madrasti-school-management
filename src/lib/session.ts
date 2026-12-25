@@ -3,6 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 
 import { supabase } from "@/integrations/supabase/client";
 import { sessionIdentityTracker } from "@/lib/auth-flow";
+import { clearAuthStorage, clearStoredOrganization, signOutFailSafe } from "@/lib/device-security";
 import { clearOfflineData, offlineRead, offlineReadSelf, READ_TTL_MS } from "@/lib/offline";
 
 export type Membership = {
@@ -166,17 +167,42 @@ export function useSignOut() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   return async () => {
-    await queryClient.cancelQueries();
-    queryClient.clear();
-    // Sign-out purges the on-device read cache and write queue in
-    // full, including any not-yet-synced attendance (the sync
-    // indicator shows pending work before this point).
-    clearOfflineData();
-    // Record signed-out now: RequireAuth may unmount during navigation,
-    // and the next sign-in must compare against a known identity.
-    sessionIdentityTracker.record(null);
-    await supabase.auth.signOut();
-    await navigate({ to: "/login", replace: true });
+    await signOutFailSafe({
+      clearLocalState: async () => {
+        await queryClient.cancelQueries();
+        queryClient.clear();
+        // Sign-out purges the on-device read cache and write queue in
+        // full, including any not-yet-synced attendance (the sync
+        // indicator shows pending work before this point) and forgets
+        // the remembered organization. Auth bytes are swept after the
+        // sign-out calls below: clearing them first could hide the
+        // session from the global call that revokes it server-side.
+        clearOfflineData();
+        clearStoredOrganization();
+        // Record signed-out now: RequireAuth may unmount during
+        // navigation, and the next sign-in must compare against a
+        // known identity.
+        sessionIdentityTracker.record(null);
+      },
+      signOutGlobal: () => supabase.auth.signOut(),
+      // Offline/global failure must not keep this device signed in:
+      // Supabase keeps the session on a failed global sign-out, so
+      // fall back to dropping it locally (device-security.ts).
+      signOutLocal: () => supabase.auth.signOut({ scope: "local" }),
+      navigateToLogin: async () => {
+        // Both storages, whatever the network calls managed: no auth
+        // bytes or org choice survive for the next person here.
+        clearAuthStorage();
+        clearStoredOrganization();
+        try {
+          await navigate({ to: "/login", replace: true });
+        } catch {
+          // Router navigation itself failed: a hard navigation still
+          // ends the visible session on this device.
+          if (typeof window !== "undefined") window.location.assign("/login");
+        }
+      },
+    });
   };
 }
 

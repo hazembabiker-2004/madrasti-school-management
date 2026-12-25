@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.madrasti.school",
+      "sha256_cert_fingerprints": [
+        "B7:39:2E:70:A4:D0:39:A7:4E:B7:47:FC:D1:FB:50:A7:FA:48:9A:CC:71:2E:4C:17:A8:70:46:D6:C5:41:49:D5"
+      ]
+    }
+  }
+]

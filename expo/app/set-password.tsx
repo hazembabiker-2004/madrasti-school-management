@@ -15,14 +15,13 @@ import {
 import { claimInvitations } from "@/lib/madrasti/api";
 import { t } from "@/lib/madrasti/i18n";
 import {
-  authLinkNeedsConfirmation,
-  decodeAuthTokenIdentity,
   looksLikeAuthLink,
   parseAuthLink,
   SET_PASSWORD_REDIRECT,
   validateNewPassword,
   type AuthLink,
 } from "@/lib/madrasti/logic";
+import { changePassword } from "@/lib/madrasti/password-change";
 import { useSession } from "@/lib/madrasti/session";
 import { supabase } from "@/lib/madrasti/supabase";
 
@@ -31,15 +30,16 @@ import { supabase } from "@/lib/madrasti/supabase";
  *
  * Entry paths, in order:
  * 1. An Auth return link (invite or recovery) opened as
- *    madrasti://set-password#access_token=…&refresh_token=…&type=…,
- *    madrasti://set-password?code=… (PKCE) or ?token_hash=…&type=… —
- *    parsed strictly (scheme/host/type, V-01), and exchanged for a
- *    session through the one canonical Supabase client only after
- *    explicit confirmation when it would replace an active session
- *    belonging to a different (or unknown) account. Never parsed
- *    into storage by hand and never logged.
- * 2. An already signed-in session (e.g. the invite link signed the user in
- *    first) — the form sets a new password for that account.
+ *    madrasti://set-password?code=… (PKCE) or ?token_hash=…&type=…,
+ *    or the prepared https App Link equivalent — parsed strictly
+ *    (scheme/host/type), and exchanged for a session through the one
+ *    canonical Supabase client only after explicit confirmation.
+ *    Fragment access/refresh tokens are refused outright: any app
+ *    can claim the custom scheme and harvest a bearer session from
+ *    such a link. Credentials are never logged.
+ * 2. An already signed-in session — changing the password requires
+ *    re-entering the current password (reauthentication), and every
+ *    successful change ends sign-in on all other devices.
  * 3. No session and no link — an honest explanation plus a recovery-link
  *    request. The request answer is deliberately generic (no account
  *    enumeration) and does not claim an email was sent: delivery depends
@@ -64,6 +64,11 @@ export default function SetPasswordScreen() {
   const [linkState, setLinkState] = useState<"checking" | "none" | "failed">("checking");
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [failureKind, setFailureKind] = useState<"reauth" | "update" | "revoke" | null>(null);
+  // True only when this screen's session came from a just-consumed
+  // single-use link (the link itself is the reauthentication).
+  const [linkConsumed, setLinkConsumed] = useState(false);
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -84,25 +89,18 @@ export default function SetPasswordScreen() {
   }
 
   async function consumeLink(link: NonNullable<AuthLink>) {
-    const incoming = link.kind === "tokens" ? decodeAuthTokenIdentity(link.accessToken) : null;
     const result =
-      link.kind === "tokens"
-        ? await supabase.auth.setSession({
-            access_token: link.accessToken,
-            refresh_token: link.refreshToken,
-          })
-        : link.kind === "code"
-          ? await supabase.auth.exchangeCodeForSession(link.code)
-          : await supabase.auth.verifyOtp({ token_hash: link.tokenHash, type: link.type });
+      link.kind === "code"
+        ? await supabase.auth.exchangeCodeForSession(link.code)
+        : await supabase.auth.verifyOtp({ token_hash: link.tokenHash, type: link.type });
     const user = result.data?.user ?? result.data?.session?.user ?? null;
-    // The identity shown before consumption must be the identity the
-    // server actually signed in; a forged token payload ends here.
-    if (result.error || !user || (incoming && user.id !== incoming.userId)) {
+    if (result.error || !user) {
       if (!result.error && user) await supabase.auth.signOut({ scope: "local" });
       updatePending(null);
       setLinkState("failed");
       return;
     }
+    setLinkConsumed(true);
     updatePending(null);
     setLinkState("none");
   }
@@ -118,18 +116,15 @@ export default function SetPasswordScreen() {
     const { data } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
     if (!aliveRef.current) return;
     const existing = data.session?.user ?? null;
-    const incoming = link.kind === "tokens" ? decodeAuthTokenIdentity(link.accessToken) : null;
-    if (authLinkNeedsConfirmation(existing?.id, incoming)) {
-      updatePending({
-        link,
-        hasExistingUser: existing !== null,
-        currentEmail: existing?.email ?? "",
-        incomingEmail: incoming?.email ?? null,
-      });
-      setLinkState("none");
-      return;
-    }
-    await consumeLink(link);
+    // Always confirm: with fragment tokens refused, the account
+    // behind a code/token_hash is unknowable before verification.
+    updatePending({
+      link,
+      hasExistingUser: existing !== null,
+      currentEmail: existing?.email ?? "",
+      incomingEmail: null,
+    });
+    setLinkState("none");
   }
 
   // Links that arrived while a confirmation was on screen wait here,
@@ -198,19 +193,28 @@ export default function SetPasswordScreen() {
   const hasSession = Boolean(session);
 
   async function submit() {
-    if (busy || passwordError || !hasSession) return;
+    if (busy || passwordError || !hasSession || !session) return;
+    if (!linkConsumed && !currentPassword) return;
     setBusy(true);
     setFailed(false);
-    const { data, error } = await supabase.auth.updateUser({ password });
-    if (error) {
-      setBusy(false);
+    setFailureKind(null);
+    const result = await changePassword({
+      auth: supabase.auth,
+      mode: linkConsumed ? "link" : "current",
+      userId: session.user.id,
+      email: session.user.email ?? null,
+      currentPassword: linkConsumed ? undefined : currentPassword,
+      newPassword: password,
+    });
+    setBusy(false);
+    if (!result.ok) {
       setFailed(true);
+      setFailureKind(result.stage === "revoke-others" ? "revoke" : result.stage);
       return;
     }
     // An invited user who just set a password claims their memberships
     // (confirmed email only; the server re-checks) before entering.
-    await claimInvitations(data.user);
-    setBusy(false);
+    await claimInvitations(session.user);
     router.replace("/(tabs)");
   }
 
@@ -321,6 +325,21 @@ export default function SetPasswordScreen() {
                 {t(locale, "setPasswordFor").replace("{email}", session.user.email)}
               </Text>
             ) : null}
+            {!linkConsumed ? (
+              <>
+                <Text style={[styles.hint, dir.align]}>{t(locale, "currentPasswordHint")}</Text>
+                <Field
+                  label={t(locale, "currentPassword")}
+                  value={currentPassword}
+                  onChangeText={setCurrentPassword}
+                  secure
+                  autoComplete="password"
+                  textContentType="password"
+                  returnKeyType="next"
+                  locale={locale}
+                />
+              </>
+            ) : null}
             <Field
               label={t(locale, "newPassword")}
               value={password}
@@ -354,13 +373,22 @@ export default function SetPasswordScreen() {
             />
             {failed || linkState === "failed" ? (
               <Text accessibilityRole="alert" style={[styles.warn, dir.align]}>
-                {t(locale, "setPasswordFailed")}
+                {t(
+                  locale,
+                  failureKind === "reauth"
+                    ? "passwordChangeReauthFailed"
+                    : failureKind === "revoke"
+                      ? "passwordChangedOthersKept"
+                      : "setPasswordFailed",
+                )}
               </Text>
             ) : null}
             <Btn
               label={busy ? t(locale, "loading") : t(locale, "setPassword")}
               onPress={() => void submit()}
-              disabled={Boolean(passwordError) || busy || !configured}
+              disabled={
+                Boolean(passwordError) || busy || !configured || (!linkConsumed && !currentPassword)
+              }
               busy={busy}
             />
           </>

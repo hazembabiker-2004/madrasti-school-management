@@ -36,6 +36,9 @@
 // - Corrupt or invalid stored entries are quarantined under a `.corrupt`
 //   sibling key and counted visibly — never silently overwritten, never
 //   executed. Only an explicit discard removes the quarantine.
+// - Retention is bounded: operations older than QUEUE_TTL_MS are never
+//   replayed (they move to quarantine), and quarantine entries expire
+//   after QUARANTINE_TTL_MS.
 // - A queue is only ever flushed under the exact scope that created it:
 //   flushing checks the current scope before every operation, and the
 //   executor re-checks it around the actual send (offline-store/api).
@@ -119,6 +122,17 @@ const QUARANTINE_MAX_ENTRIES = 50;
  */
 export const MAX_NEXT_ATTEMPT_AHEAD_MS = 24 * 60 * 60 * 1000;
 const QUARANTINE_MAX_BYTES = 1_000_000;
+/**
+ * Retention bound for queued writes: an operation older than this is
+ * never replayed (a month-old attendance كشف landing silently is a
+ * data-integrity hazard, and the payload is personal data at rest).
+ * Expired operations move to the visible quarantine instead of being
+ * deleted silently, and quarantine entries themselves expire after
+ * QUARANTINE_TTL_MS. Explicit discard remains available sooner.
+ */
+export const QUEUE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+export const QUARANTINE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const CLOCK_SKEW_MS = 5 * 60 * 1000;
 
 /** Delay before retry number `attempts` (1-based), capped. */
 export function backoffMs(attempts: number, limits: QueueLimits = DEFAULT_QUEUE_LIMITS): number {
@@ -242,7 +256,9 @@ function validOp(
     value.userId !== scope.userId ||
     value.orgId !== scope.orgId ||
     !isTimestamp(value.createdAt) ||
+    value.createdAt > at + CLOCK_SKEW_MS ||
     !isTimestamp(value.updatedAt) ||
+    value.updatedAt > at + CLOCK_SKEW_MS ||
     !isTimestamp(value.nextAttemptAt) ||
     value.nextAttemptAt > at + MAX_NEXT_ATTEMPT_AHEAD_MS ||
     typeof value.attempts !== "number" ||
@@ -336,10 +352,22 @@ export function createOfflineQueue(
     try {
       const parsed: unknown = JSON.parse(raw);
       if (Array.isArray(parsed)) {
-        return parsed.filter(
+        const entries = parsed.filter(
           (entry): entry is { at: number; raw: unknown } =>
             isRecord(entry) && typeof entry.at === "number" && "raw" in entry,
         );
+        // Quarantine TTL: expired entries are deleted, not kept
+        // forever. at=0 is the corrupt-quarantine sentinel below and
+        // legacy entries without a real stamp; those are kept until
+        // explicit discard rather than vanishing uncounted.
+        const kept = entries.filter(
+          (entry) => entry.at === 0 || entry.at > now() - QUARANTINE_TTL_MS,
+        );
+        if (kept.length !== entries.length) {
+          if (kept.length === 0) await store.removeItem(quarantineKey()).catch(() => undefined);
+          else await store.setItem(quarantineKey(), JSON.stringify(kept)).catch(() => undefined);
+        }
+        return kept;
       }
     } catch {
       // The quarantine itself is corrupt: count it as one visible item.
@@ -468,6 +496,13 @@ export function createOfflineQueue(
         continue;
       }
       seenIds.add(op.id);
+      // Queue TTL: too old to replay safely. Quarantined visibly
+      // (counted in the banner, discardable), never sent and never
+      // silently deleted.
+      if (now() - op.createdAt > QUEUE_TTL_MS) {
+        corrupt.push({ expired: true, op });
+        continue;
+      }
       ops.push(op);
     }
     if (corrupt.length > 0) await quarantine(corrupt);

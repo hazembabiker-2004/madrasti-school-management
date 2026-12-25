@@ -1,3 +1,4 @@
+import { isSharedDevice } from "@/lib/device-security";
 import {
   countOfflineWorkForUser,
   discardQuarantine,
@@ -49,7 +50,11 @@ import { createIndexedDbStore } from "@/lib/idb-store";
 export const READ_TIMEOUT_MS = 15_000;
 export const WRITE_TIMEOUT_MS = 20_000;
 
-/** Read-cache lifetimes per data kind. */
+/**
+ * Read-cache lifetimes per data kind: schools may lose internet for
+ * days, so copies live up to a week (MAX_READ_TTL_MS ceiling in
+ * offline-core); shared-device mode below caps every copy to minutes.
+ */
 export const READ_TTL_MS = {
   /** Memberships/account shell + org permissions (UI only; DB enforces). */
   identity: 7 * 24 * 60 * 60 * 1000,
@@ -61,6 +66,17 @@ export const READ_TTL_MS = {
   grades: 7 * 24 * 60 * 60 * 1000,
   notifications: 2 * 24 * 60 * 60 * 1000,
 } as const;
+
+/**
+ * Shared-device ceiling: on a shared office computer every read copy
+ * dies within minutes, whatever its normal TTL, and copies written
+ * before the mode was switched on are refused (and deleted) past it.
+ */
+export const SHARED_DEVICE_READ_TTL_MS = 15 * 60 * 1000;
+
+export function effectiveReadTtlMs(ttlMs: number): number {
+  return isSharedDevice() ? Math.min(ttlMs, SHARED_DEVICE_READ_TTL_MS) : ttlMs;
+}
 
 const store: KeyValueStore = createIndexedDbStore();
 // Hydration may surface another person's IndexedDB-only leftovers
@@ -315,7 +331,14 @@ export async function offlineRead<T>(
     if (id && identityIntact()) {
       // Correctly scoped even after an organization switch: the
       // envelope and key carry this read's own user+org.
-      writeReadCache(store, id, scope, sanitize ? sanitize(data) : data, ttlMs, Date.now());
+      writeReadCache(
+        store,
+        id,
+        scope,
+        sanitize ? sanitize(data) : data,
+        effectiveReadTtlMs(ttlMs),
+        Date.now(),
+      );
     }
     if (orgSwitchedAway()) {
       // Cached above under its own organization, but never delivered
@@ -336,7 +359,9 @@ export async function offlineRead<T>(
       throw identityChangedError();
     }
     if (id && identityIntact() && isNetworkError(error)) {
-      const cached = readReadCache<T>(store, id, scope, Date.now());
+      // Age ceiling = current policy, so enabling shared-device mode
+      // (or a shortened TTL) immediately retires older copies.
+      const cached = readReadCache<T>(store, id, scope, Date.now(), effectiveReadTtlMs(ttlMs));
       if (cached) {
         staleNotices.set(staleKey(id.userId, orgId, scope), {
           userId: id.userId,

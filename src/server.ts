@@ -2,10 +2,13 @@ import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
-import { withSecurityHeaders } from "./lib/security-headers";
+import { createCspNonce, withSecurityHeaders } from "./lib/security-headers";
 
 type ServerEntry = {
-  fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
+  fetch: (
+    request: Request,
+    options: { context: { nonce: string } },
+  ) => Promise<Response> | Response;
 };
 
 let serverEntry: ServerEntry | undefined;
@@ -49,13 +52,23 @@ function isH3SwallowedErrorBody(body: string): boolean {
 // CompressionStream) or set content-encoding here or in a server route: the body gets encoded
 // twice and renders garbled.
 export default {
-  async fetch(request: Request, env: unknown, ctx: unknown) {
+  // Hosting may pass (env, ctx); Start's handler takes request options
+  // instead, and the app reads configuration from process.env, so the
+  // hosting arguments are accepted for signature compatibility only.
+  async fetch(request: Request, _env?: unknown, _ctx?: unknown) {
+    // One nonce per request: it travels into SSR as Start request
+    // context (src/router.tsx turns it into the router SSR nonce, so
+    // hydration/head/boot scripts carry it) and out in the CSP header
+    // below. Production script-src therefore needs no 'unsafe-inline'.
+    const nonce = createCspNonce();
     try {
       const handler = await getServerEntry();
-      const response = await handler.fetch(request, env, ctx);
+      const response = await handler.fetch(request, { context: { nonce } });
       // Phase 14: every response — page, API, or normalized 500 — leaves
       // with the security headers from lib/security-headers.ts.
-      return withSecurityHeaders(request, await normalizeCatastrophicSsrResponse(response));
+      return withSecurityHeaders(request, await normalizeCatastrophicSsrResponse(response), {
+        nonce,
+      });
     } catch (error) {
       console.error(error);
       return withSecurityHeaders(
@@ -64,6 +77,7 @@ export default {
           status: 500,
           headers: { "content-type": "text/html; charset=utf-8" },
         }),
+        { nonce },
       );
     }
   },

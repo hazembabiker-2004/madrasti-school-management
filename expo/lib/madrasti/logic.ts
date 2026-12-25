@@ -236,10 +236,31 @@ export function validateNewPassword(password: string, confirmation: string): New
 /** Deep link the password-reset email must return to (allowlist it in Auth). */
 export const SET_PASSWORD_REDIRECT = "madrasti://set-password";
 
+/**
+ * Verified-link host prepared for App Links / Universal Links. The
+ * client config (app.json associatedDomains + autoVerify intent
+ * filter) is only half of the mechanism: the domain must also serve
+ * /.well-known/assetlinks.json and apple-app-site-association, which
+ * is a server/operator step outside this app -- until then these
+ * https links simply open the website, and nothing here claims the
+ * association is live.
+ */
+export const SET_PASSWORD_HTTPS_HOST = "madrasti-azure.vercel.app";
+export const SET_PASSWORD_HTTPS_REDIRECT = `https://${SET_PASSWORD_HTTPS_HOST}/set-password`;
+
 export type AuthLinkType = "invite" | "recovery";
 
+/**
+ * Only single-use, server-verified credentials are accepted: a PKCE
+ * ?code= (exchange needs the verifier this device stored when the
+ * reset was requested) or ?token_hash=...&type=invite|recovery.
+ * Implicit fragment tokens (#access_token / #refresh_token) are
+ * deliberately NOT a kind: any app can claim the madrasti:// scheme
+ * and harvest a bearer session from such a link, so a fragment-token
+ * link is rejected outright and never creates or replaces a session.
+ * Invitations/recovery must be minted as token_hash (or PKCE) links.
+ */
 export type AuthLink =
-  | { kind: "tokens"; accessToken: string; refreshToken: string; type: AuthLinkType }
   | { kind: "code"; code: string; type: AuthLinkType | null }
   | { kind: "tokenHash"; tokenHash: string; type: AuthLinkType }
   | null;
@@ -264,17 +285,15 @@ function credentialValue(value: string | null | undefined, maxLength: number): s
 }
 
 /**
- * Parse a Supabase Auth return link (invite / recovery), strictly
- * (V-01): only madrasti://set-password, only the shapes Supabase
- * mints -- implicit tokens in the fragment with type=invite|recovery
- * (admin invitations), a PKCE ?code= (exchange needs the verifier
- * this device stored when the reset was requested), or
- * ?token_hash=…&type=invite|recovery. Wrong scheme/host/path/type,
- * mixed credential kinds, duplicated parameters, error parameters,
- * or credentials in the wrong URL component are not credential
- * links and must never create or replace a session. Tokens are
- * never logged or stored outside the Supabase client's own session
- * storage. Mirrors parseSetPasswordLink in src/lib/auth-flow.ts.
+ * Parse a Supabase Auth return link (invite / recovery), strictly:
+ * only madrasti://set-password or the prepared https App Link
+ * https://madrasti-azure.vercel.app/set-password, only a PKCE ?code=
+ * or ?token_hash=...&type=invite|recovery in the query. Any fragment
+ * credential, any access/refresh token anywhere, wrong
+ * scheme/host/path/type, mixed credential kinds, duplicated
+ * parameters, or error parameters are not credential links and must
+ * never create or replace a session. Credentials are never logged or
+ * stored outside the Supabase client's own session storage.
  */
 export function parseAuthLink(url: string | null | undefined): AuthLink {
   if (!url) return null;
@@ -284,56 +303,40 @@ export function parseAuthLink(url: string | null | undefined): AuthLink {
   } catch {
     return null;
   }
-  if (
-    parsed.protocol !== "madrasti:" ||
-    parsed.hostname !== "set-password" ||
-    (parsed.pathname !== "" && parsed.pathname !== "/") ||
-    parsed.username ||
-    parsed.password ||
-    parsed.port
-  ) {
-    return null;
-  }
+  const customScheme =
+    parsed.protocol === "madrasti:" &&
+    parsed.hostname === "set-password" &&
+    (parsed.pathname === "" || parsed.pathname === "/");
+  const appLink =
+    parsed.protocol === "https:" &&
+    parsed.hostname === SET_PASSWORD_HTTPS_HOST &&
+    parsed.pathname === "/set-password";
+  if (!customScheme && !appLink) return null;
+  if (parsed.username || parsed.password || parsed.port) return null;
   const query = parsed.searchParams;
   const fragment = new URLSearchParams(parsed.hash.replace(/^#/, ""));
   for (const name of ["error", "error_code", "error_description"]) {
     if (query.has(name) || fragment.has(name)) return null;
   }
-  const fromQuery = Object.fromEntries(
-    CREDENTIAL_PARAMS.map((name) => [name, singleParam(query, name)]),
-  ) as Record<(typeof CREDENTIAL_PARAMS)[number], string | null | undefined>;
-  const fromFragment = Object.fromEntries(
-    CREDENTIAL_PARAMS.map((name) => [name, singleParam(fragment, name)]),
-  ) as Record<(typeof CREDENTIAL_PARAMS)[number], string | null | undefined>;
-  if ([...Object.values(fromQuery), ...Object.values(fromFragment)].includes(undefined)) {
-    return null;
+  // Bearer tokens are refused in every component, and no credential
+  // of any kind is accepted from the fragment.
+  for (const name of CREDENTIAL_PARAMS) {
+    if (fragment.has(name)) return null;
   }
-  const queryType = linkType(singleParam(query, "type"));
-  const fragmentType = linkType(singleParam(fragment, "type"));
-  if (queryType === undefined || fragmentType === undefined) return null;
-  if (queryType && fragmentType && queryType !== fragmentType) return null;
-  const type = fragmentType ?? queryType;
-
-  const accessToken = credentialValue(fromFragment.access_token, 4096);
-  const refreshToken = credentialValue(fromFragment.refresh_token, 4096);
-  if (fromFragment.access_token || fromFragment.refresh_token) {
-    if (!accessToken || !refreshToken || !type) return null;
-    if (fromQuery.access_token || fromQuery.refresh_token) return null;
-    if (fromQuery.code || fromFragment.code || fromQuery.token_hash || fromFragment.token_hash) {
-      return null;
-    }
-    return { kind: "tokens", accessToken, refreshToken, type };
+  if (query.has("access_token") || query.has("refresh_token")) return null;
+  const codeRaw = singleParam(query, "code");
+  const tokenHashRaw = singleParam(query, "token_hash");
+  if (codeRaw === undefined || tokenHashRaw === undefined) return null;
+  const type = linkType(singleParam(query, "type"));
+  if (type === undefined || fragment.has("type")) return null;
+  if (codeRaw !== null && tokenHashRaw !== null) return null;
+  if (codeRaw !== null) {
+    const code = credentialValue(codeRaw, 512);
+    return code ? { kind: "code", code, type } : null;
   }
-  if (fromQuery.access_token || fromQuery.refresh_token || fromFragment.code) return null;
-  const code = credentialValue(fromQuery.code, 512);
-  if (fromQuery.code) {
-    if (!code || fromQuery.token_hash || fromFragment.token_hash) return null;
-    return { kind: "code", code, type };
-  }
-  const tokenHash = credentialValue(fromQuery.token_hash, 512);
-  if (fromQuery.token_hash || fromFragment.token_hash) {
-    if (!tokenHash || !type || fromFragment.token_hash) return null;
-    return { kind: "tokenHash", tokenHash, type };
+  if (tokenHashRaw !== null) {
+    const tokenHash = credentialValue(tokenHashRaw, 512);
+    return tokenHash && type ? { kind: "tokenHash", tokenHash, type } : null;
   }
   return null;
 }
@@ -341,8 +344,9 @@ export function parseAuthLink(url: string | null | undefined): AuthLink {
 /**
  * True when a URL carries anything credential-shaped, whatever its
  * scheme/host -- the set-password screen reports a failed link
- * instead of silently ignoring a forged or mistyped one. The captcha
- * redirect (madrasti://captcha?token=…) deliberately does not match.
+ * instead of silently ignoring a forged, mistyped, or legacy
+ * fragment-token one. The captcha redirect
+ * (madrasti://captcha?token=...) deliberately does not match.
  */
 export function looksLikeAuthLink(url: string | null | undefined): boolean {
   if (!url) return false;
@@ -358,68 +362,16 @@ export function looksLikeAuthLink(url: string | null | undefined): boolean {
   );
 }
 
-export type AuthTokenIdentity = { userId: string; email: string | null };
-
 /**
- * Identity claims from an access token, UNVERIFIED: used only to show
- * whose account a link would sign in and to detect an identity change
- * before replacing a session. The server still validates the token
- * in setSession, and callers re-check the returned user against this.
+ * A credential link is consumed only after explicit confirmation.
+ * With fragment tokens refused, the account behind a PKCE code /
+ * token hash cannot be known before the server verifies it, so
+ * confirmation is always required -- signed in or not. An attacker's
+ * invite/recovery link must never create or replace a session
+ * silently (session fixation).
  */
-export function decodeAuthTokenIdentity(
-  accessToken: string | null | undefined,
-): AuthTokenIdentity | null {
-  if (!accessToken) return null;
-  const parts = accessToken.split(".");
-  if (parts.length !== 3 || !parts[1]) return null;
-  try {
-    // Manual base64url + UTF-8 decode: the Expo tsconfig has no DOM
-    // lib (no atob/TextDecoder types), and this must stay pure.
-    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-    const bytes: number[] = [];
-    let buffer = 0;
-    let bits = 0;
-    for (const char of parts[1]) {
-      const value = alphabet.indexOf(char);
-      if (value < 0) return null;
-      buffer = (buffer << 6) | value;
-      bits += 6;
-      if (bits >= 8) {
-        bits -= 8;
-        bytes.push((buffer >> bits) & 0xff);
-      }
-    }
-    const text = decodeURIComponent(
-      bytes.map((byte) => `%${byte.toString(16).padStart(2, "0")}`).join(""),
-    );
-    const payload = JSON.parse(text) as {
-      sub?: unknown;
-      email?: unknown;
-    };
-    if (typeof payload.sub !== "string" || !payload.sub) return null;
-    return {
-      userId: payload.sub,
-      email: typeof payload.email === "string" && payload.email ? payload.email : null,
-    };
-  } catch {
-    return null;
-  }
-}
-
-/**
- * A credential link is consumed only after explicit confirmation,
- * unless it provably belongs to the account already signed in. That
- * covers the signed-out victim too: an attacker's invite/recovery
- * link must show whose account it would sign in (or that the account
- * is unknown, for a PKCE code / token hash) before any session is
- * created or replaced -- session fixation cannot ride on the form
- * merely displaying an e-mail after the fact.
- */
-export function authLinkNeedsConfirmation(
-  existingUserId: string | null | undefined,
-  incoming: AuthTokenIdentity | null,
-): boolean {
-  return !existingUserId || !incoming || incoming.userId !== existingUserId;
+export function authLinkNeedsConfirmation(): boolean {
+  return true;
 }
 
 // --- Teacher timetable ---

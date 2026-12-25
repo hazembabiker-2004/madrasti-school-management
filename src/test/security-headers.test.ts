@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { contentSecurityPolicy, withSecurityHeaders } from "@/lib/security-headers";
+import { EXPECTED_PROJECT_REF } from "@/integrations/supabase/project-guard";
+import { parseCaptchaConfig } from "@/lib/captcha";
+import { contentSecurityPolicy, createCspNonce, withSecurityHeaders } from "@/lib/security-headers";
 
 const html = () =>
   new Response("<!doctype html><title>مدرستي</title>", {
@@ -20,11 +22,78 @@ describe("security headers (phase 14)", () => {
   });
 
   it("allows exactly the Supabase and Google Fonts origins the app uses", () => {
-    const csp = contentSecurityPolicy(new URL("https://madrasti.example/"));
-    expect(csp).toContain("connect-src 'self' https://*.supabase.co wss://*.supabase.co");
-    expect(csp).toContain("img-src 'self' data: blob: https://*.supabase.co");
+    const csp = contentSecurityPolicy(new URL("https://madrasti.example/"), {
+      captcha: { kind: "off" },
+    });
+    // Pinned to the guarded project ref, never a supabase.co wildcard.
+    expect(csp).toContain(
+      `connect-src 'self' https://${EXPECTED_PROJECT_REF}.supabase.co wss://${EXPECTED_PROJECT_REF}.supabase.co`,
+    );
+    expect(csp).toContain(`img-src 'self' data: blob: https://${EXPECTED_PROJECT_REF}.supabase.co`);
+    expect(csp).not.toContain("*.supabase.co");
     expect(csp).toContain("style-src 'self' 'unsafe-inline' https://fonts.googleapis.com");
     expect(csp).toContain("font-src 'self' https://fonts.gstatic.com data:");
+    // No Captcha configured: no provider origin, no frames at all.
+    expect(csp).toContain("frame-src 'none'");
+    expect(csp).not.toContain("hcaptcha");
+    expect(csp).not.toContain("cloudflare");
+  });
+
+  it("production script-src is nonce-only: no unsafe-inline, no inline handlers", () => {
+    const nonce = createCspNonce();
+    expect(nonce).toMatch(/^[A-Za-z0-9_-]{16,64}$/);
+    expect(createCspNonce()).not.toBe(nonce);
+    const csp = contentSecurityPolicy(new URL("https://madrasti.example/login"), {
+      nonce,
+      captcha: { kind: "off" },
+    });
+    const scriptSrc = csp.split("; ").find((d) => d.startsWith("script-src "));
+    expect(scriptSrc).toBe(`script-src 'self' 'nonce-${nonce}'`);
+    expect(csp).toContain("script-src-attr 'none'");
+    // A malformed nonce is dropped, never interpolated into the header.
+    const dropped = contentSecurityPolicy(new URL("https://madrasti.example/login"), {
+      nonce: "x'; script-src *",
+      captcha: { kind: "off" },
+    });
+    expect(dropped).not.toContain("nonce-");
+    expect(dropped).not.toContain("script-src *");
+  });
+
+  it("admits exactly the configured Captcha provider, linked to its config", () => {
+    const url = new URL("https://madrasti.example/login");
+    // The same parse the widget uses drives the policy: provider +
+    // site key set together is the only state that admits origins.
+    const turnstile = contentSecurityPolicy(url, {
+      nonce: "abcdefghijklmnop",
+      captcha: parseCaptchaConfig("turnstile", "site-key"),
+    });
+    expect(turnstile).toContain(
+      "script-src 'self' 'nonce-abcdefghijklmnop' https://challenges.cloudflare.com",
+    );
+    expect(turnstile).toContain("frame-src https://challenges.cloudflare.com");
+    expect(turnstile).not.toContain("hcaptcha");
+
+    const hcaptcha = contentSecurityPolicy(url, {
+      nonce: "abcdefghijklmnop",
+      captcha: parseCaptchaConfig("hcaptcha", "site-key"),
+    });
+    expect(hcaptcha).toContain("https://hcaptcha.com https://*.hcaptcha.com");
+    expect(hcaptcha).toContain("frame-src https://hcaptcha.com https://*.hcaptcha.com");
+    expect(hcaptcha).not.toContain("cloudflare");
+
+    // Half-set / unknown configuration admits nothing (widget is in
+    // its configuration-error state and loads no provider script).
+    for (const state of [
+      parseCaptchaConfig("turnstile", ""),
+      parseCaptchaConfig("", "site-key"),
+      parseCaptchaConfig("recaptcha", "site-key"),
+      parseCaptchaConfig(undefined, undefined),
+    ]) {
+      const csp = contentSecurityPolicy(url, { captcha: state });
+      expect(csp).toContain("frame-src 'none'");
+      expect(csp).not.toContain("hcaptcha");
+      expect(csp).not.toContain("cloudflare");
+    }
   });
 
   it("relaxes only localhost development (HMR) and never sends HSTS there", () => {

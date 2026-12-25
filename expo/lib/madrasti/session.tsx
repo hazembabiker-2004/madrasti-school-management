@@ -28,13 +28,18 @@ import {
   noteNetworkFailure,
   noteNetworkSuccess,
   setOfflineScope,
+  wipeAllOfflineData,
 } from "./offline-store";
 import type { KeyValueStore } from "./secure-storage";
 import { createSqliteStore } from "./sqlite-store";
 import { isConfigured, supabase } from "./supabase";
 
-const ORG_KEY = "madrasti.org";
 const LOCALE_KEY = "madrasti.locale";
+// The chosen organization is no longer persisted (the old
+// "madrasti.org" preference is deleted below and never read): a
+// stored org id outliving sign-out leaks which school the previous
+// user belonged to on a shared device, for a one-tap convenience.
+const LEGACY_ORG_KEY = "madrasti.org";
 
 // Durable offline storage: cached reads and the write queue live in
 // SQLite on native (AsyncStorage legacy/web), encrypted at rest (XChaCha20-Poly1305, see
@@ -141,7 +146,7 @@ type SessionState = {
   setOrg: (org: Membership) => void;
   toggleLocale: () => void;
   reload: () => Promise<void>;
-  signOut: () => Promise<void>;
+  signOut: (options?: { wipeAll?: boolean }) => Promise<void>;
 };
 
 const SessionContext = createContext<SessionState | null>(null);
@@ -168,13 +173,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setError(false);
     try {
       const next = await fetchContext();
-      const savedOrgId = await readPref(ORG_KEY);
       const active = next.memberships.filter((m) => m.status === "active");
-      const chosen =
-        active.find((m) => m.organization_id === savedOrgId) ??
-        active[0] ??
-        next.memberships[0] ??
-        null;
+      const chosen = active[0] ?? next.memberships[0] ?? null;
       const nextPerms = chosen ? await fetchPermissions(chosen.organization_id) : [];
       if (generation.current !== gen) return;
       // Point the offline layer at this user+org: its queue flushes and
@@ -194,6 +194,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     void (async () => {
+      await SecureStore.deleteItemAsync(LEGACY_ORG_KEY).catch(() => undefined);
       const savedLocale = await readPref(LOCALE_KEY);
       if (savedLocale === "en" || savedLocale === "ar") setLocale(savedLocale);
       const { data } = await supabase.auth.getSession();
@@ -263,7 +264,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         if (sessionUserId.current) {
           setOfflineScope({ userId: sessionUserId.current, orgId: next.organization_id });
         }
-        void writePref(ORG_KEY, next.organization_id);
         void fetchPermissions(next.organization_id)
           .then((nextPerms) => {
             if (generation.current === gen) setPerms(nextPerms);
@@ -278,11 +278,27 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         void writePref(LOCALE_KEY, next);
       },
       reload: loadContext,
-      signOut: async () => {
+      signOut: async (options) => {
         const userId = sessionUserId.current;
-        // Cached reads are wiped on sign-out; queued writes remain
-        // sealed under this user's scope (see onAuthStateChange).
-        if (userId) await clearOfflineCacheForUser(userId).catch(() => undefined);
+        if (options?.wipeAll) {
+          // Explicit wipe-all: every user's offline cache, queue and
+          // quarantine on this device, the locale preference and
+          // non-sensitive seen-flags. Ciphertext is deleted above;
+          // the device encryption key stays in SecureStore (it also
+          // protects other users' sealed queues on this device).
+          await wipeAllOfflineData().catch(() => undefined);
+          await SecureStore.deleteItemAsync(LOCALE_KEY).catch(() => undefined);
+          await AsyncStorage.multiRemove([
+            LEGACY_ORG_KEY,
+            "madrasti.entrance.seen",
+            "lov.notifications.primer",
+          ]).catch(() => undefined);
+        } else if (userId) {
+          // Cached reads are wiped on sign-out; queued writes remain
+          // sealed (encrypted) under this user's scope and resume
+          // only if the same user signs back in.
+          await clearOfflineCacheForUser(userId).catch(() => undefined);
+        }
         setOfflineScope(null);
         // Bounded so signing out on a dead connection cannot hang the
         // UI; supabase-js clears the local session either way.

@@ -179,13 +179,16 @@ describe("validateNewPassword", () => {
 
 describe("set-password links (V-01 strict parsing)", () => {
   const origin = "https://school.example";
-  it("accepts invite/recovery fragment tokens, PKCE code and token hash", () => {
+  it("rejects fragment session tokens, accepts PKCE code and token hash", () => {
     expect(
       parseSetPasswordLink(`${origin}/set-password#access_token=a&refresh_token=r&type=invite`),
-    ).toEqual({ kind: "tokens", accessToken: "a", refreshToken: "r", type: "invite" });
+    ).toBeNull();
     expect(
       parseSetPasswordLink(`${origin}/set-password#access_token=a&refresh_token=r&type=recovery`),
-    ).toEqual({ kind: "tokens", accessToken: "a", refreshToken: "r", type: "recovery" });
+    ).toBeNull();
+    expect(
+      parseSetPasswordLink(`${origin}/set-password?access_token=a&refresh_token=r`),
+    ).toBeNull();
     expect(parseSetPasswordLink(`${origin}/set-password?code=pkce-1`)).toEqual({
       kind: "code",
       code: "pkce-1",

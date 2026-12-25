@@ -12,7 +12,7 @@ import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
 import {
   authLinkNeedsConfirmation,
-  decodeAuthTokenIdentity,
+  isReauthenticationRequired,
   looksLikeSetPasswordCredential,
   mayAcceptInvitations,
   parseSetPasswordLink,
@@ -31,6 +31,15 @@ export const Route = createFileRoute("/set-password")({
 });
 
 type Phase = "checking" | "confirm" | "set" | "request";
+
+/**
+ * How the set-password session was obtained. A credential link
+ * (recovery/invite) proves mailbox control, so no current password is
+ * asked; a pre-existing session changing its password in place must
+ * re-prove the current password (and a reauthentication code when
+ * Supabase's secure-password-change window has passed).
+ */
+type PasswordSource = "link" | "session";
 
 type PendingLink = {
   link: SetPasswordLink;
@@ -65,7 +74,13 @@ function SetPasswordPage() {
   const queryClient = useQueryClient();
   const { lang, setLang } = usePrefs();
   const [phase, setPhase] = useState<Phase>("checking");
+  const [source, setSource] = useState<PasswordSource>("link");
   const [email, setEmail] = useState("");
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [currentPasswordError, setCurrentPasswordError] = useState(false);
+  const [reauthCode, setReauthCode] = useState("");
+  const [reauthNeeded, setReauthNeeded] = useState(false);
+  const [reauthError, setReauthError] = useState(false);
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [fieldErrors, setFieldErrors] = useState<NewPasswordErrors>({});
@@ -78,20 +93,14 @@ function SetPasswordPage() {
   const startedRef = useRef(false);
 
   async function consumeLink(link: SetPasswordLink) {
-    const incoming = link.kind === "tokens" ? decodeAuthTokenIdentity(link.accessToken) : null;
     const result =
-      link.kind === "tokens"
-        ? await supabase.auth.setSession({
-            access_token: link.accessToken,
-            refresh_token: link.refreshToken,
-          })
-        : link.kind === "code"
-          ? await supabase.auth.exchangeCodeForSession(link.code)
-          : await supabase.auth.verifyOtp({ token_hash: link.tokenHash, type: link.type });
+      link.kind === "code"
+        ? await supabase.auth.exchangeCodeForSession(link.code)
+        : await supabase.auth.verifyOtp({ token_hash: link.tokenHash, type: link.type });
     const user = result.data?.user ?? result.data?.session?.user ?? null;
     // The identity shown before consumption must be the identity the
     // server actually signed in; a forged token payload ends here.
-    if (result.error || !user || (incoming && user.id !== incoming.userId)) {
+    if (result.error || !user) {
       if (!result.error && user) await supabase.auth.signOut({ scope: "local" });
       setPending(null);
       setNotice({ kind: "error", text: t("auth.setPasswordLinkInvalid") });
@@ -99,7 +108,8 @@ function SetPasswordPage() {
       return;
     }
     setPending(null);
-    setAccountEmail(user.email ?? incoming?.email ?? null);
+    setSource("link");
+    setAccountEmail(user.email ?? null);
     setPhase("set");
   }
 
@@ -123,16 +133,18 @@ function SetPasswordPage() {
           return;
         }
         setAccountEmail(existing?.email ?? null);
+        // No credential link: this is an in-session password change,
+        // which must re-prove the current password below.
+        setSource("session");
         setPhase(existing ? "set" : "request");
         return;
       }
-      const incoming = link.kind === "tokens" ? decodeAuthTokenIdentity(link.accessToken) : null;
-      if (authLinkNeedsConfirmation(existing?.id, incoming)) {
+      if (authLinkNeedsConfirmation(existing?.id, null)) {
         setPending({
           link,
           hasExistingUser: existing !== null,
           currentEmail: existing?.email ?? "",
-          incomingEmail: incoming?.email ?? null,
+          incomingEmail: null,
         });
         setPhase("confirm");
         return;
@@ -150,11 +162,45 @@ function SetPasswordPage() {
     const errors = validateNewPassword(password, confirm);
     setFieldErrors(errors);
     setNotice(null);
-    if (Object.keys(errors).length > 0) return;
+    const missingCurrent = source === "session" && !currentPassword;
+    setCurrentPasswordError(missingCurrent);
+    const missingReauth = reauthNeeded && !reauthCode.trim();
+    setReauthError(missingReauth);
+    if (Object.keys(errors).length > 0 || missingCurrent || missingReauth) return;
     setSubmitting(true);
     try {
-      const { data, error } = await supabase.auth.updateUser({ password });
-      if (error) throw error;
+      const { data, error } = await supabase.auth.updateUser({
+        password,
+        // In-session change: prove the current password. Server-side
+        // this is enforced when the project requires it, and ignored
+        // harmlessly where it does not.
+        ...(source === "session" ? { current_password: currentPassword } : {}),
+        // Secure password change: after reauthenticate() the emailed
+        // code rides along as the nonce that authorizes the update.
+        ...(reauthNeeded ? { nonce: reauthCode.trim() } : {}),
+      });
+      if (error) {
+        if (source === "session" && !reauthNeeded && isReauthenticationRequired(error)) {
+          // Session is older than Supabase's recent-sign-in window:
+          // email a reauthentication code and let the user retry with
+          // it, instead of dead-ending the password change.
+          const { error: reauthSendError } = await supabase.auth.reauthenticate();
+          if (reauthSendError) throw reauthSendError;
+          setReauthNeeded(true);
+          setNotice({ kind: "info", text: t("auth.reauthCodeSent") });
+          return;
+        }
+        throw error;
+      }
+      // A password change — above all a recovery, where the old
+      // password may be compromised — must evict every other session;
+      // only this device stays signed in. Failure is surfaced and the
+      // form stays put so saving again retries the eviction.
+      const { error: othersError } = await supabase.auth.signOut({ scope: "others" });
+      if (othersError) {
+        setNotice({ kind: "error", text: t("auth.otherSessionsSignOutFailed") });
+        return;
+      }
       await queryClient.cancelQueries();
       queryClient.clear();
       sessionIdentityTracker.record(data.user?.id ?? null);
@@ -298,6 +344,50 @@ function SetPasswordPage() {
               <p className="text-sm font-medium" dir="auto">
                 {t("auth.setPasswordFor", { email: accountEmail })}
               </p>
+            ) : null}
+            {source === "session" ? (
+              <div className="space-y-2">
+                <Label htmlFor="current-password">{t("auth.currentPassword")}</Label>
+                <Input
+                  id="current-password"
+                  type="password"
+                  autoComplete="current-password"
+                  dir="ltr"
+                  className="h-11 rounded-xl text-start"
+                  placeholder={t("auth.passwordPlaceholder")}
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  aria-invalid={currentPasswordError}
+                  aria-describedby={currentPasswordError ? "current-password-error" : undefined}
+                />
+                {currentPasswordError ? (
+                  <p id="current-password-error" className="text-sm text-destructive">
+                    {t("auth.currentPasswordRequired")}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+            {reauthNeeded ? (
+              <div className="space-y-2">
+                <Label htmlFor="reauth-code">{t("auth.reauthCode")}</Label>
+                <Input
+                  id="reauth-code"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  dir="ltr"
+                  className="h-11 rounded-xl text-start"
+                  value={reauthCode}
+                  onChange={(e) => setReauthCode(e.target.value)}
+                  aria-invalid={reauthError}
+                  aria-describedby={reauthError ? "reauth-code-error" : undefined}
+                />
+                {reauthError ? (
+                  <p id="reauth-code-error" className="text-sm text-destructive">
+                    {t("auth.reauthCodeRequired")}
+                  </p>
+                ) : null}
+              </div>
             ) : null}
             <div className="space-y-2">
               <Label htmlFor="new-password">{t("auth.newPassword")}</Label>

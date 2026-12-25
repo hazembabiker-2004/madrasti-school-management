@@ -8,45 +8,87 @@
  * docs/launch-runbook.md).
  *
  * CSP notes, deliberately explicit rather than aspirational:
- * - `script-src 'unsafe-inline'` and `style-src 'unsafe-inline'` are
- *   required today: TanStack Start hydration and React inline styles /
- *   the chart style tag emit inline code with no nonce plumbing. The
- *   policy still blocks foreign script/style origins, plugins, framing,
- *   and base-tag hijacking. Removing 'unsafe-inline' needs nonce support
- *   in the SSR shell first — tracked as a launch decision, not silently
- *   claimed here.
- * - Supabase is reached at `https://*.supabase.co` (REST/Auth/Storage,
- *   including signed logo URLs in img-src) and `wss://*.supabase.co`
- *   (Realtime). The project ref is environment configuration, so the
- *   wildcard is the narrowest static form available.
+ * - Production `script-src` has no `'unsafe-inline'`: src/server.ts
+ *   mints a fresh nonce per request, passes it to Start as request
+ *   context, src/router.tsx reads it back for the router's SSR nonce
+ *   (hydration + head/body scripts), and the root shell's boot script
+ *   renders through ScriptOnce so it carries the same nonce. Inline
+ *   event-handler attributes are refused outright
+ *   (`script-src-attr 'none'`).
+ * - `style-src 'unsafe-inline'` remains: React inline styles and the
+ *   chart style tag emit inline CSS with no nonce plumbing yet. The
+ *   policy still blocks foreign style origins beyond Google Fonts and
+ *   the configured Captcha provider.
+ * - Supabase is pinned to the one project ref the client guard already
+ *   enforces (EXPECTED_PROJECT_REF, a public identifier), not a
+ *   wildcard: `https://<ref>.supabase.co` (REST/Auth/Storage,
+ *   including signed logo URLs in img-src) and the matching `wss://`
+ *   origin (Realtime).
+ * - Captcha origins appear only when the build actually configures a
+ *   provider (src/lib/captcha.ts owns the per-provider map); with
+ *   Captcha off, `frame-src 'none'` and no provider origin is admitted.
  * - Google Fonts serves the Arabic/Latin webfonts named in
  *   src/routes/__root.tsx; self-hosting them would let both font
  *   origins leave the policy.
  * - Localhost development gets the extra allowances Vite HMR needs
- *   (eval + websocket) and no HSTS/upgrade directives; production
- *   hostnames never do.
+ *   (inline/eval + websocket) and no HSTS/upgrade directives;
+ *   production hostnames never do.
  */
 
-const SUPABASE_HTTPS = "https://*.supabase.co";
-const SUPABASE_WSS = "wss://*.supabase.co";
+import { EXPECTED_PROJECT_REF } from "@/integrations/supabase/project-guard";
+import { captchaCspSources, webCaptchaState, type CaptchaState } from "@/lib/captcha";
+
+const SUPABASE_HTTPS = `https://${EXPECTED_PROJECT_REF}.supabase.co`;
+const SUPABASE_WSS = `wss://${EXPECTED_PROJECT_REF}.supabase.co`;
 
 function isLocalhost(hostname: string): boolean {
   return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
 }
 
-export function contentSecurityPolicy(url: URL): string {
+/** Fresh per-request CSP nonce (128 bits, base64url). */
+export function createCspNonce(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+const NONCE_SHAPE = /^[A-Za-z0-9_-]{16,64}$/;
+
+export type SecurityHeaderOptions = {
+  /** Per-request nonce minted by src/server.ts; invalid shapes are dropped. */
+  nonce?: string;
+  /** Captcha state override for tests; defaults to the build configuration. */
+  captcha?: CaptchaState;
+};
+
+export function contentSecurityPolicy(url: URL, options: SecurityHeaderOptions = {}): string {
   const dev = isLocalhost(url.hostname);
+  const captcha = captchaCspSources(options.captcha ?? webCaptchaState());
+  const nonce = options.nonce && NONCE_SHAPE.test(options.nonce) ? options.nonce : null;
   const directives: Record<string, string[]> = {
     "default-src": ["'self'"],
     "script-src": dev
-      ? ["'self'", "'unsafe-inline'", "'unsafe-eval'"]
-      : ["'self'", "'unsafe-inline'"],
-    "style-src": ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
+      ? ["'self'", "'unsafe-inline'", "'unsafe-eval'", ...captcha.script]
+      : ["'self'", ...(nonce ? [`'nonce-${nonce}'`] : []), ...captcha.script],
+    "script-src-attr": ["'none'"],
+    "style-src": ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com", ...captcha.style],
     "font-src": ["'self'", "https://fonts.gstatic.com", "data:"],
-    "img-src": ["'self'", "data:", "blob:", SUPABASE_HTTPS],
+    "img-src": dev
+      ? ["'self'", "data:", "blob:", SUPABASE_HTTPS, "http://localhost:*"]
+      : ["'self'", "data:", "blob:", SUPABASE_HTTPS],
     "connect-src": dev
-      ? ["'self'", SUPABASE_HTTPS, SUPABASE_WSS, "ws://localhost:*", "http://localhost:*"]
-      : ["'self'", SUPABASE_HTTPS, SUPABASE_WSS],
+      ? [
+          "'self'",
+          SUPABASE_HTTPS,
+          SUPABASE_WSS,
+          "ws://localhost:*",
+          "http://localhost:*",
+          ...captcha.connect,
+        ]
+      : ["'self'", SUPABASE_HTTPS, SUPABASE_WSS, ...captcha.connect],
+    "frame-src": captcha.frame.length > 0 ? captcha.frame : ["'none'"],
     "worker-src": ["'self'", "blob:"],
     "manifest-src": ["'self'"],
     "media-src": ["'self'", "blob:", "data:"],
@@ -63,13 +105,17 @@ export function contentSecurityPolicy(url: URL): string {
   return url.protocol === "https:" && !dev ? `${policy}; upgrade-insecure-requests` : policy;
 }
 
-export function securityHeaders(request: Request, response: Response): Headers {
+export function securityHeaders(
+  request: Request,
+  response: Response,
+  options: SecurityHeaderOptions = {},
+): Headers {
   const url = new URL(request.url);
   const headers = new Headers(response.headers);
   const dev = isLocalhost(url.hostname);
   const https = url.protocol === "https:" || request.headers.get("x-forwarded-proto") === "https";
 
-  headers.set("content-security-policy", contentSecurityPolicy(url));
+  headers.set("content-security-policy", contentSecurityPolicy(url, options));
   headers.set("x-content-type-options", "nosniff");
   headers.set("x-frame-options", "DENY");
   // Auth and password-reset links carry codes in the URL; never leak the
@@ -103,8 +149,12 @@ export function securityHeaders(request: Request, response: Response): Headers {
 }
 
 /** Returns the response with security headers, preserving status and body. */
-export function withSecurityHeaders(request: Request, response: Response): Response {
-  const headers = securityHeaders(request, response);
+export function withSecurityHeaders(
+  request: Request,
+  response: Response,
+  options: SecurityHeaderOptions = {},
+): Response {
+  const headers = securityHeaders(request, response, options);
   // 101/204/205/304 must not carry a body; constructing one with the
   // original stream would throw.
   const nullBody = [101, 204, 205, 304].includes(response.status);

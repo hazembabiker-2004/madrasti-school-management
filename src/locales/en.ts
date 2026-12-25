@@ -151,6 +151,17 @@ export const en = {
     captchaConfigError:
       "Security-check settings are incomplete. Contact the platform administrator.",
     forgotPassword: "Forgot your password?",
+    sharedDevice: "This is a shared device",
+    sharedDeviceHint:
+      "The session ends when the browser closes and offline data is kept only briefly. Turn this on for shared office computers.",
+    currentPassword: "Current password",
+    currentPasswordRequired: "Enter your current password to confirm the change.",
+    reauthCode: "Reauthentication code",
+    reauthCodeSent:
+      "We sent a reauthentication code to your email. Enter it here, then save the new password again.",
+    reauthCodeRequired: "Enter the reauthentication code sent to your email.",
+    otherSessionsSignOutFailed:
+      "Your password was saved, but signing out your other sessions failed. Check your connection, then press save again.",
     setPasswordTitle: "Set your password",
     setPasswordBody: "Choose a new password for your account. It must be at least 10 characters.",
     newPassword: "New password",

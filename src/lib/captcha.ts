@@ -57,6 +57,43 @@ const SCRIPT_URL: Record<CaptchaProvider, string> = {
   turnstile: "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit",
 };
 
+/**
+ * CSP sources the configured provider needs, and nothing when Captcha is
+ * off or misconfigured. This map is the single link between the widget
+ * configuration above and src/lib/security-headers.ts: enabling a
+ * provider in the build automatically (and only then) admits its
+ * origins. Turnstile is pinned to its one documented host. hCaptcha's
+ * own CSP guidance requires the apex + subdomain wildcard in all four
+ * directives and explicitly warns against hard-coding an asset
+ * subdomain, which varies by region/time.
+ */
+export type CaptchaCspSources = {
+  script: string[];
+  frame: string[];
+  style: string[];
+  connect: string[];
+};
+
+const CAPTCHA_CSP: Record<CaptchaProvider, CaptchaCspSources> = {
+  hcaptcha: {
+    script: ["https://hcaptcha.com", "https://*.hcaptcha.com"],
+    frame: ["https://hcaptcha.com", "https://*.hcaptcha.com"],
+    style: ["https://hcaptcha.com", "https://*.hcaptcha.com"],
+    connect: ["https://hcaptcha.com", "https://*.hcaptcha.com"],
+  },
+  turnstile: {
+    script: ["https://challenges.cloudflare.com"],
+    frame: ["https://challenges.cloudflare.com"],
+    style: [],
+    connect: [],
+  },
+};
+
+export function captchaCspSources(state: CaptchaState): CaptchaCspSources {
+  if (state.kind !== "on") return { script: [], frame: [], style: [], connect: [] };
+  return CAPTCHA_CSP[state.config.provider];
+}
+
 type CaptchaApi = {
   render: (
     container: HTMLElement,
