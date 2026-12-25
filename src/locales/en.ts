@@ -1860,6 +1860,112 @@ export const en = {
       enrolled: "Enrolled",
     },
   },
+  public: {
+    nav: {
+      download: "Download the app",
+      about: "About Madrasti",
+      privacy: "Privacy & protection",
+      developer: "About the developer",
+      signIn: "Sign in",
+      switchLanguage: "العربية",
+      footerNote: "Madrasti — the digital school register, Arabic first.",
+      footerNav: "Public page links",
+    },
+    download: {
+      title: "Download Madrasti",
+      intro:
+        "Choose what fits your device: the Android package, or installing from your browser to the home screen.",
+      androidTitle: "Android (APK)",
+      androidBody:
+        "An Android package (APK) to install Madrasti directly on an Android phone, without an app store.",
+      androidButton: "Download the Android APK",
+      androidPreparing: "In preparation",
+      androidPreparingHint:
+        "The direct download link is not published yet; the download button will appear here once a verified package is ready. Until then, you can install the web version from your browser using the steps below.",
+      pwaTitle: "Install from the browser (PWA)",
+      pwaBody:
+        "You can install Madrasti from your browser to the home screen, so it works like an app on your phone or computer without an app store.",
+      pwaInstall: "Install Madrasti on this device",
+      pwaStep1: "Open the Madrasti website in your phone or computer browser.",
+      pwaStep2: "Open the browser menu and choose “Install app” or “Add to Home Screen”.",
+      pwaStep3: "Confirm the install, and the Madrasti icon will appear on your home screen.",
+      pwaStep4: "Open the app from its icon and sign in with your invited account.",
+      appleTitle: "Apple devices",
+      appleBody:
+        "The Apple app will appear soon. Until then, you can use Madrasti from your device browser, or add it to the home screen from the share menu.",
+      appleSoon: "Coming soon",
+      inviteTitle: "Sign-in is by invitation only",
+      inviteBody:
+        "Downloading or installing the app does not create an account. Public sign-up is closed, and access is by invitation from your educational institution; once you accept the invitation, you sign in with the account created for you.",
+    },
+    about: {
+      title: "About Madrasti",
+      intro:
+        "Madrasti is a management system for schools and educational institutions, designed Arabic-first to bring the school's daily work into one digital register: from attendance and grades to fees and reports.",
+      featuresTitle: "What does the system manage?",
+      orgsTitle: "Multiple organizations and branches",
+      orgsBody:
+        "The system manages more than one educational institution, each with its own branches, departments, students and team, with every organization's data isolated from the others.",
+      attendanceTitle: "Attendance and absence",
+      attendanceBody:
+        "Recording student attendance, absence and lateness, and following attendance rates by section and by school.",
+      gradesTitle: "Grades and results",
+      gradesBody:
+        "Recording grades, computing results, and producing grade sheets in a clear, printable layout.",
+      timetableTitle: "The timetable",
+      timetableBody:
+        "Building lesson timetables for sections, teachers and rooms, with conflicts flagged.",
+      feesTitle: "Fees and finance",
+      feesBody:
+        "Following student fees, payments, receipts and the outstanding balance for each student.",
+      reportsTitle: "Notifications and reports",
+      reportsBody:
+        "In-system notifications for the team and parents, and reports that bring the school's picture together in one place.",
+      languagesTitle: "Arabic first, complete English",
+      languagesBody:
+        "The interface is Arabic with RTL direction from the ground up, with complete English in LTR, and you can switch between the two languages at any time.",
+      devicesTitle: "On the web and the phone",
+      devicesBody:
+        "Madrasti works from a computer or phone browser and can be installed to the home screen; an Android phone app is in preparation, and the Apple app will appear soon.",
+    },
+    privacy: {
+      title: "Privacy & protection",
+      intro:
+        "This page honestly describes how Madrasti protects the data of institutions, students and teams, without invented legal promises or claimed certifications.",
+      isolationTitle: "Organization isolation",
+      isolationBody:
+        "Each organization's data is isolated from the others by row-level security (RLS) policies in the database, so no organization can see another organization's data.",
+      rolesTitle: "Role permissions and branch scopes",
+      rolesBody:
+        "Every user has a role with defined permissions, and their access can be limited to specific branches, so they reach only what their work needs.",
+      inviteTitle: "Invitations only",
+      inviteBody:
+        "Public sign-up is closed; an account is created only by invitation from the institution, so access stays limited to people the school knows.",
+      auditTitle: "Audit log",
+      auditBody:
+        "Sensitive actions are recorded in an audit log showing who did what and when, so events can be reviewed when needed.",
+      sessionsTitle: "Secure sessions",
+      sessionsBody:
+        "Sign-in uses authenticated sessions that end on sign-out or expiry, and passwords are not stored in their original form.",
+      noSaleTitle: "No data selling, no advertising",
+      noSaleBody: "Institution and student data is not sold, and is not used for advertising.",
+      studentsTitle: "Student data stays within their institution",
+      studentsBody:
+        "A student's data stays within their educational institution, visible only to the institution's team and parents according to the permissions granted.",
+      closing:
+        "If anything about your institution's data concerns you, contact your institution's administration; it is the party that manages its team and student accounts inside the system.",
+    },
+    developer: {
+      title: "About the developer",
+      name: "Hazem Babiker",
+      role: "Developer of Madrasti — from Sudan",
+      body1:
+        "Hazem Babiker (حازم بابكر) is a software developer from Sudan, and the developer of Madrasti, the management system for schools and educational institutions.",
+      body2:
+        "He built Madrasti to be the digital school register, Arabic first: a system that brings attendance, grades, the timetable, fees and reports together in one place, on the web and the phone, with an original design inspired by the paper notebooks and registers of the school.",
+      stamp: "The school register",
+    },
+  },
   errors: {
     LIMIT_USERS_REACHED:
       "You've reached your plan's user limit. Upgrade the subscription or archive another membership first.",

@@ -4,9 +4,10 @@
   "sideEffects": false,
   "type": "module",
   "scripts": {
-    "dev": "vite dev",
-    "build": "vite build",
-    "build:dev": "vite build --mode development",
+    "dev": "node scripts/generate-pwa-icons.mjs && vite dev",
+    "build": "node scripts/generate-pwa-icons.mjs && vite build",
+    "icons:pwa": "node scripts/generate-pwa-icons.mjs",
+    "build:dev": "node scripts/generate-pwa-icons.mjs && vite build --mode development",
     "preview": "vite preview",
     "lint": "eslint . --max-warnings=0",
     "format": "prettier --write .",

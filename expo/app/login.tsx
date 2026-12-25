@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { PublicPageLinks } from "@/components/madrasti/public-pages";
 import {
   Btn,
   Card,
@@ -174,6 +175,11 @@ export default function LoginScreen() {
         />
         <Btn label={t(locale, "language")} onPress={toggleLocale} tone="ghost" />
       </Card>
+      {/* Public pages stay reachable before sign-in: download, about,
+          privacy and the developer, as quiet ghost links under the form. */}
+      <View style={styles.publicLinks}>
+        <PublicPageLinks locale={locale} />
+      </View>
     </SafeAreaView>
   );
 }
@@ -218,5 +224,11 @@ function makeStyles(colors: MadrastiColors) {
       color: colors.ink,
     },
     warn: { color: colors.absent, fontSize: 15, lineHeight: 24, fontFamily: fontFamily.regular },
+    publicLinks: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      justifyContent: "center",
+      gap: 8,
+    },
   });
 }

@@ -1,6 +1,7 @@
 import { router } from "expo-router";
 import { Text, View } from "react-native";
 
+import { PublicPageLinks } from "@/components/madrasti/public-pages";
 import { Btn, Card, Chip, rtl, Screen, useMadrastiStyles } from "@/components/madrasti/ui";
 import { t } from "@/lib/madrasti/i18n";
 import { useSession } from "@/lib/madrasti/session";
@@ -31,6 +32,11 @@ export default function MoreScreen() {
             />
           ))}
         </View>
+      </Card>
+
+      <Card>
+        <Text style={[styles.strong, dir.align]}>{t(locale, "publicPages")}</Text>
+        <PublicPageLinks locale={locale} />
       </Card>
 
       <Card>
