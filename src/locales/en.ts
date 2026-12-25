@@ -33,6 +33,38 @@ export const en = {
     signature: "Signature",
     receivedBy: "Received by",
   },
+  offline: {
+    online: "Online",
+    offline: "Offline",
+    syncing: "Syncing…",
+    pending: "{{count}} waiting to send",
+    pendingHint: "Saved on this device; sent automatically when the connection returns.",
+    failed: "{{count}} could not be sent",
+    conflict: "{{count}} need review",
+    parkedHint:
+      "Nothing was deleted. Check the attendance sheet, then retry or discard the on-device copy.",
+    retry: "Retry",
+    discard: "Discard saved",
+    savedData: "Saved data from {{time}}",
+    savedDataHint:
+      "You are offline or on a weak connection; showing the last copy saved on this device.",
+    queuedSave: "Attendance saved on this device; it will be sent when the connection returns.",
+    queuedClose:
+      "Attendance and sheet closing saved on this device; they will be sent when the connection returns.",
+    queuedBadge: "Saved on device — waiting to send",
+    queueFull: "The on-device queue is full; connect to sync it first.",
+    storageFailed:
+      "Could not save on this device (storage full or blocked); nothing was saved, so keep this page open and retry after freeing space.",
+    closeNotQueued:
+      "The marks were saved on the server, but closing the sheet could not be saved on this device; retry the close when the connection returns.",
+    corrupt: "{{count}} damaged saved copies on this device",
+    corruptHint:
+      "They were not deleted. Export them for review or delete them explicitly; they are never sent automatically.",
+    exportCorrupt: "Export damaged",
+    deleteCorrupt: "Delete damaged",
+    signOutPending:
+      "You have {{count}} unsent items on this device. Signing out will delete them permanently. Sign out anyway?",
+  },
   states: {
     errorHint: "Nothing was lost. Check your connection, then try again.",
     retrying: "Retrying…",

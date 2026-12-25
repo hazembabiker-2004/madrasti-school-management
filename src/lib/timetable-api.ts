@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 
+import { offlineRead, READ_TTL_MS } from "@/lib/offline";
 import { db } from "@/lib/phase-db";
 import { unwrap } from "@/lib/session";
 import { fetchAllRows } from "@/lib/pagination";
@@ -9,20 +10,22 @@ import { type SlotDraft, type TimetableEntry, type TimetableRoom } from "@/lib/t
 export function entriesOptions(orgId: string, termId: string) {
   return queryOptions({
     queryKey: ["org", orgId, "timetable", "entries", termId],
-    queryFn: async () =>
-      fetchAllRows<TimetableEntry>((from, to) =>
-        db
-          .from("timetable_entries")
-          .select(
-            "id,organization_id,branch_id,class_section_id,subject_id,teacher_staff_id,room_id,academic_year_id,academic_term_id,day_of_week,period,starts_at,ends_at,status,created_at",
-          )
-          .eq("organization_id", orgId)
-          .eq("academic_term_id", termId)
-          .eq("status", "active")
-          .order("day_of_week")
-          .order("period")
-          .order("id")
-          .range(from, to),
+    queryFn: () =>
+      offlineRead(orgId, `timetable:entries:${termId}`, READ_TTL_MS.timetable, () =>
+        fetchAllRows<TimetableEntry>((from, to) =>
+          db
+            .from("timetable_entries")
+            .select(
+              "id,organization_id,branch_id,class_section_id,subject_id,teacher_staff_id,room_id,academic_year_id,academic_term_id,day_of_week,period,starts_at,ends_at,status,created_at",
+            )
+            .eq("organization_id", orgId)
+            .eq("academic_term_id", termId)
+            .eq("status", "active")
+            .order("day_of_week")
+            .order("period")
+            .order("id")
+            .range(from, to),
+        ),
       ),
     enabled: Boolean(termId),
     staleTime: 10_000,
@@ -32,15 +35,17 @@ export function entriesOptions(orgId: string, termId: string) {
 export function roomsOptions(orgId: string) {
   return queryOptions({
     queryKey: ["org", orgId, "timetable", "rooms"],
-    queryFn: async () =>
-      fetchAllRows<TimetableRoom>((from, to) =>
-        db
-          .from("timetable_rooms")
-          .select("id,organization_id,branch_id,name,code,capacity,status,created_at")
-          .eq("organization_id", orgId)
-          .order("code")
-          .order("id")
-          .range(from, to),
+    queryFn: () =>
+      offlineRead(orgId, "timetable:rooms", READ_TTL_MS.timetable, () =>
+        fetchAllRows<TimetableRoom>((from, to) =>
+          db
+            .from("timetable_rooms")
+            .select("id,organization_id,branch_id,name,code,capacity,status,created_at")
+            .eq("organization_id", orgId)
+            .order("code")
+            .order("id")
+            .range(from, to),
+        ),
       ),
     staleTime: 30_000,
   });

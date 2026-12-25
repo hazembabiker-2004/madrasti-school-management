@@ -162,11 +162,13 @@ mock.module("@/lib/madrasti/api", () => ({
   fetchUnreadCount: async () => 0,
   fetchInvoices: async () => [],
   globalSearch: async () => [],
-  openRegister: async () => null,
-  saveRegister: async () => 0,
-  closeRegister: async () => {},
-  setNotificationState: async () => {},
-  markAllRead: async () => 0,
+  openRegister: async () => ({ session: null, records: [], stale: false }),
+  saveRegister: async () => ({ queued: false, saved: 0 }),
+  closeRegister: async () => ({ queued: false }),
+  saveAndCloseRegister: async () => ({ queued: false, partial: false }),
+  SaveDoneCloseFailedError: class SaveDoneCloseFailedError extends Error {},
+  setNotificationState: async () => ({ queued: false }),
+  markAllRead: async () => ({ queued: false, count: 0 }),
 }));
 
 const screens: [string, string][] = [

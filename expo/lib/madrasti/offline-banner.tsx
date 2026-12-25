@@ -1,0 +1,181 @@
+// The connection strip that sits at the top of every screen, styled as
+// the ruled head of a register page: a status dot in board green /
+// brass / stamp red, plain words for the state, and — when operations
+// could not sync — explicit retry and discard actions. Nothing about
+// offline work is hidden: pending counts and failures stay visible
+// until they resolve.
+
+import { useSyncExternalStore } from "react";
+import { Pressable, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { fontFamily, rtl, useMadrastiColors } from "@/components/madrasti/ui";
+import { t } from "./i18n";
+import { formatNumber, type Locale } from "./logic";
+import {
+  discardOfflineCorrupt,
+  discardOfflineRested,
+  getOfflineState,
+  retryOfflinePending,
+  retryOfflineRested,
+  subscribeOffline,
+} from "./offline-store";
+
+export function OfflineBanner({ locale }: { locale: Locale }) {
+  const colors = useMadrastiColors();
+  const insets = useSafeAreaInsets();
+  const dir = rtl(locale);
+  const offline = useSyncExternalStore(subscribeOffline, getOfflineState, getOfflineState);
+
+  const dotColor = offline.syncing
+    ? colors.brass
+    : offline.failed > 0 || offline.corrupt > 0 || offline.connectivity === "offline"
+      ? colors.stamp
+      : colors.primary;
+
+  const parts: string[] = [
+    offline.syncing
+      ? t(locale, "connSyncing")
+      : offline.connectivity === "offline"
+        ? t(locale, "connOffline")
+        : t(locale, "connOnline"),
+  ];
+  if (offline.pending > 0) {
+    parts.push(t(locale, "connPending").replace("{count}", formatNumber(offline.pending, locale)));
+  }
+  if (offline.servingStale) parts.push(t(locale, "connStale"));
+  const statusText = parts.join(" · ");
+
+  return (
+    <View
+      style={{
+        backgroundColor: colors.card,
+        borderBottomWidth: 1,
+        borderBottomColor: colors.border,
+        paddingTop: insets.top + 6,
+        paddingBottom: 6,
+        paddingHorizontal: 16,
+        direction: dir.direction,
+        gap: 4,
+      }}
+    >
+      <View
+        accessibilityLiveRegion="polite"
+        accessibilityLabel={statusText}
+        style={[dir.row, { alignItems: "center", gap: 8 }]}
+      >
+        <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: dotColor }} />
+        <Text
+          style={{
+            color: colors.muted,
+            fontSize: 13,
+            lineHeight: 20,
+            fontFamily: fontFamily.bold,
+            ...dir.align,
+          }}
+        >
+          {statusText}
+        </Text>
+      </View>
+      {offline.pending > 0 && !offline.syncing ? (
+        <View style={[dir.row, { alignItems: "center", gap: 16, flexWrap: "wrap" }]}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t(locale, "connRetryPending")}
+            onPress={() => void retryOfflinePending()}
+            style={{ minHeight: 44, justifyContent: "center" }}
+          >
+            <Text
+              style={{
+                color: colors.primary,
+                fontSize: 13,
+                lineHeight: 20,
+                fontFamily: fontFamily.bold,
+                ...dir.align,
+              }}
+            >
+              {t(locale, "connRetryPending")}
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
+      {offline.failed > 0 ? (
+        <View style={[dir.row, { alignItems: "center", gap: 16, flexWrap: "wrap" }]}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t(locale, "connFailed").replace(
+              "{count}",
+              formatNumber(offline.failed, locale),
+            )}
+            onPress={() => void retryOfflineRested()}
+            style={{ minHeight: 44, justifyContent: "center" }}
+          >
+            <Text
+              style={{
+                color: colors.stamp,
+                fontSize: 13,
+                lineHeight: 20,
+                fontFamily: fontFamily.bold,
+                ...dir.align,
+              }}
+            >
+              {t(locale, "connFailed").replace("{count}", formatNumber(offline.failed, locale))}
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t(locale, "discardStuck")}
+            onPress={() => void discardOfflineRested()}
+            style={{ minHeight: 44, justifyContent: "center" }}
+          >
+            <Text
+              style={{
+                color: colors.muted,
+                fontSize: 13,
+                lineHeight: 20,
+                fontFamily: fontFamily.regular,
+                ...dir.align,
+              }}
+            >
+              {t(locale, "discardStuck")}
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
+      {offline.corrupt > 0 ? (
+        <View style={[dir.row, { alignItems: "center", gap: 16, flexWrap: "wrap" }]}>
+          <Text
+            accessibilityLiveRegion="polite"
+            style={{
+              color: colors.stamp,
+              fontSize: 13,
+              lineHeight: 20,
+              fontFamily: fontFamily.bold,
+              ...dir.align,
+            }}
+          >
+            {t(locale, "connCorrupt").replace("{count}", formatNumber(offline.corrupt, locale))}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t(locale, "discardCorrupt")}
+            onPress={() => void discardOfflineCorrupt()}
+            style={{ minHeight: 44, justifyContent: "center" }}
+          >
+            <Text
+              style={{
+                color: colors.muted,
+                fontSize: 13,
+                lineHeight: 20,
+                fontFamily: fontFamily.regular,
+                ...dir.align,
+              }}
+            >
+              {t(locale, "discardCorrupt")}
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
+    </View>
+  );
+}

@@ -1,3 +1,4 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { Session } from "@supabase/supabase-js";
 import * as SecureStore from "expo-secure-store";
 import {
@@ -10,16 +11,56 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Platform } from "react-native";
+import { AppState, Platform } from "react-native";
 
 import { claimInvitations, fetchContext, fetchPermissions, type Ctx, type Membership } from "./api";
 import { applyDocumentLocale } from "./document-locale";
 import { DirectionProvider } from "./direction";
 import { can as canPerm, type Locale, type PermRow } from "./logic";
+import { NO_ORG, withTimeout } from "./offline-core";
+import {
+  clearOfflineCacheForUser,
+  flushOfflineQueue,
+  initOfflineStore,
+  noteNetworkFailure,
+  noteNetworkSuccess,
+  setOfflineScope,
+} from "./offline-store";
 import { isConfigured, supabase } from "./supabase";
 
 const ORG_KEY = "madrasti.org";
 const LOCALE_KEY = "madrasti.locale";
+
+// Durable offline storage: cached reads and the write queue live in
+// AsyncStorage (display data and pending operations only — the session
+// itself stays in secure storage). Injected here, before any screen can
+// call the API, so offline-store stays loadable without native modules.
+initOfflineStore({
+  getItem: (key) => AsyncStorage.getItem(key),
+  setItem: (key, value) => AsyncStorage.setItem(key, value),
+  removeItem: (key) => AsyncStorage.removeItem(key),
+  // Real key enumeration: sign-out clearing and device size caps must
+  // see the actual keys even if a bookkeeping index is corrupt.
+  getAllKeys: () => AsyncStorage.getAllKeys(),
+});
+
+// Queue replay triggers beyond the store's periodic timer: returning to
+// the foreground is the classic "connection is back" moment on a phone
+// that was in a pocket or another app, and the web online/offline
+// events say it directly. No NetInfo dependency needed.
+AppState.addEventListener("change", (next) => {
+  if (next === "active") void flushOfflineQueue();
+});
+if (Platform.OS === "web") {
+  const target = globalThis as {
+    addEventListener?: (type: string, fn: () => void) => void;
+  };
+  target.addEventListener?.("online", () => {
+    noteNetworkSuccess();
+    void flushOfflineQueue();
+  });
+  target.addEventListener?.("offline", () => noteNetworkFailure());
+}
 
 async function readPref(key: string): Promise<string | null> {
   if (Platform.OS === "web") return null;
@@ -88,6 +129,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         null;
       const nextPerms = chosen ? await fetchPermissions(chosen.organization_id) : [];
       if (generation.current !== gen) return;
+      // Point the offline layer at this user+org: its queue flushes and
+      // its cached reads serve; other scopes stay sealed under their keys.
+      setOfflineScope({ userId: next.user_id, orgId: chosen?.organization_id ?? NO_ORG });
       setCtx(next);
       setOrgState(chosen);
       setPerms(nextPerms);
@@ -106,6 +150,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (savedLocale === "en" || savedLocale === "ar") setLocale(savedLocale);
       const { data } = await supabase.auth.getSession();
       sessionUserId.current = data.session?.user.id ?? null;
+      // Scope before context loads, so a restored session can read its
+      // cached context/permissions and enter the app fully offline.
+      if (data.session) setOfflineScope({ userId: data.session.user.id, orgId: NO_ORG });
       setSession(data.session);
       if (data.session && isConfigured) {
         // A restored session (e.g. after setting a password from an invite
@@ -121,11 +168,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       // the same commit as the session change; a token refresh for the
       // same user keeps it, so the UI does not flicker every hour.
       if (sessionUserId.current !== (next?.user.id ?? null)) {
+        const previousUserId = sessionUserId.current;
         sessionUserId.current = next?.user.id ?? null;
         generation.current += 1;
         setCtx(null);
         setOrgState(null);
         setPerms([]);
+        // A different user (or sign-out) seals the previous scope: its
+        // cached reads are wiped, and its queued writes stay persisted
+        // under that user's keys — never sent under the new user, and
+        // resumed only if that same user signs back in.
+        if (previousUserId) void clearOfflineCacheForUser(previousUserId);
+        setOfflineScope(next ? { userId: next.user.id, orgId: NO_ORG } : null);
       }
       setSession(next);
       if (next && isConfigured) {
@@ -158,6 +212,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         // with no permissions, never with the previous org's.
         setOrgState(next);
         setPerms([]);
+        if (sessionUserId.current) {
+          setOfflineScope({ userId: sessionUserId.current, orgId: next.organization_id });
+        }
         void writePref(ORG_KEY, next.organization_id);
         void fetchPermissions(next.organization_id)
           .then((nextPerms) => {
@@ -174,7 +231,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       },
       reload: loadContext,
       signOut: async () => {
-        await supabase.auth.signOut();
+        const userId = sessionUserId.current;
+        // Cached reads are wiped on sign-out; queued writes remain
+        // sealed under this user's scope (see onAuthStateChange).
+        if (userId) await clearOfflineCacheForUser(userId).catch(() => undefined);
+        setOfflineScope(null);
+        // Bounded so signing out on a dead connection cannot hang the
+        // UI; supabase-js clears the local session either way.
+        await withTimeout(supabase.auth.signOut(), 8_000).catch(() => undefined);
       },
     }),
     [ready, session, ctx, org, perms, locale, error, loadContext],

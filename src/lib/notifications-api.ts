@@ -8,6 +8,7 @@ import type {
   ReportKind,
   SearchHit,
 } from "@/lib/notifications";
+import { offlineRead, READ_TTL_MS } from "@/lib/offline";
 import { db } from "@/lib/phase-db";
 import { unwrap } from "@/lib/session";
 
@@ -18,15 +19,24 @@ import { unwrap } from "@/lib/session";
 export function notificationsOptions(orgId: string, filter: NotificationFilter, limit = 100) {
   return queryOptions({
     queryKey: ["org", orgId, "notifications", filter, limit],
-    queryFn: async () =>
-      unwrap(
-        await db.rpc("my_notifications", {
-          _org: orgId,
-          _filter: filter,
-          _limit: limit,
-          _offset: 0,
-        }),
-      ) as AppNotification[],
+    queryFn: () =>
+      offlineRead(
+        orgId,
+        `notifications:list:${filter}:${limit}`,
+        READ_TTL_MS.notifications,
+        async () =>
+          unwrap(
+            await db.rpc("my_notifications", {
+              _org: orgId,
+              _filter: filter,
+              _limit: limit,
+              _offset: 0,
+            }),
+          ) as AppNotification[],
+        // Notification bodies do not rest on the device; titles remain
+        // so the offline list still says what needs attention.
+        (rows) => rows.map((row) => ({ ...row, body_ar: null, body_en: null })),
+      ),
     staleTime: 15_000,
   });
 }
@@ -34,8 +44,10 @@ export function notificationsOptions(orgId: string, filter: NotificationFilter, 
 export function unreadNotificationsOptions(orgId: string) {
   return queryOptions({
     queryKey: ["org", orgId, "notifications", "unread-count"],
-    queryFn: async () =>
-      Number(unwrap(await db.rpc("my_unread_notifications", { _org: orgId })) ?? 0),
+    queryFn: () =>
+      offlineRead(orgId, "notifications:unread", READ_TTL_MS.notifications, async () =>
+        Number(unwrap(await db.rpc("my_unread_notifications", { _org: orgId })) ?? 0),
+      ),
     staleTime: 15_000,
     refetchInterval: 60_000,
   });

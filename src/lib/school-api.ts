@@ -23,6 +23,7 @@ import type {
   TermInput,
   YearInput,
 } from "@/lib/school";
+import { offlineRead, READ_TTL_MS } from "@/lib/offline";
 import { fetchAllRows } from "@/lib/pagination";
 import { primaryLinksToClear } from "@/lib/school";
 import { unwrap } from "@/lib/session";
@@ -82,10 +83,49 @@ async function list<T>(table: PhaseTable, orgId: string, order = "created_at"): 
   });
 }
 
+/**
+ * Lists cached on-device for offline field work (attendance roster,
+ * timetable, grades): structure and roster rows the signed-in person
+ * already sees. Guardian contact rows are deliberately excluded —
+ * addresses/phones do not rest on the device. Free-text notes on
+ * student/enrollment rows are stripped from the cached copy only.
+ */
+const OFFLINE_SCHOOL_KEYS = new Set([
+  "years",
+  "terms",
+  "stages",
+  "grades",
+  "subjects",
+  "sections",
+  "students",
+  "staff",
+  "enrollments",
+]);
+
+function stripNotes<T>(rows: T[]): T[] {
+  return rows.map((row) => {
+    if (!row || typeof row !== "object") return row;
+    // Free-text notes and previous-school history do not rest here.
+    let next = row;
+    if ("notes" in next) next = { ...next, notes: null };
+    if ("previous_school" in next) next = { ...next, previous_school: null };
+    return next;
+  });
+}
+
 function schoolOptions<T>(orgId: string, key: string, table: PhaseTable, order?: string) {
   return queryOptions({
     queryKey: ["org", orgId, "school", key],
-    queryFn: () => list<T>(table, orgId, order),
+    queryFn: () =>
+      OFFLINE_SCHOOL_KEYS.has(key)
+        ? offlineRead(
+            orgId,
+            `school:${key}`,
+            READ_TTL_MS.attendance,
+            () => list<T>(table, orgId, order),
+            stripNotes,
+          )
+        : list<T>(table, orgId, order),
     staleTime: 30_000,
   });
 }

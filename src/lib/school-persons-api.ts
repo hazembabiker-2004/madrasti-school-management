@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 
+import { offlineRead, READ_TTL_MS } from "@/lib/offline";
 import { db } from "@/lib/phase-db";
 import { fetchAllRows } from "@/lib/pagination";
 import type { SchoolPerson } from "@/lib/school";
@@ -11,14 +12,23 @@ import type { SchoolPerson } from "@/lib/school";
 export function schoolPersonsOptions(orgId: string) {
   return queryOptions({
     queryKey: ["org", orgId, "school", "persons"],
-    queryFn: async () =>
-      fetchAllRows<SchoolPerson>((from, to) =>
-        db
-          .from("persons")
-          .select("id,organization_id,full_name,full_name_en,phone,status")
-          .eq("organization_id", orgId)
-          .order("id", { ascending: true })
-          .range(from, to),
+    // Roster names must survive a dropped connection; phone numbers
+    // are stripped from the cached copy and never rest on the device.
+    queryFn: () =>
+      offlineRead(
+        orgId,
+        "school:persons",
+        READ_TTL_MS.attendance,
+        () =>
+          fetchAllRows<SchoolPerson>((from, to) =>
+            db
+              .from("persons")
+              .select("id,organization_id,full_name,full_name_en,phone,status")
+              .eq("organization_id", orgId)
+              .order("id", { ascending: true })
+              .range(from, to),
+          ),
+        (rows) => rows.map((row) => ({ ...row, phone: null })),
       ),
     staleTime: 30_000,
   });

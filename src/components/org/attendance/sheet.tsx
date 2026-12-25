@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCheck, ClipboardCheck, Lock, RotateCcw, Save, ShieldCheck } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { PrintButton, PrintFooter, PrintHeader } from "@/components/app/print";
 import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
@@ -36,13 +36,13 @@ import {
 } from "@/lib/attendance";
 import {
   approveSession,
-  closeSession,
   deleteEmptySession,
   openSession,
   recordsOptions,
-  saveMarks,
   sessionOptions,
 } from "@/lib/attendance-api";
+import { getOfflineSnapshot, queuedForSession, subscribeOffline } from "@/lib/offline";
+import { closeAttendanceOrQueue, saveAttendanceOrQueue } from "@/lib/offline-sync";
 import { errorKey } from "@/lib/errors";
 import { fmtDate, fmtPercent, usePrefs } from "@/lib/prefs";
 import { hasPerm, hasPermIn, ORG_PERMS } from "@/lib/org";
@@ -123,7 +123,20 @@ export function Sheet({
   }, [sectionId, enrollments.data, records.data, names.sections.data, studentName]);
 
   const dirtyIds = dirtyStudentIds(marks, roster);
-  const isDirty = dirtyIds.size > 0;
+  // Marks saved on-device (queued) are not lost work: they no longer
+  // count as unsaved for guards, while dirtyRef below still protects
+  // them from refetch merges until the server copy catches up.
+  const [queuedSnapshot, setQueuedSnapshot] = useState<string | null>(null);
+  const marksKey = (list: readonly MarkDraft[]) =>
+    JSON.stringify(
+      [...list]
+        .sort((a, b) => a.studentId.localeCompare(b.studentId))
+        .map((m) => [m.studentId, m.status, m.minutesLate, m.note]),
+    );
+  const isDirty = dirtyIds.size > 0 && queuedSnapshot !== marksKey(marks);
+  // Re-render when the queue changes (flush, park) for the badge.
+  useSyncExternalStore(subscribeOffline, getOfflineSnapshot, getOfflineSnapshot);
+  const queuedHere = session.data ? queuedForSession(session.data.id) : [];
   const dirtyRef = useRef<ReadonlySet<string>>(dirtyIds);
   useEffect(() => {
     dirtyRef.current = dirtyIds;
@@ -174,7 +187,16 @@ export function Sheet({
     queryClient.invalidateQueries({ queryKey: ["org", orgId, "attendance"] });
   const fail = (error: unknown) => {
     setConfirm(null);
-    setActionError(t(errorKey(error)));
+    const code = (error as { code?: unknown } | null)?.code;
+    setActionError(
+      code === "OFFLINE_QUEUE_FULL"
+        ? t("offline.queueFull")
+        : code === "OFFLINE_QUEUE_PERSIST_FAILED" || code === "OFFLINE_NO_IDENTITY"
+          ? t("offline.storageFailed")
+          : code === "OFFLINE_CLOSE_NOT_QUEUED"
+            ? t("offline.closeNotQueued")
+            : t(errorKey(error)),
+    );
   };
 
   const openMutation = useMutation({
@@ -196,28 +218,35 @@ export function Sheet({
     onError: fail,
   });
   const saveMutation = useMutation({
-    mutationFn: () => saveMarks(session.data?.id ?? "", marks),
-    onSuccess: async () => {
-      setNotice(t("attendance.saved"));
+    // Network failure queues the marks durably on-device instead of
+    // losing them; backend refusals still surface as errors.
+    mutationFn: () => saveAttendanceOrQueue(session.data?.id ?? "", marks),
+    onSuccess: async (outcome) => {
+      setNotice(t(outcome === "queued" ? "offline.queuedSave" : "attendance.saved"));
+      if (outcome === "queued") setQueuedSnapshot(marksKey(marks));
       setActionError(null);
-      await invalidate();
+      if (outcome === "saved") await invalidate();
     },
     onError: fail,
   });
   const transitionMutation = useMutation({
     mutationFn: async (kind: "close" | "approve") => {
       const id = session.data?.id ?? "";
-      if (kind === "approve") return approveSession(id);
+      if (kind === "approve") {
+        await approveSession(id);
+        return "saved" as const;
+      }
       // The DB close counts saved records only: persist local marks
-      // first so nothing on screen is silently dropped.
-      if (needsSaveBeforeClose(marks, roster)) await saveMarks(id, marks);
-      return closeSession(id);
+      // first so nothing on screen is silently dropped. Offline,
+      // save-then-close queue in order and flush on reconnect.
+      return closeAttendanceOrQueue(id, needsSaveBeforeClose(marks, roster) ? marks : null);
     },
-    onSuccess: async () => {
+    onSuccess: async (outcome) => {
       setConfirm(null);
-      setNotice(t("attendance.saved"));
+      setNotice(t(outcome === "queued" ? "offline.queuedClose" : "attendance.saved"));
+      if (outcome === "queued") setQueuedSnapshot(marksKey(marks));
       setActionError(null);
-      await invalidate();
+      if (outcome === "saved") await invalidate();
     },
     onError: fail,
   });
@@ -463,6 +492,9 @@ export function Sheet({
               {t(`attendance.sessionStatus.${session.data.status}`)}
             </Badge>
             {isDirty ? <Badge variant="outline">{t("attendance.unsavedChanges")}</Badge> : null}
+            {queuedHere.length > 0 ? (
+              <Badge variant="outline">{t("offline.queuedBadge")}</Badge>
+            ) : null}
             <span className="text-sm text-muted-foreground">
               {names.sectionLabel(session.data.class_section_id)} · {session.data.session_date}
               {session.data.session_type === "period"

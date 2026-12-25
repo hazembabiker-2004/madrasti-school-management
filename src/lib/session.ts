@@ -3,6 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 
 import { supabase } from "@/integrations/supabase/client";
 import { sessionIdentityTracker } from "@/lib/auth-flow";
+import { clearOfflineData, offlineRead, offlineReadSelf, READ_TTL_MS } from "@/lib/offline";
 
 export type Membership = {
   membership_id: string;
@@ -100,11 +101,27 @@ export function parseCtx(value: unknown): Ctx | null {
 
 export const ctxOptions = queryOptions({
   queryKey: ["ctx"],
-  queryFn: async (): Promise<Ctx> => {
-    const ctx = parseCtx(unwrap(await supabase.rpc("my_context")));
-    if (!ctx) throw new Error("my_context returned an unexpected shape");
-    return ctx;
-  },
+  // Offline shell: memberships/account are cached on-device (keyed by
+  // user, purged on sign-out/user change) so the app can reopen its
+  // organization screens on a dropped connection. Platform
+  // permissions are stripped from the cached copy — platform surfaces
+  // stay online-only — and no session material is ever stored. The
+  // database remains the authority for every action.
+  queryFn: (): Promise<Ctx> =>
+    offlineReadSelf(
+      "ctx",
+      READ_TTL_MS.identity,
+      async (): Promise<Ctx> => {
+        const ctx = parseCtx(unwrap(await supabase.rpc("my_context")));
+        if (!ctx) throw new Error("my_context returned an unexpected shape");
+        return ctx;
+      },
+      (ctx) => ({
+        ...ctx,
+        platform_permissions: [],
+        account: ctx.account ? { ...ctx.account, email: null } : null,
+      }),
+    ),
   staleTime: 60_000,
 });
 
@@ -116,7 +133,13 @@ export function useCtx() {
 export function useOrgPerms(orgId: string) {
   const q = useQuery({
     queryKey: ["perms", orgId],
-    queryFn: async () => unwrap(await supabase.rpc("my_permissions", { _org: orgId })),
+    // Cached (user+org keyed) so field screens stay usable offline;
+    // UI gating only — every RPC re-checks permissions server-side,
+    // and a revoked permission surfaces as a visible sync conflict.
+    queryFn: () =>
+      offlineRead(orgId, "perms", READ_TTL_MS.identity, async () =>
+        unwrap(await supabase.rpc("my_permissions", { _org: orgId })),
+      ),
     staleTime: 60_000,
   });
   const rows = q.data ?? [];
@@ -145,6 +168,10 @@ export function useSignOut() {
   return async () => {
     await queryClient.cancelQueries();
     queryClient.clear();
+    // Sign-out purges the on-device read cache and write queue in
+    // full, including any not-yet-synced attendance (the sync
+    // indicator shows pending work before this point).
+    clearOfflineData();
     // Record signed-out now: RequireAuth may unmount during navigation,
     // and the next sign-in must compare against a known identity.
     sessionIdentityTracker.record(null);

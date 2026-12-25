@@ -9,6 +9,7 @@ import type {
   MarkDraft,
   SessionType,
 } from "@/lib/attendance";
+import { offlineRead, READ_TTL_MS } from "@/lib/offline";
 import { fetchAllRows } from "@/lib/pagination";
 import { unwrap } from "@/lib/session";
 
@@ -21,20 +22,29 @@ export function sessionOptions(
 ) {
   return queryOptions({
     queryKey: ["org", orgId, "attendance", "session", sectionId, date, type, period],
-    queryFn: async () => {
-      let query = db
-        .from("attendance_sessions")
-        .select(
-          "id,organization_id,branch_id,class_section_id,academic_year_id,academic_term_id,session_date,session_type,period_number,subject_id,teacher_staff_id,status,opened_by,closed_by,closed_at,approved_by,approved_at,created_at",
-        )
-        .eq("organization_id", orgId)
-        .eq("class_section_id", sectionId)
-        .eq("session_date", date)
-        .eq("session_type", type);
-      query = period === null ? query.is("period_number", null) : query.eq("period_number", period);
-      const rows = unwrap(await query) as AttendanceSession[];
-      return rows[0] ?? null;
-    },
+    // Offline read cache (user+org keyed): the sheet must reopen on a
+    // dropped connection so marks can be taken and queued.
+    queryFn: () =>
+      offlineRead(
+        orgId,
+        `attendance:sheet:${sectionId}:${date}:${type}:${period ?? ""}`,
+        READ_TTL_MS.attendance,
+        async () => {
+          let query = db
+            .from("attendance_sessions")
+            .select(
+              "id,organization_id,branch_id,class_section_id,academic_year_id,academic_term_id,session_date,session_type,period_number,subject_id,teacher_staff_id,status,opened_by,closed_by,closed_at,approved_by,approved_at,created_at",
+            )
+            .eq("organization_id", orgId)
+            .eq("class_section_id", sectionId)
+            .eq("session_date", date)
+            .eq("session_type", type);
+          query =
+            period === null ? query.is("period_number", null) : query.eq("period_number", period);
+          const rows = unwrap(await query) as AttendanceSession[];
+          return rows[0] ?? null;
+        },
+      ),
     staleTime: 10_000,
   });
 }
@@ -42,17 +52,25 @@ export function sessionOptions(
 export function recordsOptions(orgId: string, sessionId: string | null) {
   return queryOptions({
     queryKey: ["org", orgId, "attendance", "records", sessionId],
-    queryFn: async () =>
-      fetchAllRows<AttendanceRecord>((from, to) =>
-        db
-          .from("attendance_records")
-          .select(
-            "id,organization_id,session_id,student_id,enrollment_id,status,minutes_late,note,marked_by,marked_at",
-          )
-          .eq("organization_id", orgId)
-          .eq("session_id", sessionId ?? "")
-          .order("id")
-          .range(from, to),
+    queryFn: () =>
+      offlineRead(
+        orgId,
+        `attendance:records:${sessionId ?? ""}`,
+        READ_TTL_MS.attendance,
+        () =>
+          fetchAllRows<AttendanceRecord>((from, to) =>
+            db
+              .from("attendance_records")
+              .select(
+                "id,organization_id,session_id,student_id,enrollment_id,status,minutes_late,note,marked_by,marked_at",
+              )
+              .eq("organization_id", orgId)
+              .eq("session_id", sessionId ?? "")
+              .order("id")
+              .range(from, to),
+          ),
+        // Free-text record notes do not rest on the device.
+        (rows) => rows.map((row) => ({ ...row, note: null })),
       ),
     enabled: Boolean(sessionId),
     staleTime: 10_000,

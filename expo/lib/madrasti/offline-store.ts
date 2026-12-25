@@ -1,0 +1,508 @@
+// Runtime wiring for the offline layer: the AsyncStorage-backed cache
+// and queue, the current user+organization scope, connectivity state,
+// and periodic queue replay. The pure rules live in offline-core.ts and
+// offline-queue.ts; api.ts registers how a queued operation is sent.
+//
+// Storage and platform triggers (app foreground, web online event) are
+// injected/wired by session.tsx rather than imported here, so this
+// module has no React Native dependency and stays loadable in unit
+// tests and screen renders. Until injection, an in-memory store stands
+// in — the app injects before any screen can call the API.
+//
+// Scope safety: every scope change (sign-in, org switch, sign-out) and
+// every cache clear bumps a generation counter. Reads and cache patches
+// capture the generation before awaiting and refuse to write cache
+// afterwards if it moved — data fetched under one session can never be
+// stored under another's key, and a clear can never be undone by a
+// late-completing read. Queue flushing is per-scope and re-checks the
+// current scope before every operation.
+
+import {
+  createOfflineCache,
+  isNetworkError,
+  NO_ORG,
+  ScopeChangedError,
+  withTimeout,
+  type OfflineCache,
+  type OfflineScope,
+} from "./offline-core";
+import {
+  createOfflineQueue,
+  type OfflineQueue,
+  type QueuedOp,
+  type QueuedOpPayload,
+} from "./offline-queue";
+import type { KeyValueStore } from "./secure-storage";
+
+/** Weak-connection deadlines: fail into cache/queue, never hang. */
+export const READ_TIMEOUT_MS = 15_000;
+export const WRITE_TIMEOUT_MS = 12_000;
+const FLUSH_INTERVAL_MS = 30_000;
+
+export type OfflineState = {
+  connectivity: "online" | "offline";
+  syncing: boolean;
+  /** Queued operations waiting to send, current scope only. */
+  pending: number;
+  /** Operations that exhausted retries or were rejected by the server. */
+  failed: number;
+  /** Quarantined corrupt queue entries, current scope only. */
+  corrupt: number;
+  /** True while screens are showing cached data after a network failure. */
+  servingStale: boolean;
+  staleSince: number | null;
+  scope: OfflineScope | null;
+};
+
+function memoryStore(): KeyValueStore {
+  const data = new Map<string, string>();
+  return {
+    getItem: async (key) => data.get(key) ?? null,
+    setItem: async (key, value) => {
+      data.set(key, value);
+    },
+    removeItem: async (key) => {
+      data.delete(key);
+    },
+    getAllKeys: async () => [...data.keys()],
+  };
+}
+
+let store: KeyValueStore = memoryStore();
+let cache: OfflineCache = createOfflineCache(store);
+const queues = new Map<string, OfflineQueue>();
+let executor: ((op: QueuedOp) => Promise<void>) | null = null;
+const flushInFlight = new Map<string, Promise<void>>();
+let triggersInstalled = false;
+/** Bumped on every scope change and cache clear; see header. */
+let generation = 0;
+/** Users whose cache was wiped (sign-out) until they sign in again. */
+const sealedUsers = new Set<string>();
+const clearListeners = new Set<(userId: string) => void>();
+
+function initialConnectivity(): "online" | "offline" {
+  const nav = (globalThis as { navigator?: { onLine?: boolean } }).navigator;
+  return nav && nav.onLine === false ? "offline" : "online";
+}
+
+let state: OfflineState = {
+  connectivity: initialConnectivity(),
+  syncing: false,
+  pending: 0,
+  failed: 0,
+  corrupt: 0,
+  servingStale: false,
+  staleSince: null,
+  scope: null,
+};
+
+const listeners = new Set<() => void>();
+
+function setState(patch: Partial<OfflineState>): void {
+  const next = { ...state, ...patch };
+  if (
+    next.connectivity === state.connectivity &&
+    next.syncing === state.syncing &&
+    next.pending === state.pending &&
+    next.failed === state.failed &&
+    next.corrupt === state.corrupt &&
+    next.servingStale === state.servingStale &&
+    next.staleSince === state.staleSince &&
+    next.scope === state.scope
+  ) {
+    return;
+  }
+  state = next;
+  for (const listener of listeners) listener();
+}
+
+export function getOfflineState(): OfflineState {
+  return state;
+}
+
+export function subscribeOffline(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+function scopeKeyOf(scope: OfflineScope): string {
+  return `${scope.userId}\n${scope.orgId}`;
+}
+
+function isCurrentScope(scope: OfflineScope): boolean {
+  return (
+    state.scope !== null &&
+    state.scope.userId === scope.userId &&
+    state.scope.orgId === scope.orgId &&
+    !sealedUsers.has(scope.userId)
+  );
+}
+
+/**
+ * Throw ScopeChangedError unless `scope` is exactly the signed-in
+ * user+organization right now. The queue executor calls this before
+ * and after every send, so an operation is never dispatched — or
+ * counted as sent — under another user's session.
+ */
+export function assertOfflineScope(scope: OfflineScope): void {
+  if (!isCurrentScope(scope)) throw new ScopeChangedError();
+}
+
+/** Inject the durable store (AsyncStorage) once, from session.tsx. */
+export function initOfflineStore(next: KeyValueStore): void {
+  store = next;
+  cache = createOfflineCache(store);
+  queues.clear();
+  flushInFlight.clear();
+  sealedUsers.clear();
+  generation += 1;
+  installTriggers();
+  void refreshCounts();
+}
+
+function queueFor(scope: OfflineScope): OfflineQueue {
+  const key = scopeKeyOf(scope);
+  let queue = queues.get(key);
+  if (!queue) {
+    queue = createOfflineQueue(store, scope);
+    queues.set(key, queue);
+  }
+  return queue;
+}
+
+async function refreshCounts(): Promise<void> {
+  const scope = state.scope;
+  if (!scope) {
+    setState({ pending: 0, failed: 0, corrupt: 0 });
+    return;
+  }
+  const counts = await queueFor(scope).counts();
+  // A slow count for the previous scope must never overwrite the new
+  // scope's indicators.
+  if (!state.scope || scopeKeyOf(state.scope) !== scopeKeyOf(scope)) return;
+  setState({
+    pending: counts.pending,
+    failed: counts.failed + counts.conflict,
+    corrupt: counts.corrupt,
+  });
+}
+
+/**
+ * Point the layer at the signed-in user and chosen organization. Called
+ * by the session layer on sign-in, org switch, and sign-out (null). The
+ * previous scope's queue is left persisted under its own keys — never
+ * flushed, shown, or sent under the new scope — and its in-flight flush
+ * stops before its next operation. The new scope flushes immediately,
+ * without waiting for the old scope's flush or the periodic timer.
+ */
+export function setOfflineScope(scope: OfflineScope | null): void {
+  const same = state.scope?.userId === scope?.userId && state.scope?.orgId === scope?.orgId;
+  if (same) return;
+  generation += 1;
+  if (scope) sealedUsers.delete(scope.userId);
+  setState({
+    scope,
+    servingStale: false,
+    staleSince: null,
+    pending: 0,
+    failed: 0,
+    corrupt: 0,
+    syncing: scope !== null && flushInFlight.has(scopeKeyOf(scope)),
+  });
+  void refreshCounts().then(() => flushOfflineQueue());
+}
+
+export function getOfflineScope(): OfflineScope | null {
+  return state.scope;
+}
+
+/**
+ * Sign-out / user change: drop that user's cached reads everywhere and
+ * seal the user so no in-flight read or patch can recreate them. Their
+ * queued writes stay persisted under their own keys, resumed only if
+ * the same user signs back in.
+ */
+export async function clearOfflineCacheForUser(userId: string): Promise<void> {
+  generation += 1;
+  sealedUsers.add(userId);
+  for (const listener of clearListeners) listener(userId);
+  if (state.scope?.userId === userId) {
+    setState({ servingStale: false, staleSince: null });
+  }
+  await cache.clearUser(userId);
+}
+
+/** Let api.ts drop its in-memory register keys when a user is wiped. */
+export function registerOfflineClearListener(fn: (userId: string) => void): void {
+  clearListeners.add(fn);
+}
+
+export function registerOfflineExecutor(fn: (op: QueuedOp) => Promise<void>): void {
+  executor = fn;
+}
+
+export function noteNetworkSuccess(forGeneration?: number): void {
+  if (forGeneration !== undefined && forGeneration !== generation) return;
+  const wasOffline = state.connectivity === "offline";
+  setState({ connectivity: "online", servingStale: false, staleSince: null });
+  if (wasOffline && state.pending > 0) void flushOfflineQueue();
+}
+
+export function noteNetworkFailure(forGeneration?: number): void {
+  if (forGeneration !== undefined && forGeneration !== generation) return;
+  setState({ connectivity: "offline" });
+}
+
+export function isKnownOffline(): boolean {
+  return state.connectivity === "offline";
+}
+
+function installTriggers(): void {
+  if (triggersInstalled) return;
+  triggersInstalled = true;
+  // Periodic retry while the app is open; flush is a cheap no-op when
+  // the queue is empty or nothing is due yet (backoff is respected).
+  const timer = setInterval(() => void flushOfflineQueue(), FLUSH_INTERVAL_MS);
+  // Node/bun timers can unref so tests and tooling are not held open;
+  // React Native timers are plain numbers without unref.
+  (timer as unknown as { unref?: () => void }).unref?.();
+}
+
+/**
+ * Replay the current scope's queue now; safe to call from anywhere.
+ * Flushes are per-scope: a previous scope's flush still winding down
+ * never delays the current scope's, and it stops before its next
+ * operation because its scope is no longer current.
+ */
+export function flushOfflineQueue(): Promise<void> {
+  const scope = state.scope;
+  if (!scope || !executor) return Promise.resolve();
+  const key = scopeKeyOf(scope);
+  const existing = flushInFlight.get(key);
+  if (existing) return existing;
+  const send = executor;
+  const run = (async () => {
+    if (state.scope && scopeKeyOf(state.scope) === key) setState({ syncing: true });
+    try {
+      const summary = await queueFor(scope).flush(send, () => isCurrentScope(scope));
+      if (state.scope && scopeKeyOf(state.scope) === key) {
+        if (summary.stoppedOffline) setState({ connectivity: "offline" });
+        else if (summary.sent > 0) setState({ connectivity: "online" });
+      }
+    } catch {
+      // Queue persistence errors must not crash the app; counts below
+      // still reflect whatever is stored.
+    } finally {
+      flushInFlight.delete(key);
+      if (state.scope && scopeKeyOf(state.scope) === key) {
+        setState({ syncing: false });
+        await refreshCounts();
+      }
+    }
+  })();
+  flushInFlight.set(key, run);
+  return run;
+}
+
+/** Explicit user action from the banner: make pending operations due now and flush. */
+export async function retryOfflinePending(): Promise<void> {
+  const scope = state.scope;
+  if (!scope) return;
+  await queueFor(scope).retryPending();
+  await refreshCounts();
+  if (isCurrentScope(scope)) await flushOfflineQueue();
+}
+
+/** Explicit user action from the banner: retry rested operations. */
+export async function retryOfflineRested(): Promise<void> {
+  const scope = state.scope;
+  if (!scope) return;
+  await queueFor(scope).retryRested();
+  await refreshCounts();
+  if (isCurrentScope(scope)) await flushOfflineQueue();
+}
+
+/** Explicit user action only: discard rested operations. */
+export async function discardOfflineRested(): Promise<void> {
+  const scope = state.scope;
+  if (!scope) return;
+  await queueFor(scope).discardRested();
+  await refreshCounts();
+  // Discarding a rested save may unblock a queued close behind it.
+  if (isCurrentScope(scope)) await flushOfflineQueue();
+}
+
+/** Explicit user action only: discard quarantined corrupt entries. */
+export async function discardOfflineCorrupt(): Promise<void> {
+  if (!state.scope) return;
+  await queueFor(state.scope).discardCorrupt();
+  await refreshCounts();
+}
+
+export type ReadMeta<T> = { data: T; stale: boolean; savedAt: number | null };
+
+/** Stale indicators belong to the scope being viewed, not any scope. */
+function staleApplicable(scope: OfflineScope): boolean {
+  if (!state.scope || state.scope.userId !== scope.userId) return false;
+  return state.scope.orgId === scope.orgId || scope.orgId === NO_ORG;
+}
+
+/**
+ * A read that survives losing the connection: fresh data updates the
+ * cache; a transport failure (including the weak-connection timeout)
+ * serves the cached copy marked stale; a server answer is thrown as-is
+ * and never masked by cache. Known-offline reads serve cache first
+ * instead of waiting out a timeout, but still try the network when
+ * nothing is cached — the connectivity guess may be wrong.
+ *
+ * If the scope changes while the network load is in flight, the result
+ * is neither cached nor served from the old scope's cache: it may have
+ * been fetched under the new session, and storing it under the old
+ * scope's key would poison that cache. `validate` adds an identity
+ * check on the payload itself (e.g. ctx.user_id) for the same reason.
+ */
+export async function cachedReadMeta<T, S = T>(args: {
+  scope: OfflineScope | null;
+  name: string;
+  ttlMs: number;
+  load: () => Promise<T>;
+  serialize?: (value: T) => S;
+  deserialize?: (stored: S) => T;
+  validate?: (value: T) => boolean;
+  timeoutMs?: number;
+}): Promise<ReadMeta<T>> {
+  const { scope, name, ttlMs, load } = args;
+  const serialize = args.serialize ?? ((value: T) => value as unknown as S);
+  const deserialize = args.deserialize ?? ((stored: S) => stored as unknown as T);
+  const gen = generation;
+
+  async function fromCache(): Promise<ReadMeta<T> | null> {
+    if (!scope || sealedUsers.has(scope.userId)) return null;
+    const hit = await cache.get<S>(scope, name);
+    if (!hit) return null;
+    const data = deserialize(hit.data);
+    if (args.validate && !args.validate(data)) {
+      // Cached payload does not belong to this scope's identity:
+      // remove it rather than ever serving it.
+      await cache.remove(scope, name).catch(() => undefined);
+      return null;
+    }
+    if (gen === generation && staleApplicable(scope)) {
+      setState({ servingStale: true, staleSince: hit.savedAt });
+    }
+    return { data, stale: true, savedAt: hit.savedAt };
+  }
+
+  if (scope && state.connectivity === "offline") {
+    const hit = await fromCache();
+    if (hit) return hit;
+  }
+  try {
+    const data = await withTimeout(load(), args.timeoutMs ?? READ_TIMEOUT_MS);
+    if (args.validate && !args.validate(data)) throw new ScopeChangedError();
+    noteNetworkSuccess(gen);
+    if (scope && gen === generation && !sealedUsers.has(scope.userId)) {
+      // Cache write failure (full storage) never fails the read.
+      await cache.put(scope, name, serialize(data), ttlMs).catch(() => false);
+    }
+    return { data, stale: false, savedAt: Date.now() };
+  } catch (err) {
+    if (!isNetworkError(err)) throw err;
+    noteNetworkFailure(gen);
+    // Scope moved while loading: do not serve the old scope's cache to
+    // a caller whose world has changed underneath it.
+    if (gen !== generation) throw err;
+    const hit = await fromCache();
+    if (hit) return hit;
+    throw err;
+  }
+}
+
+export async function cachedRead<T, S = T>(
+  args: Parameters<typeof cachedReadMeta<T, S>>[0],
+): Promise<T> {
+  return (await cachedReadMeta(args)).data;
+}
+
+/**
+ * Patch a cached value in place (e.g. reflect a queued attendance save
+ * or close in the cached register, so reopening it offline shows the
+ * state the user just created). No-op when nothing is cached, when the
+ * scope's user is no longer signed in, or when a clear/scope change
+ * happened while patching — a patch must never resurrect wiped cache.
+ */
+export async function updateCachedValue<T>(
+  scope: OfflineScope,
+  name: string,
+  ttlMs: number,
+  patch: (value: T) => T,
+): Promise<void> {
+  const gen = generation;
+  if (sealedUsers.has(scope.userId) || state.scope?.userId !== scope.userId) return;
+  const hit = await cache.get<T>(scope, name);
+  if (!hit) return;
+  if (gen !== generation || sealedUsers.has(scope.userId)) return;
+  if (state.scope?.userId !== scope.userId) return;
+  await cache.put(scope, name, patch(hit.data), ttlMs).catch(() => false);
+}
+
+export type WriteOutcome<T> = { queued: boolean; value: T | null };
+
+/**
+ * Queue operations atomically under `scope` (save + close). The caller
+ * asserts the scope is current when the user acts; if the user switches
+ * while a send is failing, the batch still lands sealed under its
+ * owner's scope rather than being lost or sent under the new session.
+ * Throws QueueFullError — with nothing persisted — past the limits.
+ */
+export async function enqueueOfflineBatch(
+  payloads: QueuedOpPayload[],
+  scope: OfflineScope,
+): Promise<void> {
+  await queueFor(scope).enqueueMany(payloads);
+  await refreshCounts();
+}
+
+/**
+ * A write that survives losing the connection: sent now when possible;
+ * on a transport failure (or when already known offline) it is persisted
+ * in the current scope's queue and reported as queued, so the screen can
+ * say «حُفظ محلياً وسيُزامن» instead of showing an error. A server
+ * rejection is thrown — queueing it would only replay the rejection.
+ * `expectedScope`, when given, must still be the signed-in scope or
+ * nothing is sent or queued under the wrong organization.
+ */
+export async function writeOrQueue<T>(
+  payload: QueuedOpPayload,
+  send: () => Promise<T>,
+  expectedScope?: OfflineScope,
+): Promise<WriteOutcome<T>> {
+  const scope = state.scope;
+  if (expectedScope) assertOfflineScope(expectedScope);
+  // No organization chosen yet: there is no queue this write could
+  // belong to, so send directly and let failure surface honestly.
+  if (!scope || scope.orgId === NO_ORG) {
+    return { queued: false, value: await withTimeout(send(), WRITE_TIMEOUT_MS) };
+  }
+  const gen = generation;
+  if (state.connectivity === "offline") {
+    await queueFor(scope).enqueue(payload);
+    await refreshCounts();
+    return { queued: true, value: null };
+  }
+  try {
+    assertOfflineScope(scope);
+    const value = await withTimeout(send(), WRITE_TIMEOUT_MS);
+    noteNetworkSuccess(gen);
+    return { queued: false, value };
+  } catch (err) {
+    if (!isNetworkError(err)) throw err;
+    noteNetworkFailure(gen);
+    // Queue under the scope that owned the write when it started, even
+    // if the user switched meanwhile: the operation stays sealed to
+    // its owner and is never sent under the new session.
+    await queueFor(scope).enqueue(payload);
+    await refreshCounts();
+    return { queued: true, value: null };
+  }
+}
