@@ -27,7 +27,8 @@ export function GlassActions(props: GlassActionsProps) {
   const {
     actions,
     icon = "plus",
-    accessibilityLabel = "More actions",
+    accessibilityLabel = "خيارات إضافية",
+    closeLabel = "إغلاق",
     direction = "left",
     color,
   } = props;
@@ -56,7 +57,7 @@ export function GlassActions(props: GlassActionsProps) {
   const toggle = cell(
     "toggle",
     open ? "xmark" : sf(icon, "plus"),
-    open ? "Close" : accessibilityLabel,
+    open ? closeLabel : accessibilityLabel,
     () => {
       Haptics.selectionAsync();
       setOpen((v) => !v);

@@ -261,4 +261,16 @@ describe("code cleanliness guards (wave307)", () => {
       expect(existsSync(join(root, removed)), removed).toBe(false);
     }
   });
+
+  it("no hard-coded English accessibility labels in Expo UI primitives", () => {
+    // Arabic-first: primitives take closeLabel/openHint props with Arabic
+    // defaults instead of baking English screen-reader text in.
+    const uiDir = join(root, "expo/components/ui");
+    const uiFiles = sourceFiles(uiDir).map((path) => ({
+      path: relative(root, path),
+      body: readFileSync(path, "utf8"),
+    }));
+    expect(offenders(/accessibility(?:Label|Hint)="[A-Za-z]/, uiFiles)).toEqual([]);
+    expect(offenders(/"(?:Close|More actions)"/, uiFiles)).toEqual([]);
+  });
 });

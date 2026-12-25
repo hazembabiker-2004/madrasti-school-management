@@ -42,6 +42,8 @@ export type FlipCardProps = {
   /** What VoiceOver reads for each face. */
   frontLabel: string;
   backLabel: string;
+  /** Screen-reader hint; Arabic-first default. */
+  flipHint?: string;
   onFlip?: (showingBack: boolean) => void;
   /** Size of the card, e.g. `{ aspectRatio: 0.72 }`. */
   style?: StyleProp<ViewStyle>;
@@ -58,6 +60,7 @@ export function FlipCard({
   back,
   frontLabel,
   backLabel,
+  flipHint = "انقر مرتين لقلب البطاقة",
   onFlip,
   style,
   corner = themeRadius.hero,
@@ -178,7 +181,7 @@ export function FlipCard({
         accessible
         accessibilityRole="button"
         accessibilityLabel={showingBack ? backLabel : frontLabel}
-        accessibilityHint="Double-tap to turn over."
+        accessibilityHint={flipHint}
         onAccessibilityTap={() => scheduleOnUI(flip)}
       >
         <Face
