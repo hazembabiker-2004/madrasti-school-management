@@ -525,3 +525,16 @@ export function teacherLoadSummary<T extends TimedTeacherLesson>(
     next,
   };
 }
+
+/**
+ * Split an organization name into mosaic tiles (user-perceived
+ * characters), capped so a very long name stays light on weak phones.
+ * The full name is always announced to screen readers by the caller.
+ */
+export function mosaicTiles(name: string, cap = 32): string[] {
+  const trimmed = name.trim();
+  if (!trimmed) return [];
+  const parts = Array.from(trimmed);
+  if (parts.length <= cap) return parts;
+  return [...parts.slice(0, cap - 1), "…"];
+}

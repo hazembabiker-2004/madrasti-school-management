@@ -306,6 +306,55 @@ body {
   }
 }
 
+/*
+ * Mosaic welcome: the organization name assembles tile by tile on the
+ * register cover while «دفتر» waves. Transform/opacity only, so a weak
+ * phone composites it without layout work; the reduced-motion rule in
+ * the base layer collapses both animations to a still, legible name.
+ */
+.mosaic-name {
+  display: inline-block;
+  white-space: nowrap;
+}
+.mosaic-tile {
+  display: inline-block;
+  animation: madrasti-mosaic 0.55s cubic-bezier(0.22, 1.36, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+@keyframes madrasti-mosaic {
+  from {
+    opacity: 0;
+    transform: translate(var(--mosaic-dx, 0), var(--mosaic-dy, -12px))
+      rotate(var(--mosaic-rot, 0deg)) scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.daftar-mascot .daftar-wave {
+  transform-origin: 74px 58px;
+  animation: madrasti-wave 1.6s ease-in-out 2;
+}
+@keyframes madrasti-wave {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  30% {
+    transform: rotate(-14deg);
+  }
+  60% {
+    transform: rotate(8deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mosaic-tile,
+  .daftar-mascot .daftar-wave {
+    animation: none;
+  }
+}
+
 @layer base {
   html {
     -webkit-text-size-adjust: 100%;

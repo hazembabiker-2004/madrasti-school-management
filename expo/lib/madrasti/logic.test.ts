@@ -27,6 +27,7 @@ import {
   isOverdue,
   markError,
   markLetter,
+  mosaicTiles,
   mayAcceptInvitations,
   MIN_PASSWORD_LENGTH,
   parseAuthLink,
@@ -353,7 +354,7 @@ describe("architecture: Arabic lineHeight", () => {
       "app/login.tsx",
       "app/set-password.tsx",
       "app/(tabs)/_layout.tsx",
-      "app/(tabs)/index.tsx",
+      "components/madrasti/mosaic-welcome.tsx",
       "components/os/NotificationPrimer.tsx",
     ];
     for (const path of files) {
@@ -496,5 +497,18 @@ describe("teacher load summary", () => {
     const tomorrow = teacherLoadSummary(entries, "t1", 0, 23 * 60);
     expect(tomorrow.next?.id).toBe("d");
     expect(teacherLoadSummary(entries, "", 0, 0).total).toBe(0);
+  });
+});
+
+describe("mosaic welcome tiles", () => {
+  test("splits Arabic and Latin organization names", () => {
+    expect(mosaicTiles("النور")).toEqual(["ا", "ل", "ن", "و", "ر"]);
+    expect(mosaicTiles("Al-Noor")).toHaveLength(7);
+  });
+  test("caps very long names and trims empties", () => {
+    const tiles = mosaicTiles("م".repeat(80));
+    expect(tiles).toHaveLength(32);
+    expect(tiles.at(-1)).toBe("…");
+    expect(mosaicTiles("   ")).toEqual([]);
   });
 });

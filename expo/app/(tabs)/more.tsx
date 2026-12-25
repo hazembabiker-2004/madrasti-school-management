@@ -51,7 +51,7 @@ export default function MoreScreen() {
         <Btn label={t(locale, "language")} tone="ghost" onPress={toggleLocale} />
         <Btn
           label={t(locale, "signOut")}
-          tone="danger"
+          tone="ghost"
           onPress={() => void signOut().then(() => router.replace("/login"))}
         />
       </Card>

@@ -2,6 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { Session } from "@supabase/supabase-js";
 import * as Crypto from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
+import * as SQLite from "expo-sqlite";
 import {
   createContext,
   useCallback,
@@ -29,13 +30,14 @@ import {
   setOfflineScope,
 } from "./offline-store";
 import type { KeyValueStore } from "./secure-storage";
+import { createSqliteStore } from "./sqlite-store";
 import { isConfigured, supabase } from "./supabase";
 
 const ORG_KEY = "madrasti.org";
 const LOCALE_KEY = "madrasti.locale";
 
 // Durable offline storage: cached reads and the write queue live in
-// AsyncStorage, encrypted at rest (XChaCha20-Poly1305, see
+// SQLite on native (AsyncStorage legacy/web), encrypted at rest (XChaCha20-Poly1305, see
 // encrypted-store.ts; the session itself stays in secure storage as
 // before). The random device key is kept apart from the ciphertexts:
 // in SecureStore (Keychain/Keystore) on native. Web has no SecureStore,
@@ -60,25 +62,34 @@ const encryptionKeyStore: KeyValueStore =
         removeItem: (key) => SecureStore.deleteItemAsync(key),
       };
 
+const legacyStore: KeyValueStore = {
+  getItem: (key) => AsyncStorage.getItem(key),
+  setItem: (key, value) => AsyncStorage.setItem(key, value),
+  removeItem: (key) => AsyncStorage.removeItem(key),
+  // Real key enumeration: sign-out clearing and device size caps must
+  // see the actual keys even if a bookkeeping index is corrupt.
+  // Encryption changes values only; keys pass through unchanged.
+  getAllKeys: () => AsyncStorage.getAllKeys(),
+};
+
+// Native: SQLite (expo-sqlite) is the durable offline database —
+// transactional, crash-safe, built for days without internet — with
+// the encrypted values inside it and one-time verified migration from
+// AsyncStorage. Web keeps the legacy backend here; the website/PWA
+// uses IndexedDB (src/lib/idb-store.ts) as its equivalent.
+const durableStore: KeyValueStore =
+  Platform.OS === "web"
+    ? legacyStore
+    : createSqliteStore(() => SQLite.openDatabaseAsync("madrasti-offline.db"), legacyStore);
+
 initOfflineStore(
-  createEncryptedStore(
-    {
-      getItem: (key) => AsyncStorage.getItem(key),
-      setItem: (key, value) => AsyncStorage.setItem(key, value),
-      removeItem: (key) => AsyncStorage.removeItem(key),
-      // Real key enumeration: sign-out clearing and device size caps must
-      // see the actual keys even if a bookkeeping index is corrupt.
-      // Encryption changes values only; keys pass through unchanged.
-      getAllKeys: () => AsyncStorage.getAllKeys(),
-    },
-    {
-      loadKey: () =>
-        loadOrCreateEncryptionKey(encryptionKeyStore, (byteCount) =>
-          Crypto.getRandomBytesAsync(byteCount),
-        ),
-      randomBytes: (byteCount) => Crypto.getRandomBytesAsync(byteCount),
-    },
-  ),
+  createEncryptedStore(durableStore, {
+    loadKey: () =>
+      loadOrCreateEncryptionKey(encryptionKeyStore, (byteCount) =>
+        Crypto.getRandomBytesAsync(byteCount),
+      ),
+    randomBytes: (byteCount) => Crypto.getRandomBytesAsync(byteCount),
+  }),
 );
 
 // Queue replay triggers beyond the store's periodic timer: returning to

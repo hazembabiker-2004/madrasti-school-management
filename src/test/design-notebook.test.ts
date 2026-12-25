@@ -174,10 +174,12 @@ describe("wave-notebook remaining surfaces", () => {
   });
 
   it("carries the notebook into Expo, light and night-ink dark", () => {
-    const ui = read("expo/components/madrasti/ui.tsx");
-    expect(ui).toContain('bg: "#f6f1e7"');
-    expect(ui).toContain('bg: "#141a17"');
-    expect(ui).toContain("useMadrastiColors");
+    // Palette lives in theme.ts since the mosaic welcome split it out
+    // of ui.tsx to avoid an import cycle; ui.tsx re-exports it.
+    const theme = read("expo/components/madrasti/theme.ts");
+    expect(theme).toContain('bg: "#f6f1e7"');
+    expect(theme).toContain('bg: "#141a17"');
+    expect(read("expo/components/madrasti/ui.tsx")).toContain("useMadrastiColors");
     const css = read("expo/global.css");
     expect(css).toContain("--primary: 23 92 58");
     expect(css).toContain("--primary: 127 191 151");
@@ -250,12 +252,12 @@ describe("wave-agents design audit: no generic residue", () => {
   });
 
   it("keeps the Expo notebook palette identical to the web tokens", () => {
-    const ui = read("expo/components/madrasti/ui.tsx");
-    expect(ui).toContain('muted: "#4f5d54"');
-    expect(ui).toContain('primary: "#7fbf97"');
-    expect(ui).toContain('text: "#ede8da"');
-    expect(ui).not.toContain("#7ac79b");
-    expect(ui).not.toContain("#ede6d6");
+    const theme = read("expo/components/madrasti/theme.ts");
+    expect(theme).toContain('muted: "#4f5d54"');
+    expect(theme).toContain('primary: "#7fbf97"');
+    expect(theme).toContain('text: "#ede8da"');
+    expect(theme).not.toContain("#7ac79b");
+    expect(theme).not.toContain("#ede6d6");
   });
 });
 
@@ -308,5 +310,43 @@ describe("wave-agents design audit: chips, warning ink, logical auto margins", (
       expect(source).not.toContain("ml-auto");
     }
     expect(read("src/components/ui/drawer.tsx")).not.toContain("tracking-tight");
+  });
+});
+
+describe("wave322 authenticity gate: no template creep", () => {
+  it("keeps Expo screens on the notebook kit, never the dead template library", () => {
+    const walk = (dir: string): string[] =>
+      readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+        entry.isDirectory() ? walk(`${dir}/${entry.name}`) : [`${dir}/${entry.name}`],
+      );
+    const screens = [...walk("expo/app"), ...walk("expo/components/madrasti")].filter((path) =>
+      path.endsWith(".tsx"),
+    );
+    expect(screens.length).toBeGreaterThan(15);
+    for (const path of screens) {
+      const source = readFileSync(path, "utf8");
+      expect(source, path).not.toMatch(/@\/components\/(ui|native|os)\//);
+      expect(source, path).not.toContain("floating-tab-bar");
+      expect(source, path).not.toContain("bg-gradient");
+      expect(source, path).not.toContain("linear-gradient");
+    }
+  });
+
+  it("lands a lost Expo route on a register sheet, not the stock template", () => {
+    const notFound = readFileSync("expo/app/+not-found.tsx", "utf8");
+    expect(notFound).not.toContain("Oops!");
+    expect(notFound).not.toContain("Screen not found");
+    expect(notFound).toContain("notFoundTitle");
+    expect(notFound).toContain("@/components/madrasti/ui");
+  });
+
+  it("keeps Expo fees a divided ledger strip with a stamp, not KPI cards", () => {
+    const invoices = readFileSync("expo/app/invoices.tsx", "utf8");
+    expect(invoices).toContain("tabular-nums");
+    expect(invoices).toContain("colors.stamp");
+    expect(invoices).not.toContain("styles.figure");
+    const tabs = readFileSync("expo/app/(tabs)/_layout.tsx", "utf8");
+    expect(tabs).toContain("tabBarBadgeStyle");
+    expect(tabs).toContain("colors.stamp");
   });
 });

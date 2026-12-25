@@ -162,7 +162,13 @@ export default function NotificationsScreen() {
           {notice}
         </Text>
       ) : null}
-      {state.loading ? <StateView locale={locale} kind="loading" /> : null}
+      {state.loading ? (
+        <StateView
+          locale={locale}
+          kind="loading"
+          orgName={org ? (locale === "ar" ? org.name : (org.name_en ?? org.name)) : undefined}
+        />
+      ) : null}
       {state.error ? <StateView locale={locale} kind="error" onRetry={state.reload} /> : null}
       {!state.loading && !state.error && rows.length === 0 ? (
         <StateView locale={locale} kind="empty" />

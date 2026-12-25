@@ -64,7 +64,13 @@ export default function ResultsScreen() {
   return (
     <Screen locale={locale} title={t(locale, "results")}>
       <Text style={[styles.muted, dir.align]}>{t(locale, "publishedOnly")}</Text>
-      {base.loading ? <StateView locale={locale} kind="loading" /> : null}
+      {base.loading ? (
+        <StateView
+          locale={locale}
+          kind="loading"
+          orgName={org ? (locale === "ar" ? org.name : (org.name_en ?? org.name)) : undefined}
+        />
+      ) : null}
       {base.error ? <StateView locale={locale} kind="error" onRetry={base.reload} /> : null}
       {base.data ? (
         <Card>
@@ -85,7 +91,13 @@ export default function ResultsScreen() {
         </Card>
       ) : null}
 
-      {sectionId && results.loading ? <StateView locale={locale} kind="loading" /> : null}
+      {sectionId && results.loading ? (
+        <StateView
+          locale={locale}
+          kind="loading"
+          orgName={org ? (locale === "ar" ? org.name : (org.name_en ?? org.name)) : undefined}
+        />
+      ) : null}
       {sectionId && results.error ? (
         <StateView locale={locale} kind="error" onRetry={results.reload} />
       ) : null}

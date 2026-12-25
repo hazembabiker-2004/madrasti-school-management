@@ -196,7 +196,7 @@ describe("offline queue", () => {
     expect(backoffMs(1)).toBe(5_000);
     expect(backoffMs(2)).toBe(10_000);
     expect(backoffMs(3)).toBe(20_000);
-    expect(backoffMs(20)).toBe(300_000);
+    expect(backoffMs(20)).toBe(1_800_000);
   });
 
   it("network failures retry with backoff then park as failed, never deleted", () => {

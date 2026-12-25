@@ -176,7 +176,13 @@ export default function AttendanceScreen() {
         <Text style={[styles.strong, dir.align]}>
           {t(locale, "section")} · {t(locale, "date")} {date}
         </Text>
-        {sections.loading ? <StateView locale={locale} kind="loading" /> : null}
+        {sections.loading ? (
+          <StateView
+            locale={locale}
+            kind="loading"
+            orgName={org ? (locale === "ar" ? org.name : (org.name_en ?? org.name)) : undefined}
+          />
+        ) : null}
         {sections.error ? (
           <StateView locale={locale} kind="error" onRetry={sections.reload} />
         ) : null}

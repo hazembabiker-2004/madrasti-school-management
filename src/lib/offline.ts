@@ -1,6 +1,5 @@
 import {
   countOfflineWorkForUser,
-  createLocalStorageStore,
   discardQuarantine,
   enqueueEntries,
   isNetworkError,
@@ -21,6 +20,7 @@ import {
   type QueueEntry,
   type QueueSummary,
 } from "@/lib/offline-core";
+import { createIndexedDbStore } from "@/lib/idb-store";
 
 /**
  * Runtime half of the offline layer: who is signed in (set by
@@ -52,19 +52,28 @@ export const WRITE_TIMEOUT_MS = 20_000;
 /** Read-cache lifetimes per data kind. */
 export const READ_TTL_MS = {
   /** Memberships/account shell + org permissions (UI only; DB enforces). */
-  identity: 12 * 60 * 60 * 1000,
+  identity: 7 * 24 * 60 * 60 * 1000,
   /** Dashboard / org home. */
-  dashboard: 24 * 60 * 60 * 1000,
+  dashboard: 7 * 24 * 60 * 60 * 1000,
   /** Attendance sheet, roster and school reference lists. */
-  attendance: 24 * 60 * 60 * 1000,
-  timetable: 24 * 60 * 60 * 1000,
-  grades: 24 * 60 * 60 * 1000,
-  notifications: 6 * 60 * 60 * 1000,
+  attendance: 7 * 24 * 60 * 60 * 1000,
+  timetable: 7 * 24 * 60 * 60 * 1000,
+  grades: 7 * 24 * 60 * 60 * 1000,
+  notifications: 2 * 24 * 60 * 60 * 1000,
 } as const;
 
-const store: KeyValueStore = createLocalStorageStore();
+const store: KeyValueStore = createIndexedDbStore();
+// Hydration may surface another person's IndexedDB-only leftovers
+// after the first purge already ran; purge again once it lands.
+void store.whenReady?.then(() => {
+  if (!identityObserved) return;
+  if (currentUserId) purgeOffline(store, currentUserId);
+  else purgeOffline(store);
+  emit();
+});
 
 let currentUserId: string | null = null;
+let identityObserved = false;
 let currentOrgId: string | null = null;
 /** Bumped whenever the signed-in user changes or data is cleared. */
 let identityGeneration = 0;
@@ -130,6 +139,7 @@ export function getOfflineSnapshot(): OfflineSnapshot {
 
 /** Called by RequireAuth on every observed session identity. */
 export function setOfflineUser(userId: string | null): void {
+  identityObserved = true;
   if (userId === currentUserId) return;
   identityGeneration += 1;
   currentUserId = userId;

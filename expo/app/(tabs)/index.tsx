@@ -10,6 +10,7 @@ import {
   useMadrastiColors,
   useMadrastiStyles,
 } from "@/components/madrasti/ui";
+import { WelcomeMosaic } from "@/components/madrasti/mosaic-welcome";
 import {
   fetchSections,
   fetchSubjects,
@@ -75,21 +76,16 @@ export default function DashboardScreen() {
   return (
     <Screen locale={locale} title={t(locale, "dashboard")}>
       {/* Register cover: the school's name on paper, stamped if suspended. */}
-      <Card>
-        <Text style={[styles.muted, dir.align]}>
-          {t(locale, "welcome")}
-          {ctx?.account?.display_name ? `، ${ctx.account.display_name}` : ""}
-        </Text>
-        <Text
-          style={[
-            { color: colors.ink, fontSize: 24, lineHeight: 38, fontWeight: "800" },
-            dir.align,
-          ]}
-          accessibilityRole="header"
-        >
-          {locale === "ar" ? org.name : (org.name_en ?? org.name)}
-        </Text>
-        {org.status !== "active" ? (
+      {/* Welcome sheet: دفتر greets the person, the organization name
+          assembles as mosaic, then their day follows below. */}
+      <WelcomeMosaic
+        locale={locale}
+        orgName={locale === "ar" ? org.name : (org.name_en ?? org.name)}
+        greeting={`${t(locale, "welcome")}${ctx?.account?.display_name ? `، ${ctx.account.display_name}` : ""}`}
+        hint={t(locale, "welcomeHint")}
+      />
+      {org.status !== "active" ? (
+        <Card>
           <Text
             style={[
               {
@@ -108,10 +104,16 @@ export default function DashboardScreen() {
           >
             {t(locale, "suspended")}
           </Text>
-        ) : null}
-      </Card>
+        </Card>
+      ) : null}
 
-      {state.loading ? <StateView locale={locale} kind="loading" /> : null}
+      {state.loading ? (
+        <StateView
+          locale={locale}
+          kind="loading"
+          orgName={org ? (locale === "ar" ? org.name : (org.name_en ?? org.name)) : undefined}
+        />
+      ) : null}
       {state.error ? <StateView locale={locale} kind="error" onRetry={state.reload} /> : null}
 
       {state.data ? (

@@ -73,7 +73,18 @@ const fake = vi.hoisted(() => {
           })),
         );
       case "finance_summary":
-        return ok({ billed: 0, collected: 0, outstanding: 0 });
+        // Real FinanceSummary shape for an empty organization.
+        return ok({
+          currency_code: "SDG",
+          invoiced_total: 0,
+          collected_total: 0,
+          outstanding_total: 0,
+          discount_total: 0,
+          invoice_count: 0,
+          paid_count: 0,
+          overdue_total: 0,
+          overdue_students: 0,
+        });
       case "platform_dashboard_stats":
       case "platform_organization_summary":
       case "advanced_report":

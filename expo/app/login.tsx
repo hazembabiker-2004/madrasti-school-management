@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { DaftarMascot } from "@/components/madrasti/mosaic-welcome";
 import { PublicPageLinks } from "@/components/madrasti/public-pages";
 import {
   Btn,
@@ -102,9 +103,7 @@ export default function LoginScreen() {
   return (
     <SafeAreaView style={[styles.safe, { direction: dir.direction }]}>
       <View style={styles.cover}>
-        <Text style={styles.mark} accessibilityElementsHidden>
-          م
-        </Text>
+        <DaftarMascot size={84} />
         <Text style={[styles.appName, dir.align]} accessibilityRole="header">
           {t(locale, "appName")}
         </Text>
@@ -193,20 +192,6 @@ function makeStyles(colors: MadrastiColors) {
       borderBottomColor: colors.primary,
       paddingBottom: 16,
       gap: 8,
-    },
-    mark: {
-      color: colors.stamp,
-      borderWidth: 2,
-      borderColor: colors.stamp,
-      borderRadius: 4,
-      alignSelf: "flex-start",
-      paddingHorizontal: 10,
-      paddingVertical: 2,
-      fontSize: 22,
-      lineHeight: 34,
-      fontWeight: "900",
-      fontFamily: fontFamily.bold,
-      overflow: "hidden",
     },
     appName: {
       color: colors.ink,
