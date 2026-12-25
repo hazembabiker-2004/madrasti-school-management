@@ -15,9 +15,18 @@ export function useAsync<T>(load: () => Promise<T>, deps: readonly unknown[]): A
   const [tick, setTick] = useState(0);
   const loadRef = useRef(load);
   loadRef.current = load;
+  const depsRef = useRef(deps);
 
   useEffect(() => {
     let alive = true;
+    // When the identity of the data changes (e.g. organization switch),
+    // the previous data is cleared immediately instead of being shown
+    // under the new identity while loading. A plain reload keeps it.
+    const depsChanged =
+      depsRef.current.length !== deps.length ||
+      depsRef.current.some((dep, index) => dep !== deps[index]);
+    depsRef.current = deps;
+    if (depsChanged) setData(null);
     setLoading(true);
     setError(false);
     loadRef

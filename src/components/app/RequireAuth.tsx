@@ -5,6 +5,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { LoadingState } from "@/components/app/states";
 import { supabase } from "@/integrations/supabase/client";
 import { createGenerationGuard, sessionIdentityTracker } from "@/lib/auth-flow";
+import { setOfflineUser } from "@/lib/offline";
 
 function cacheHasData(queryClient: QueryClient): boolean {
   return (
@@ -31,6 +32,10 @@ export function RequireAuth({ children }: { children: ReactNode }) {
       // The tracker lives outside this component, so a first mount after
       // an identity swap in another tab still compares against account A.
       const clear = sessionIdentityTracker.observe(userId, cacheHasData(queryClient));
+      // Offline layer follows the same identity: a new user purges
+      // the previous person's on-device cache/queue, sign-out purges
+      // everything, and reads/queueing stay disabled until known.
+      setOfflineUser(userId);
       if (!userId || clear) {
         // Hide the previous account's screens immediately, before the
         // async cancellation below gives them another frame on screen.

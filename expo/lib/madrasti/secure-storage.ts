@@ -27,6 +27,13 @@ export type KeyValueStore = {
   getItem: (key: string) => Promise<string | null>;
   setItem: (key: string, value: string) => Promise<void>;
   removeItem: (key: string) => Promise<void>;
+  /**
+   * Enumerate every key (AsyncStorage.getAllKeys). Optional: the offline
+   * layer uses it so sign-out clearing and size caps see the real keys
+   * even when a bookkeeping index is corrupt; without it, clearing falls
+   * back to the indexes.
+   */
+  getAllKeys?: () => Promise<readonly string[]>;
 };
 
 const CHUNK = 1800;

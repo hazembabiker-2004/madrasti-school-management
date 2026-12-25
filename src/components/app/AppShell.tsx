@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
   Award,
@@ -35,10 +36,14 @@ import { useTranslation } from "react-i18next";
 import { Brand } from "@/components/app/Brand";
 import { CommandSearch } from "@/components/app/CommandSearch";
 import { NotificationCenter } from "@/components/app/NotificationCenter";
+import { SyncBanner, SyncPill } from "@/components/app/SyncStatus";
 import { PrintFooter, PrintHeader } from "@/components/app/print";
 import { OrgSwitcher } from "@/components/org/OrgSwitcher";
+import { ConfirmAction } from "@/components/org/shared";
 import { Button } from "@/components/ui/button";
 import { useCurrentOrg } from "@/lib/current-org";
+import { offlineWorkCount, setOfflineOrg } from "@/lib/offline";
+import { flushOfflineQueue, setSyncInvalidator, startOfflineSync } from "@/lib/offline-sync";
 import { orgName, usePrefs } from "@/lib/prefs";
 import { hasPlatformPerm, PLATFORM_PERMS } from "@/lib/platform";
 import { useCtx, useSignOut } from "@/lib/session";
@@ -128,8 +133,38 @@ export function AppShell({
   const pathname = typeof routerPathname === "string" ? routerPathname : "";
   const { lang, theme, setLang, setTheme } = usePrefs();
   const signOut = useSignOut();
+  // Signing out purges unsent on-device work: warn with the real
+  // count (all organizations) instead of deleting it silently.
+  const [signOutConfirm, setSignOutConfirm] = useState<number | null>(null);
+  const requestSignOut = () => {
+    const pending = offlineWorkCount();
+    if (pending > 0) setSignOutConfirm(pending);
+    else void signOut();
+  };
   const ctx = useCtx();
   const { membership } = useCurrentOrg();
+  const queryClient = useQueryClient();
+
+  // Offline layer: the queue/cache follow the current organization,
+  // the flush driver runs while the shell is mounted (online event +
+  // periodic attempt), and a flushed attendance entry refreshes the
+  // attendance screens.
+  useEffect(() => {
+    setOfflineOrg(membership?.organization_id ?? null);
+    // Entries queued under this organization flush as soon as it
+    // becomes current again, not only on the periodic attempt.
+    void flushOfflineQueue();
+  }, [membership?.organization_id]);
+  useEffect(() => {
+    setSyncInvalidator((orgId) => {
+      void queryClient.invalidateQueries({ queryKey: ["org", orgId, "attendance"] });
+    });
+    const stop = startOfflineSync();
+    return () => {
+      stop();
+      setSyncInvalidator(null);
+    };
+  }, [queryClient]);
   const perms = ctx.data?.platform_permissions;
   const issuedBy = ctx.data?.account?.display_name ?? ctx.data?.account?.email ?? undefined;
   const onPlatformSurface =
@@ -355,6 +390,7 @@ export function AppShell({
           </Button>
           <CommandSearch disabled={drawerOpen} />
           <div className="ms-auto flex shrink-0 items-center gap-0.5 sm:gap-1">
+            <SyncPill />
             <NotificationCenter />
             <Button
               variant="ghost"
@@ -382,7 +418,7 @@ export function AppShell({
             <Button
               variant="outline"
               size="sm"
-              onClick={() => void signOut()}
+              onClick={requestSignOut}
               className="min-h-11 min-w-11 px-2.5 sm:px-3"
             >
               <LogOut className="size-4 rtl:-scale-x-100" aria-hidden />
@@ -390,6 +426,7 @@ export function AppShell({
             </Button>
           </div>
         </header>
+        <SyncBanner />
 
         <main
           id="main-content"
@@ -461,6 +498,19 @@ export function AppShell({
           </li>
         </ul>
       </nav>
+      <ConfirmAction
+        open={signOutConfirm !== null}
+        onOpenChange={(open) => {
+          if (!open) setSignOutConfirm(null);
+        }}
+        title={t("common.signOut")}
+        body={t("offline.signOutPending", { count: signOutConfirm ?? 0 })}
+        confirmLabel={t("common.signOut")}
+        onConfirm={() => {
+          setSignOutConfirm(null);
+          void signOut();
+        }}
+      />
     </div>
   );
 }

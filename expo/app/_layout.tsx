@@ -10,6 +10,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { useMadrastiColors } from "@/components/madrasti/ui";
 import { DirectionProvider, resolveDirection } from "@/lib/madrasti/direction";
+import { OfflineBanner } from "@/lib/madrasti/offline-banner";
 import { SessionProvider, useSession } from "@/lib/madrasti/session";
 import { ReduceMotionSync } from "@/lib/motion";
 
@@ -51,21 +52,28 @@ function RootStack() {
   const dir = resolveDirection(locale);
   return (
     <DirectionProvider locale={locale}>
-      <Stack
-        screenOptions={{
-          headerShown: false,
-          contentStyle: { backgroundColor: colors.bg, direction: dir.direction },
-          headerStyle: { backgroundColor: colors.card },
-          headerTintColor: colors.ink,
-        }}
-      >
-        <Stack.Screen name="index" />
-        <Stack.Screen name="login" />
-        <Stack.Screen name="set-password" />
-        <Stack.Screen name="(tabs)" />
-        <Stack.Screen name="search" options={{ headerShown: true, title: "" }} />
-        <Stack.Screen name="invoices" options={{ headerShown: true, title: "" }} />
-      </Stack>
+      <View style={{ flex: 1, backgroundColor: colors.bg }}>
+        {/* The connection strip owns the top safe-area inset for every
+            screen; Screen (components/madrasti/ui) therefore adds none. */}
+        <OfflineBanner locale={locale} />
+        <View style={{ flex: 1 }}>
+          <Stack
+            screenOptions={{
+              headerShown: false,
+              contentStyle: { backgroundColor: colors.bg, direction: dir.direction },
+              headerStyle: { backgroundColor: colors.card },
+              headerTintColor: colors.ink,
+            }}
+          >
+            <Stack.Screen name="index" />
+            <Stack.Screen name="login" />
+            <Stack.Screen name="set-password" />
+            <Stack.Screen name="(tabs)" />
+            <Stack.Screen name="search" options={{ headerShown: true, title: "" }} />
+            <Stack.Screen name="invoices" options={{ headerShown: true, title: "" }} />
+          </Stack>
+        </View>
+      </View>
     </DirectionProvider>
   );
 }

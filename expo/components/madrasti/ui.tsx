@@ -136,7 +136,12 @@ export function Screen({
   }, [entrance]);
   return (
     <DirectionProvider locale={locale}>
-      <SafeAreaView style={[styles.safe, { direction: dir.direction }]} edges={["top"]}>
+      {/* No top edge: the offline banner in the root layout already
+          consumes the top safe-area inset above every screen. */}
+      <SafeAreaView
+        style={[styles.safe, { direction: dir.direction }]}
+        edges={["bottom", "left", "right"]}
+      >
         <View style={[styles.header, dir.row]}>
           <Text style={[styles.title, dir.align]} accessibilityRole="header">
             {title}

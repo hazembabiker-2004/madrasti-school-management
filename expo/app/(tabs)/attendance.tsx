@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 
 import {
@@ -13,10 +13,11 @@ import {
   useMadrastiStyles,
 } from "@/components/madrasti/ui";
 import {
-  closeRegister,
   fetchSections,
   fetchStudentNames,
   openRegister,
+  saveAndCloseRegister,
+  SaveDoneCloseFailedError,
   saveRegister,
 } from "@/lib/madrasti/api";
 import { t } from "@/lib/madrasti/i18n";
@@ -31,6 +32,7 @@ import {
   type AttendanceStatus,
   type Mark,
 } from "@/lib/madrasti/logic";
+import { isNetworkError, QueueFullError, ScopeChangedError } from "@/lib/madrasti/offline-core";
 import { useSession } from "@/lib/madrasti/session";
 import { useAsync } from "@/lib/madrasti/use-async";
 
@@ -54,6 +56,22 @@ export default function AttendanceScreen() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const date = todayIso();
+  // Switching organization must never carry the previous organization's
+  // register (session, marks, section) into the new one's screen, where
+  // a save would queue it under the wrong scope. Reset everything and
+  // invalidate any open/save still in flight for the old organization.
+  const orgRef = useRef(orgId);
+  useEffect(() => {
+    if (orgRef.current === orgId) return;
+    orgRef.current = orgId;
+    setSectionId("");
+    setMarks([]);
+    setNames(new Map());
+    setSessionId(null);
+    setSessionStatus("");
+    setNotice(null);
+    setBusy(false);
+  }, [orgId]);
 
   const sections = useAsync(async () => (orgId ? fetchSections(orgId) : []), [orgId]);
 
@@ -67,14 +85,23 @@ export default function AttendanceScreen() {
 
   async function open() {
     if (!orgId || !sectionId || busy) return;
+    const forOrg = orgId;
+    const forSection = sectionId;
     setBusy(true);
     setNotice(null);
     try {
       const [register, studentNames] = await Promise.all([
-        openRegister(orgId, sectionId, date),
-        fetchStudentNames(orgId),
+        openRegister(forOrg, forSection, date),
+        // Names are display only: a network failure here must not block
+        // a cached register from opening offline.
+        fetchStudentNames(forOrg).catch((err: unknown) => {
+          if (isNetworkError(err)) return new Map<string, string>();
+          throw err;
+        }),
       ]);
+      if (orgRef.current !== forOrg) return;
       setNames(studentNames);
+      if (register.stale) setNotice(t(locale, "connStale"));
       setSessionId(register.session?.id ?? null);
       setSessionStatus(register.session?.status ?? "open");
       setMarks(
@@ -84,28 +111,59 @@ export default function AttendanceScreen() {
           minutesLate: record.minutes_late ? String(record.minutes_late) : "",
         })),
       );
-    } catch {
-      setNotice(t(locale, "error"));
+    } catch (err) {
+      if (orgRef.current !== forOrg) return;
+      // A register never opened online cannot be invented offline: its
+      // session is the server's authority. Say exactly that.
+      setNotice(t(locale, isNetworkError(err) ? "offlineOpenFailed" : "error"));
     } finally {
-      setBusy(false);
+      if (orgRef.current === forOrg) setBusy(false);
     }
   }
 
   async function save(close: boolean) {
-    if (!sessionId || busy) return;
+    if (!sessionId || !orgId || busy) return;
+    const forOrg = orgId;
+    const forSession = sessionId;
     setBusy(true);
     setNotice(null);
     try {
-      await saveRegister(sessionId, marks);
       if (close) {
-        await closeRegister(sessionId);
-        setSessionStatus("closed");
+        // Atomic save+close: both queue or neither does, and a partial
+        // outcome (marks saved, close not queued) is said plainly.
+        const outcome = await saveAndCloseRegister(forOrg, forSession, marks);
+        if (orgRef.current !== forOrg) return;
+        if (outcome.partial) {
+          setNotice(t(locale, "savedCloseNotQueued"));
+        } else {
+          setSessionStatus("closed");
+          setNotice(t(locale, outcome.queued ? "savedLocally" : "saved"));
+        }
+      } else {
+        const saved = await saveRegister(forOrg, forSession, marks);
+        if (orgRef.current !== forOrg) return;
+        // Offline is not an error: the كشف is stored on the device and
+        // syncs when the connection returns.
+        setNotice(t(locale, saved.queued ? "savedLocally" : "saved"));
       }
-      setNotice(t(locale, "saved"));
-    } catch {
-      setNotice(t(locale, "error"));
+    } catch (err) {
+      if (orgRef.current !== forOrg) return;
+      setNotice(
+        t(
+          locale,
+          err instanceof SaveDoneCloseFailedError
+            ? "savedCloseFailed"
+            : err instanceof ScopeChangedError
+              ? "scopeChanged"
+              : err instanceof QueueFullError
+                ? close
+                  ? "queueFullNothingSaved"
+                  : "queueFull"
+                : "error",
+        ),
+      );
     } finally {
-      setBusy(false);
+      if (orgRef.current === forOrg) setBusy(false);
     }
   }
 

@@ -10,33 +10,40 @@ import type {
   ScoreDraft,
   ScoreStatus,
 } from "@/lib/grades";
+import { offlineRead, READ_TTL_MS } from "@/lib/offline";
 import { fetchAllRows } from "@/lib/pagination";
 import { unwrap } from "@/lib/session";
 
 export function assessmentsOptions(orgId: string, sectionId: string, termId: string) {
   return queryOptions({
     queryKey: ["org", orgId, "grades", "assessments", sectionId, termId],
-    queryFn: async () => {
-      const rows = await fetchAllRows<GradeAssessment>((from, to) => {
-        let query = db
-          .from("grade_assessments")
-          .select(
-            "id,organization_id,branch_id,class_section_id,subject_id,academic_year_id,academic_term_id,teacher_staff_id,title,kind,max_score,weight,assessment_date,status,created_at",
-          )
-          .eq("organization_id", orgId)
-          .order("assessment_date", { ascending: false })
-          .order("id", { ascending: false });
-        if (sectionId) query = query.eq("class_section_id", sectionId);
-        if (termId) query = query.eq("academic_term_id", termId);
-        return query.range(from, to);
-      });
-      // numeric columns may arrive as strings from PostgREST.
-      return rows.map((row) => ({
-        ...row,
-        max_score: Number(row.max_score),
-        weight: Number(row.weight),
-      }));
-    },
+    queryFn: () =>
+      offlineRead(
+        orgId,
+        `grades:assessments:${sectionId}:${termId}`,
+        READ_TTL_MS.grades,
+        async () => {
+          const rows = await fetchAllRows<GradeAssessment>((from, to) => {
+            let query = db
+              .from("grade_assessments")
+              .select(
+                "id,organization_id,branch_id,class_section_id,subject_id,academic_year_id,academic_term_id,teacher_staff_id,title,kind,max_score,weight,assessment_date,status,created_at",
+              )
+              .eq("organization_id", orgId)
+              .order("assessment_date", { ascending: false })
+              .order("id", { ascending: false });
+            if (sectionId) query = query.eq("class_section_id", sectionId);
+            if (termId) query = query.eq("academic_term_id", termId);
+            return query.range(from, to);
+          });
+          // numeric columns may arrive as strings from PostgREST.
+          return rows.map((row) => ({
+            ...row,
+            max_score: Number(row.max_score),
+            weight: Number(row.weight),
+          }));
+        },
+      ),
     enabled: Boolean(sectionId),
     staleTime: 10_000,
   });
@@ -45,23 +52,31 @@ export function assessmentsOptions(orgId: string, sectionId: string, termId: str
 export function scoresOptions(orgId: string, assessmentId: string | null) {
   return queryOptions({
     queryKey: ["org", orgId, "grades", "scores", assessmentId],
-    queryFn: async () => {
-      const rows = await fetchAllRows<GradeScore>((from, to) =>
-        db
-          .from("grade_scores")
-          .select(
-            "id,organization_id,assessment_id,student_id,enrollment_id,status,score,note,marked_by,marked_at",
-          )
-          .eq("organization_id", orgId)
-          .eq("assessment_id", assessmentId ?? "")
-          .order("id")
-          .range(from, to),
-      );
-      return rows.map((row) => ({
-        ...row,
-        score: row.score === null ? null : Number(row.score),
-      }));
-    },
+    queryFn: () =>
+      offlineRead(
+        orgId,
+        `grades:scores:${assessmentId ?? ""}`,
+        READ_TTL_MS.grades,
+        async () => {
+          const rows = await fetchAllRows<GradeScore>((from, to) =>
+            db
+              .from("grade_scores")
+              .select(
+                "id,organization_id,assessment_id,student_id,enrollment_id,status,score,note,marked_by,marked_at",
+              )
+              .eq("organization_id", orgId)
+              .eq("assessment_id", assessmentId ?? "")
+              .order("id")
+              .range(from, to),
+          );
+          return rows.map((row) => ({
+            ...row,
+            score: row.score === null ? null : Number(row.score),
+          }));
+        },
+        // Free-text score notes do not rest on the device.
+        (rows) => rows.map((row) => ({ ...row, note: null })),
+      ),
     enabled: Boolean(assessmentId),
     staleTime: 10_000,
   });
@@ -70,27 +85,28 @@ export function scoresOptions(orgId: string, assessmentId: string | null) {
 export function resultsOptions(orgId: string, sectionId: string, termId: string) {
   return queryOptions({
     queryKey: ["org", orgId, "grades", "results", sectionId, termId],
-    queryFn: async () => {
-      // Set-returning RPC: page past the PostgREST 1000-row cap over the
-      // group-by key (student_id, subject_id), or results silently
-      // truncate in a large section (SUPA-G4-06).
-      const rows = await fetchAllRows<GradeResultRow>((from, to) =>
-        db
-          .rpc<GradeResultRow[]>("grade_results", {
-            _org: orgId,
-            _section: sectionId,
-            _term: termId,
-          })
-          .order("student_id", { ascending: true })
-          .order("subject_id", { ascending: true })
-          .range(from, to),
-      );
-      return rows.map((row) => ({
-        ...row,
-        percent: row.percent === null ? null : Number(row.percent),
-        total_weight: Number(row.total_weight),
-      }));
-    },
+    queryFn: () =>
+      offlineRead(orgId, `grades:results:${sectionId}:${termId}`, READ_TTL_MS.grades, async () => {
+        // Set-returning RPC: page past the PostgREST 1000-row cap over the
+        // group-by key (student_id, subject_id), or results silently
+        // truncate in a large section (SUPA-G4-06).
+        const rows = await fetchAllRows<GradeResultRow>((from, to) =>
+          db
+            .rpc<GradeResultRow[]>("grade_results", {
+              _org: orgId,
+              _section: sectionId,
+              _term: termId,
+            })
+            .order("student_id", { ascending: true })
+            .order("subject_id", { ascending: true })
+            .range(from, to),
+        );
+        return rows.map((row) => ({
+          ...row,
+          percent: row.percent === null ? null : Number(row.percent),
+          total_weight: Number(row.total_weight),
+        }));
+      }),
     enabled: Boolean(sectionId && termId),
     staleTime: 30_000,
   });

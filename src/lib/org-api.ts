@@ -3,6 +3,7 @@ import { queryOptions } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 import type { BranchInput, DepartmentInput, OrgProfileInput, OrgSettingsInput } from "@/lib/org";
+import { offlineRead, READ_TTL_MS } from "@/lib/offline";
 import { fetchAllRows } from "@/lib/pagination";
 import { unwrap } from "@/lib/session";
 
@@ -32,20 +33,42 @@ function expectRow<T>(rows: T[] | null): T {
 export function orgProfileOptions(orgId: string) {
   return queryOptions({
     queryKey: ["org", orgId, "profile"],
-    queryFn: async () => {
-      const [org, settings] = await Promise.all([
-        supabase.from("organizations").select(ORGANIZATION_COLUMNS).eq("id", orgId).maybeSingle(),
-        supabase
-          .from("organization_settings")
-          .select(ORGANIZATION_SETTINGS_COLUMNS)
-          .eq("organization_id", orgId)
-          .maybeSingle(),
-      ]);
-      return {
-        organization: unwrap(org) as Organization | null,
-        settings: unwrap(settings) as OrganizationSettings | null,
-      };
-    },
+    queryFn: () =>
+      offlineRead(
+        orgId,
+        "dashboard:profile",
+        READ_TTL_MS.dashboard,
+        async () => {
+          const [org, settings] = await Promise.all([
+            supabase
+              .from("organizations")
+              .select(ORGANIZATION_COLUMNS)
+              .eq("id", orgId)
+              .maybeSingle(),
+            supabase
+              .from("organization_settings")
+              .select(ORGANIZATION_SETTINGS_COLUMNS)
+              .eq("organization_id", orgId)
+              .maybeSingle(),
+          ]);
+          return {
+            organization: unwrap(org) as Organization | null,
+            settings: unwrap(settings) as OrganizationSettings | null,
+          };
+        },
+        // Contact details/address do not rest on the device.
+        (profile) => ({
+          ...profile,
+          organization: profile.organization
+            ? {
+                ...profile.organization,
+                contact_email: null,
+                contact_phone: null,
+                address: null,
+              }
+            : null,
+        }),
+      ),
     staleTime: 30_000,
   });
 }
@@ -53,16 +76,24 @@ export function orgProfileOptions(orgId: string) {
 export function branchesOptions(orgId: string) {
   return queryOptions({
     queryKey: ["org", orgId, "branches"],
-    queryFn: async () =>
-      fetchAllRows<Branch>((from, to) =>
-        supabase
-          .from("branches")
-          .select(BRANCH_COLUMNS)
-          .eq("organization_id", orgId)
-          .order("created_at", { ascending: true })
-          .order("id", { ascending: true })
-          .range(from, to),
-      ) as Promise<Branch[]>,
+    queryFn: () =>
+      offlineRead(
+        orgId,
+        "dashboard:branches",
+        READ_TTL_MS.dashboard,
+        () =>
+          fetchAllRows<Branch>((from, to) =>
+            supabase
+              .from("branches")
+              .select(BRANCH_COLUMNS)
+              .eq("organization_id", orgId)
+              .order("created_at", { ascending: true })
+              .order("id", { ascending: true })
+              .range(from, to),
+          ) as Promise<Branch[]>,
+        // Branch contact details/address do not rest on the device.
+        (rows) => rows.map((row) => ({ ...row, phone: null, email: null, address: null })),
+      ),
     staleTime: 30_000,
   });
 }
@@ -70,16 +101,22 @@ export function branchesOptions(orgId: string) {
 export function departmentsOptions(orgId: string) {
   return queryOptions({
     queryKey: ["org", orgId, "departments"],
-    queryFn: async () =>
-      fetchAllRows<Department>((from, to) =>
-        supabase
-          .from("departments")
-          .select(DEPARTMENT_COLUMNS)
-          .eq("organization_id", orgId)
-          .order("created_at", { ascending: true })
-          .order("id", { ascending: true })
-          .range(from, to),
-      ) as Promise<Department[]>,
+    queryFn: () =>
+      offlineRead(
+        orgId,
+        "dashboard:departments",
+        READ_TTL_MS.dashboard,
+        () =>
+          fetchAllRows<Department>((from, to) =>
+            supabase
+              .from("departments")
+              .select(DEPARTMENT_COLUMNS)
+              .eq("organization_id", orgId)
+              .order("created_at", { ascending: true })
+              .order("id", { ascending: true })
+              .range(from, to),
+          ) as Promise<Department[]>,
+      ),
     staleTime: 30_000,
   });
 }
