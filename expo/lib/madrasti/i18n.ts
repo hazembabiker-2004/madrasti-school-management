@@ -96,6 +96,12 @@ const ar = {
     "حُفظت العلامات، لكن الإغلاق لم يُحفظ لأن الطابور ممتلئ. أغلق السجل بعد المزامنة.",
   savedCloseFailed: "حُفظت العلامات، لكن إغلاق السجل فشل. حاول الإغلاق مرة أخرى.",
   scopeChanged: "تغيّر المستخدم أو المؤسسة؛ أعد فتح السجل قبل الحفظ.",
+  connIntegrityEmulator:
+    "تنبيه بيئة: يعمل التطبيق على محاكي لا جهاز حقيقي. يمكنك المتابعة، لكن لا تعتمد عليه لبيانات مدرسة حقيقية.",
+  connIntegrityDev:
+    "تنبيه بيئة: هذه نسخة تطوير. يمكنك المتابعة، لكن لا تعتمد عليها لبيانات مدرسة حقيقية.",
+  connIntegrityStoreClient:
+    "تنبيه بيئة: يعمل التطبيق داخل Expo Go أو عميل تطوير، لا النسخة الرسمية. يمكنك المتابعة، لكن لا تعتمد عليه لبيانات مدرسة حقيقية.",
   connCorrupt: "{count} عملية تالفة محفوظة على الجهاز ولم تُرسل",
   discardCorrupt: "حذف العمليات التالفة",
   discardStuck: "حذف العمليات العالقة",
@@ -347,6 +353,12 @@ const en: Record<MessageKey, string> = {
     "The marks were saved, but the close was not queued because the queue is full. Close the register after syncing.",
   savedCloseFailed: "The marks were saved, but closing the register failed. Try closing again.",
   scopeChanged: "The user or organization changed; reopen the register before saving.",
+  connIntegrityEmulator:
+    "Environment notice: the app is running on an emulator, not a real device. You can continue, but do not rely on it for real school data.",
+  connIntegrityDev:
+    "Environment notice: this is a development build. You can continue, but do not rely on it for real school data.",
+  connIntegrityStoreClient:
+    "Environment notice: the app is running inside Expo Go or a dev client, not the official build. You can continue, but do not rely on it for real school data.",
   connCorrupt: "{count} corrupt operation(s) kept on this device and not sent",
   discardCorrupt: "Discard corrupt operations",
   discardStuck: "Discard stuck operations",

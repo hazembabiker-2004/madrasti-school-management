@@ -1,5 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { Session } from "@supabase/supabase-js";
+import * as Crypto from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
 import {
   createContext,
@@ -16,6 +17,7 @@ import { AppState, Platform } from "react-native";
 import { claimInvitations, fetchContext, fetchPermissions, type Ctx, type Membership } from "./api";
 import { applyDocumentLocale } from "./document-locale";
 import { DirectionProvider } from "./direction";
+import { createEncryptedStore, loadOrCreateEncryptionKey } from "./encrypted-store";
 import { can as canPerm, type Locale, type PermRow } from "./logic";
 import { NO_ORG, withTimeout } from "./offline-core";
 import {
@@ -26,23 +28,58 @@ import {
   noteNetworkSuccess,
   setOfflineScope,
 } from "./offline-store";
+import type { KeyValueStore } from "./secure-storage";
 import { isConfigured, supabase } from "./supabase";
 
 const ORG_KEY = "madrasti.org";
 const LOCALE_KEY = "madrasti.locale";
 
 // Durable offline storage: cached reads and the write queue live in
-// AsyncStorage (display data and pending operations only — the session
-// itself stays in secure storage). Injected here, before any screen can
-// call the API, so offline-store stays loadable without native modules.
-initOfflineStore({
-  getItem: (key) => AsyncStorage.getItem(key),
-  setItem: (key, value) => AsyncStorage.setItem(key, value),
-  removeItem: (key) => AsyncStorage.removeItem(key),
-  // Real key enumeration: sign-out clearing and device size caps must
-  // see the actual keys even if a bookkeeping index is corrupt.
-  getAllKeys: () => AsyncStorage.getAllKeys(),
-});
+// AsyncStorage, encrypted at rest (XChaCha20-Poly1305, see
+// encrypted-store.ts; the session itself stays in secure storage as
+// before). The random device key is kept apart from the ciphertexts:
+// in SecureStore (Keychain/Keystore) on native. Web has no SecureStore,
+// so there the key sits in localStorage — AsyncStorage's web backend —
+// under its own separate key name; that hides data from casual storage
+// inspection but is NOT protection against XSS, and encrypted-store.ts
+// documents the difference honestly. Legacy plaintext values migrate to
+// ciphertext on first read; tampered values surface through the offline
+// layer's existing visible-corruption quarantine, never silently.
+// Injected here, before any screen can call the API, so offline-store
+// stays loadable without native modules.
+const encryptionKeyStore: KeyValueStore =
+  Platform.OS === "web"
+    ? {
+        getItem: (key) => AsyncStorage.getItem(key),
+        setItem: (key, value) => AsyncStorage.setItem(key, value),
+        removeItem: (key) => AsyncStorage.removeItem(key),
+      }
+    : {
+        getItem: (key) => SecureStore.getItemAsync(key),
+        setItem: (key, value) => SecureStore.setItemAsync(key, value),
+        removeItem: (key) => SecureStore.deleteItemAsync(key),
+      };
+
+initOfflineStore(
+  createEncryptedStore(
+    {
+      getItem: (key) => AsyncStorage.getItem(key),
+      setItem: (key, value) => AsyncStorage.setItem(key, value),
+      removeItem: (key) => AsyncStorage.removeItem(key),
+      // Real key enumeration: sign-out clearing and device size caps must
+      // see the actual keys even if a bookkeeping index is corrupt.
+      // Encryption changes values only; keys pass through unchanged.
+      getAllKeys: () => AsyncStorage.getAllKeys(),
+    },
+    {
+      loadKey: () =>
+        loadOrCreateEncryptionKey(encryptionKeyStore, (byteCount) =>
+          Crypto.getRandomBytesAsync(byteCount),
+        ),
+      randomBytes: (byteCount) => Crypto.getRandomBytesAsync(byteCount),
+    },
+  ),
+);
 
 // Queue replay triggers beyond the store's periodic timer: returning to
 // the foreground is the classic "connection is back" moment on a phone
