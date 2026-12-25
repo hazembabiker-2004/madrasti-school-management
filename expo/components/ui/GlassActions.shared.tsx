@@ -20,6 +20,8 @@ export type GlassActionsProps = {
   /** The closed button's symbol; it turns into a close mark while open. */
   icon?: SymbolViewProps["name"];
   accessibilityLabel?: string;
+  /** Screen-reader label while open; Arabic-first default. */
+  closeLabel?: string;
   /** Which way the actions grow out of the button. */
   direction?: "left" | "right" | "up" | "down";
   /** Symbol color; on Liquid Glass the system picks a legible one when unset. */
@@ -42,7 +44,8 @@ const plusIcon: SymbolViewProps["name"] = { ios: "plus", android: "add", web: "a
 export function GlassActionsFallback({
   actions,
   icon = plusIcon,
-  accessibilityLabel = "More actions",
+  accessibilityLabel = "خيارات إضافية",
+  closeLabel = "إغلاق",
   direction = "left",
   color,
 }: GlassActionsProps) {
@@ -78,7 +81,7 @@ export function GlassActionsFallback({
       <Animated.View layout={LinearTransition.springify().dampingRatio(1)}>
         {cell(
           open ? closeIcon : icon,
-          open ? "Close" : accessibilityLabel,
+          open ? closeLabel : accessibilityLabel,
           () => {
             tick();
             setOpen((v) => !v);

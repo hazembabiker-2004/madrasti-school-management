@@ -47,6 +47,10 @@ export type ExpandCardProps = {
   /** The story below the face, shown once the card has grown to full screen. */
   children: ReactNode;
   accessibilityLabel: string;
+  /** Screen-reader label for the story's close button; Arabic-first default. */
+  closeLabel?: string;
+  /** Screen-reader hint on the card itself; Arabic-first default. */
+  openHint?: string;
   /** Size and corner of the card in the feed, e.g. `{ height: 420 }`. */
   style?: StyleProp<ViewStyle>;
   onOpen?: () => void;
@@ -60,6 +64,7 @@ type Story = {
   body: ReactNode;
   frame: Frame;
   corner: number;
+  closeLabel: string;
   onClose?: () => void;
 };
 type Host = { shownId: number | null; open: (story: Story) => void };
@@ -119,6 +124,8 @@ export function ExpandCard({
   face,
   children,
   accessibilityLabel,
+  closeLabel = "إغلاق",
+  openHint = "يفتح القصة كاملة",
   style,
   onOpen,
   onClose,
@@ -140,7 +147,7 @@ export function ExpandCard({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel}
-        accessibilityHint="Opens the full story"
+        accessibilityHint={openHint}
         onPressIn={() => {
           press.value = withSpring(0.97, PRESS);
         }}
@@ -156,6 +163,7 @@ export function ExpandCard({
               body: children,
               frame: { x, y, width, height },
               corner,
+              closeLabel,
               onClose,
             });
           })
@@ -330,7 +338,7 @@ function StoryOverlay({ story, onShown, onClosed }: OverlayProps) {
         <Animated.View style={[styles.close, { top: insets.top + 4 }, closeStyle]}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Close"
+            accessibilityLabel={story.closeLabel}
             hitSlop={10}
             onPress={closeFromJS}
             style={styles.closeHit}
