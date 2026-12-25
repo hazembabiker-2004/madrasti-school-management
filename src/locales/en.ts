@@ -1882,6 +1882,37 @@ export const en = {
       androidPreparing: "In preparation",
       androidPreparingHint:
         "The direct download link is not published yet; the download button will appear here once a verified package is ready. Until then, you can install the web version from your browser using the steps below.",
+      variantLiteName: "Madrasti Lite (older phones)",
+      variantModernName: "Madrasti (modern phones)",
+      variantSystem: "Your system",
+      variantFeatures: "Difference",
+      variantLiteFeatures: "Lighter effects — every feature, with no less security",
+      variantModernFeatures: "The full experience, with full effects",
+      variantSize: "Size",
+      variantVersion: "Version",
+      variantSha256: "File SHA-256 fingerprint",
+      variantCertSha256: "Signing certificate SHA-256 fingerprint",
+      variantComparison: "Comparing the two versions",
+      variantSystemFrom: "Android {{version}} or newer",
+      variantLiteSystemHint: "or a slow phone or one low on storage",
+      variantSizeUnit: "MiB",
+      variantLargerNote:
+        "The lite version may look larger than the modern one, and that is not a mistake: it carries libraries for two architectures (32-bit and 64-bit phones) so it runs on older phones, while the modern one targets a single architecture.",
+      variantChooseHint:
+        "Don't know your Android version? Open Settings, then About phone, then Android version. If in doubt, choose the lite version; it also runs on modern phones, with lighter effects only.",
+      fakeLinkWarning:
+        "Warning: once the two versions are published, download Madrasti only from this page. A download link from anywhere else may be fake; the file fingerprint and the signing-certificate fingerprint will be published here beside the download button for you to compare before installing, and never disable your device's protection.",
+      installTitle: "Install steps once published",
+      installIntro:
+        "There is no download button yet. Once the two versions are published and the button appears here, installing from your browser will go like this:",
+      installStep1:
+        "Download the version that fits your phone using the download button on this page only; never accept the file from any other source.",
+      installStep2:
+        "Open the downloaded file. Android may ask you to allow your browser to install apps: Settings, then Apps, then your browser, then Install unknown apps, then Allow — for the browser alone, and you can turn the permission off again after installing.",
+      installStep3:
+        "Google Play Protect may warn you because the app comes from outside the store. Never disable Play Protect or any protection on your device; if a file asks you to disable protection, stop at once — it is fake. Only if you downloaded the file from this page and both the file fingerprint and the signing-certificate fingerprint match the ones published here, choose More details, then Install anyway.",
+      installStep4:
+        "After installing, open Madrasti from its icon and sign in with your invited account; installing alone does not create an account.",
       pwaTitle: "Install from the browser (PWA)",
       pwaBody:
         "You can install Madrasti from your browser to the home screen, so it works like an app on your phone or computer without an app store.",

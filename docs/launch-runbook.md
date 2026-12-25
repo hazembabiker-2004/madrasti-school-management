@@ -34,6 +34,27 @@
 
 ## 2. Expo / EAS (أول مرة، بيد المالك)
 
+حالة 2026-12-25: على رأس `main` ‏`1a7da1e` (PR #100، الصفحات
+العامة وPWA) مع دلتا نسختَي Android فوقه قبل دمجها، مقاسة
+بتشغيل `bun run quality` واحد: 1032 اختباراً (ويب 777
+وسكربتات 188 وExpo 67) بصفر أخطاء وتحذيرات. نسختا Android — خفيفة (Android 8.0+،
+معماريتا ARM، مؤثرات أخف) وحديثة (Android 11+، arm64-v8a،
+تجربة كاملة) — قيد التجهيز: لا رابط تنزيل منشوراً بعد، والنشر
+ينتظر بناءً موقّعاً بمفتاح إصدار المالك ومقاساً (حجم وبصمة
+ملف SHA-256 وبصمة شهادة توقيع وإصدار تُملأ معاً في
+`src/lib/downloads.ts`، وتُنشر النسختان معاً — حارس
+`areDownloadsPublishable` يرفض نشر واحدة دون الأخرى). أي بناء
+بمفتاح تصحيح (debug) داخلي للقياس فقط ولا يُوزَّع. صفحة
+التنزيل (`/download`) تحمل جدول اختيار النسختين وتحذير الروابط
+المزيفة وخطوات تثبيت sideload بصيغة المستقبل (سماح المتصفح
+وحده، تحذير Play Protect دون تعطيل أي حماية، مطابقة
+البصمتين قبل «التثبيت على أي حال»)، وPWA بديل فعلي اليوم،
+وApple «قريباً» بلا رابط. بناء Android release بلا علم
+`EXPO_PUBLIC_MADRASTI_VARIANT` صالح يفشل صراحة عند الإقلاع
+(`expo/lib/variant.ts`) ولا يشحن هوية modern صامتاً. لا
+ملف iOS IPA: التوقيع يحتاج حساب Apple Developer وEAS/macOS
+بيد المالك كما يلي.
+
 لا يوجد `extra.eas.projectId` في `expo/app.json` قصداً — لا يُخترع
 معرّف. الخطوات بحساب Expo الخاص بالمالك:
 
@@ -45,7 +66,7 @@ bunx eas-cli credentials   # شهادات iOS وKeystore أندرويد بإدا
 ```
 
 ثم بيئات EAS لكل ملف في `expo/eas.json` (`development`، `preview`،
-`production`) بمتغيري `EXPO_PUBLIC_SUPABASE_URL` و
+`production`، `lite`، `modern`) بمتغيري `EXPO_PUBLIC_SUPABASE_URL` و
 `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` عبر `eas env:create` — قيم
 الإنتاج لا تدخل Git.
 
@@ -57,6 +78,16 @@ bunx eas-cli build --profile production --platform all
 
 - `development`: عميل تطوير داخلي (APK أندرويد).
 - `preview`: توزيع داخلي للتجربة قبل المتجر.
+- `lite`/`modern`: نسختا Android للنشر المباشر (APK): الخفيفة
+  minSdk 26 بمعماريتي ARM، والحديثة minSdk 30 بـarm64-v8a فقط،
+  وكلاهما بعلم `EXPO_PUBLIC_MADRASTI_VARIANT` وتقليص موارد
+  الإصدار؛ لا تُنشران إلا بمفتاح إصدار المالك وبعد القياس.
+  تنبيه غير مُتحقق منه بعد: لم يُشغَّل `eas config` ولا بناء،
+  والبروفايلان يرثان `environment: preview` و
+  `distribution: internal` من `preview` — قبل أول بناء مرشح
+  للنشر اضبط `environment` صراحة لكل بروفايل (أو أنشئ بيئتي
+  lite/modern فعلاً) وحوّل التوزيع عن internal، وتحقق من
+  صيغة `gradleCommand` مقابل مخطط EAS.
 - `production`: حزمة متجر (AAB) وترقيم إصدار تلقائي عن بُعد
   (`appVersionSource: remote`)، و`runtimeVersion` بسياسة
   `appVersion`.
