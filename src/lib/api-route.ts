@@ -1,4 +1,4 @@
-// lovable-skill: expo-backend-api@11. A newer skill release replaces this file; extend behavior in app code.
+// madrasti-api-contract: maintained in this repository; extend behavior in app code.
 // Declares the phone app's API; `bun run gen:api` turns it into <app>/lib/api.gen.ts, the phone's only way to data.
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
@@ -32,9 +32,12 @@ export interface ApiOperation<
   output: O;
   // Callable without sign-in; userId is then null when the caller sent no token.
   public?: P;
-  handler: (
+  // Method syntax on purpose: an operation declared with concrete schemas
+  // must be storable in the erased ApiOperationEntry list, and method
+  // parameters are bivariant where a function-typed property is not.
+  handler(
     ctx: ApiContext<z.output<I>, P extends true ? string | null : string>,
-  ) => Promise<z.input<O>> | z.input<O>;
+  ): Promise<z.input<O>> | z.input<O>;
 }
 
 // An older schema of one operation, kept for installed builds that send an older API-Version.
@@ -97,7 +100,7 @@ export interface ApiVersionedEntry<
   ): ApiVersionedEntry<PI, PO>;
 }
 
-export const API_CONTRACT = Symbol.for("lovable.apiContract");
+export const API_CONTRACT = Symbol.for("madrasti.apiContract");
 
 // The generator reads the declared operations from this property of the handlers object.
 export type ApiHandlers = Partial<
@@ -172,8 +175,7 @@ function define(method: ApiMethod) {
     P extends boolean = false,
   >(
     operation: ApiOperation<I, O, P>,
-  ): ApiVersionedEntry<I, O> =>
-    versioned({ method, operation: operation as unknown as ApiOperation });
+  ): ApiVersionedEntry<I, O> => versioned({ method, operation });
 }
 
 export const apiGet = define("GET");

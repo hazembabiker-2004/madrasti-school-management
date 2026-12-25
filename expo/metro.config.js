@@ -16,7 +16,7 @@ config.resolver.resolveRequest = (context, moduleName, platform) =>
     platform,
   );
 
-// Lovable sandboxes set METRO_CACHE_ROOT to a disk that survives restarts;
+// A sandbox/CI may set METRO_CACHE_ROOT to a disk that survives restarts;
 // unset (e.g. an exported project), Metro keeps its default tmpdir cache.
 if (process.env.METRO_CACHE_ROOT) {
   const crypto = require("crypto");

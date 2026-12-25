@@ -8,7 +8,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { destinationFor } from "@/lib/auth-flow";
-import type { Ctx } from "@/lib/session";
+import { parseCtx, type Ctx } from "@/lib/session";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -37,7 +37,7 @@ function Index() {
         }
         let ctx: Ctx | null = null;
         const { data: ctxData, error } = await supabase.rpc("my_context");
-        if (!error) ctx = ctxData as unknown as Ctx;
+        if (!error) ctx = parseCtx(ctxData);
         if (!cancelled) await navigate({ to: destinationFor(true, ctx), replace: true });
       } catch {
         if (!cancelled) setConfigError(true);

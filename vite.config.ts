@@ -8,9 +8,9 @@ import { defineConfig } from "vite";
 
 import { apiContractPlugin } from "./scripts/api-contract.ts";
 
-// Native Vite/TanStack Start configuration (no Lovable wrapper): the wrapper
-// injected vite-tsconfig-paths (now built into Vite) and Nitro options that
-// produced build warnings. Nitro auto-detects the deploy preset
+// Native Vite/TanStack Start configuration: tsconfig paths are built
+// into Vite, and Nitro options are set explicitly here. Nitro
+// auto-detects the deploy preset
 // (NITRO_PRESET / Vercel / Netlify / Cloudflare) and defaults to
 // cloudflare-module, matching the previous build output.
 //
@@ -18,7 +18,7 @@ import { apiContractPlugin } from "./scripts/api-contract.ts";
 // their declarations; it never serves or builds, so Nitro is skipped there —
 // its fetchable dev environment otherwise tries to boot a worker entry the
 // CLI does not need and logs a load error on every run.
-const contractCli = Boolean(process.env["LOVABLE_API_CONTRACT_CLI"]);
+const contractCli = Boolean(process.env["MADRASTI_API_CONTRACT_CLI"]);
 
 export default defineConfig(({ command }) => {
   const apiContract = apiContractPlugin();
@@ -37,6 +37,18 @@ export default defineConfig(({ command }) => {
           // dropped them silently before 1.5. Silence only that directive
           // warning so the build stays at zero warnings.
           moduleLevelDirective: false,
+          // [PLUGIN_TIMINGS] is a performance measurement, not a code
+          // warning: the named plugins are mandatory correctness gates
+          // (TanStack import-protection/router compiler, Tailwind CSS) and
+          // their share is a denominator effect of the fast native
+          // pipeline (measured 34-77% for the same tree under varying
+          // load; see docs/quality.md). The measurement therefore runs
+          // only inside the check:build gate, which sets
+          // MADRASTI_BUILD_TIMINGS=1 and classifies every named plugin
+          // (failing on any non-allowlisted one). A plain build emits no
+          // notice; the gate is not weakened, it is where the notice is
+          // read.
+          bundlerTimings: process.env["MADRASTI_BUILD_TIMINGS"] === "1",
         },
         output: {
           // Rolldown 1.5 merges the locale, Supabase and i18n common chunks

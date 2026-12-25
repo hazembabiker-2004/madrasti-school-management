@@ -33,9 +33,78 @@ export function unwrap<T>(r: { data: T | null; error: unknown }): T {
   return r.data as T;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
+}
+
+function parseMembership(value: unknown): Membership | null {
+  if (!isRecord(value)) return null;
+  const { membership_id, organization_id, name, name_en, slug, status, locale } = value;
+  if (
+    typeof membership_id !== "string" ||
+    typeof organization_id !== "string" ||
+    typeof name !== "string" ||
+    (name_en !== null && typeof name_en !== "string") ||
+    typeof slug !== "string" ||
+    typeof status !== "string" ||
+    typeof locale !== "string"
+  )
+    return null;
+  return { membership_id, organization_id, name, name_en, slug, status, locale };
+}
+
+/**
+ * my_context returns jsonb, so the generated type is Json, not Ctx. Parse it
+ * at the boundary instead of casting: a shape drift fails closed (null /
+ * thrown query error) rather than rendering with invented fields.
+ */
+export function parseCtx(value: unknown): Ctx | null {
+  if (!isRecord(value)) return null;
+  const { user_id, account, platform_permissions, needs_setup, memberships } = value;
+  if (
+    typeof user_id !== "string" ||
+    !isStringArray(platform_permissions) ||
+    typeof needs_setup !== "boolean" ||
+    !Array.isArray(memberships)
+  )
+    return null;
+  const parsedMemberships = memberships.map(parseMembership);
+  if (parsedMemberships.some((membership) => membership === null)) return null;
+  let parsedAccount: Ctx["account"] = null;
+  if (account !== null) {
+    if (!isRecord(account)) return null;
+    const { email, display_name, preferred_locale, status } = account;
+    if (
+      (email !== null && typeof email !== "string") ||
+      (display_name !== null && typeof display_name !== "string") ||
+      typeof preferred_locale !== "string" ||
+      typeof status !== "string"
+    )
+      return null;
+    parsedAccount = { email, display_name, preferred_locale, status };
+  }
+  return {
+    user_id,
+    account: parsedAccount,
+    platform_permissions,
+    needs_setup,
+    memberships: parsedMemberships.filter(
+      (membership): membership is Membership => membership !== null,
+    ),
+  };
+}
+
 export const ctxOptions = queryOptions({
   queryKey: ["ctx"],
-  queryFn: async () => unwrap(await supabase.rpc("my_context")) as unknown as Ctx,
+  queryFn: async (): Promise<Ctx> => {
+    const ctx = parseCtx(unwrap(await supabase.rpc("my_context")));
+    if (!ctx) throw new Error("my_context returned an unexpected shape");
+    return ctx;
+  },
   staleTime: 60_000,
 });
 

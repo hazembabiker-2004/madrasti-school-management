@@ -1168,6 +1168,7 @@ describe("ci-rollback destination guard and rehearsal", () => {
   // state. The script's own accounting (order, markers, fingerprint,
   // ledger) is what is under test.
   const rollbackFiles = [
+    "21_advisors150000_rollback.sql",
     "20_reports_privacy_export140000_rollback.sql",
     "19_digit_scripts130000_rollback.sql",
     "18_be_sql_b120000_rollback.sql",
@@ -1210,7 +1211,7 @@ case "$file" in
   *) echo "ERROR: ROLLBACK_NOT_CONFIRMED"; exit 1 ;;
   esac
   case "$file" in
-  *17_team150_sql_a*|*16_f345*|*18_be_sql_b120000*|*19_digit_scripts130000*|*20_reports_privacy_export140000*)
+  *21_advisors150000*|*17_team150_sql_a*|*16_f345*|*18_be_sql_b120000*|*19_digit_scripts130000*|*20_reports_privacy_export140000*)
     case "$args" in
     *rollback_allow_security_regression*) ;;
     *) echo "ERROR: ROLLBACK_REFUSED_SECURITY_REGRESSION"; exit 1 ;;
@@ -1250,6 +1251,7 @@ exit 0
       "supabase/tests/expected-counts.txt": "tenant_isolation 7\n",
     };
     const markers = {
+      "21_advisors150000_rollback.sql": "ROLLBACK_ADVISORS150000_OK",
       "20_reports_privacy_export140000_rollback.sql": "ROLLBACK_REPORTS140000_OK",
       "19_digit_scripts130000_rollback.sql": "ROLLBACK_DIGITSCRIPTS130000_OK",
       "18_be_sql_b120000_rollback.sql": "ROLLBACK_BE120000_OK",
@@ -1295,6 +1297,10 @@ exit 0
     const { status, output } = runRehearsal();
     assert.equal(status, 0, output);
     assert.match(output, /ROLLBACK_REHEARSAL_PASSED/);
+    // wave307-E: CI runs the rehearsal right after quality:db on the
+    // same throwaway Postgres; it must reset the schemas first or the
+    // re-apply half-reverts phase-01 grants and the suites fail.
+    assert.match(output, /reset throwaway schemas/);
     assert.match(output, /fingerprint after re-apply equals before rollback/);
   });
 
@@ -1332,9 +1338,9 @@ describe("check-build PLUGIN_TIMINGS classification", () => {
   });
 
   it("rejects a slow plugin outside the allowlist", () => {
-    const { problems } = classifyBuildOutput(timings("  - lovable-api-contract (15%)"));
+    const { problems } = classifyBuildOutput(timings("  - madrasti-api-contract (15%)"));
     assert.equal(problems.length, 1);
-    assert.match(problems[0], /non-allowlisted plugin lovable-api-contract/);
+    assert.match(problems[0], /non-allowlisted plugin madrasti-api-contract/);
   });
 
   it("rejects any other build warning", () => {
@@ -1379,10 +1385,10 @@ describe("check-build PLUGIN_TIMINGS classification", () => {
 
   it("rejects our own plugin reappearing in the Rolldown 1.5 table", () => {
     const { problems } = classifyBuildOutput(
-      table15("   2.0s     11%   2557    1ms    9ms  plugin lovable-api-contract · load\n"),
+      table15("   2.0s     11%   2557    1ms    9ms  plugin madrasti-api-contract · load\n"),
     );
     assert.equal(problems.length, 1);
-    assert.match(problems[0], /non-allowlisted plugin lovable-api-contract/);
+    assert.match(problems[0], /non-allowlisted plugin madrasti-api-contract/);
   });
 
   it("rejects an unknown third-party plugin row in the Rolldown 1.5 table", () => {
@@ -1397,12 +1403,12 @@ describe("check-build PLUGIN_TIMINGS classification", () => {
     const { problems } = classifyBuildOutput(
       table15(
         "   1.0s      5%      1   1.0s   1.0s  plugin @tailwindcss/vite:generate:build - transform\n" +
-          "   2.0s     11%   2557    1ms    9ms  plugin lovable-api-contract · load\n",
+          "   2.0s     11%   2557    1ms    9ms  plugin madrasti-api-contract · load\n",
       ),
     );
     assert.equal(problems.length, 2);
     assert.match(problems[0], /unclassified PLUGIN_TIMINGS row/);
-    assert.match(problems[1], /non-allowlisted plugin lovable-api-contract/);
+    assert.match(problems[1], /non-allowlisted plugin madrasti-api-contract/);
   });
 
   it("rejects a 1.5 table header with no parseable rows instead of passing the summary", () => {

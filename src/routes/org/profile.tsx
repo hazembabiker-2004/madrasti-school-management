@@ -133,7 +133,10 @@ function OrgProfile({ orgId }: { orgId: string }) {
     errors[key] ? t(`org.validation.${errors[key]}`) : undefined;
   const settingsFieldError = (key: keyof OrgSettingsInput) =>
     settingsErrors[key] ? t(`org.validation.${settingsErrors[key]}`) : undefined;
-  const weekdays = t("org.weekdays", { returnObjects: true }) as unknown as string[];
+  const weekdaysRaw: unknown = t("org.weekdays", { returnObjects: true });
+  const weekdays = Array.isArray(weekdaysRaw)
+    ? weekdaysRaw.filter((day): day is string => typeof day === "string")
+    : [];
   const timezones = TIMEZONES.includes(input.timezone) ? TIMEZONES : [input.timezone, ...TIMEZONES];
 
   function onSubmit(event: FormEvent) {

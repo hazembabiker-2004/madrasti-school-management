@@ -67,9 +67,6 @@ describe("no privileged or vendor auth surface in web src", () => {
   });
 
   it("no @lovable.dev dependency used in src", () => {
-    // Scoped to the package: generated preview-auth storage and the
-    // lovable-skill server files still mention Lovable by name, and the
-    // Expo app still carries its own copy — neither is claimed clean here.
     expect(offenders(/@lovable\.dev/)).toEqual([]);
     const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
       dependencies?: Record<string, string>;
@@ -214,15 +211,15 @@ describe("direct table writes stay within the documented exceptions (SUPA-G2-10)
   it("set-returning RPCs and phase5 lists page with deterministic order (SUPA-G4-06)", () => {
     const attendance = readFileSync(join(root, "src/lib/attendance-api.ts"), "utf8");
     expect(attendance).toMatch(
-      /rpc\("attendance_summary"[\s\S]*?\.order\("student_id"[\s\S]*?\.range\(from, to\)/,
+      /rpc(?:<[^>]*>)?\("attendance_summary"[\s\S]*?\.order\("student_id"[\s\S]*?\.range\(from, to\)/,
     );
     const grades = readFileSync(join(root, "src/lib/grades-api.ts"), "utf8");
     expect(grades).toMatch(
-      /rpc\("grade_results"[\s\S]*?\.order\("student_id"[\s\S]*?\.order\("subject_id"[\s\S]*?\.range\(from, to\)/,
+      /rpc(?:<[^>]*>)?\("grade_results"[\s\S]*?\.order\("student_id"[\s\S]*?\.order\("subject_id"[\s\S]*?\.range\(from, to\)/,
     );
     const expoApi = readFileSync(join(root, "expo/lib/madrasti/api.ts"), "utf8");
     expect(expoApi).toMatch(
-      /rpc\("grade_results"[\s\S]*?\.order\("student_id"[\s\S]*?\.order\("subject_id"[\s\S]*?\.range\(from, to\)/,
+      /rpc(?:<[^>]*>)?\("grade_results"[\s\S]*?\.order\("student_id"[\s\S]*?\.order\("subject_id"[\s\S]*?\.range\(from, to\)/,
     );
     const phase5 = readFileSync(join(root, "src/lib/phase5-api.ts"), "utf8");
     expect(phase5).toMatch(
@@ -231,5 +228,37 @@ describe("direct table writes stay within the documented exceptions (SUPA-G2-10)
     expect(phase5).toMatch(
       /from\("identifier_sequences"\)[\s\S]*?\.order\("scope_key"[\s\S]*?\.order\("scheme_id"[\s\S]*?\.order\("id"[\s\S]*?\.range\(from, to\)/,
     );
+  });
+});
+
+describe("code cleanliness guards (wave307)", () => {
+  it("no `as unknown as` anywhere in web src", () => {
+    // Boundary data is parsed (parseCtx), typed honestly (inviteMember
+    // args, phase-db wrapper) or guarded at runtime instead of cast
+    // through unknown. The count is zero; keep it there.
+    expect(offenders(/as unknown as/)).toEqual([]);
+  });
+
+  it("no Lovable residue in the Expo app", () => {
+    const expoDir = join(root, "expo");
+    const expoFiles = sourceFiles(expoDir)
+      .filter((path) => !path.includes("node_modules"))
+      .map((path) => ({ path: relative(root, path), body: readFileSync(path, "utf8") }));
+    expect(offenders(/lovable/i, expoFiles)).toEqual([]);
+    const pkg = JSON.parse(readFileSync(join(expoDir, "package.json"), "utf8")) as {
+      dependencies?: Record<string, string>;
+    };
+    expect(pkg.dependencies?.["@lovable.dev/cloud-auth-js"]).toBeUndefined();
+    for (const removed of [
+      "expo/integrations/lovable/index.ts",
+      "expo/components/lovable-api-gate.tsx",
+      "expo/components/lovable-simulator-guard.tsx",
+      "expo/modules/lovable-game-controller/index.ts",
+      "expo/plugins/lovable-android-min-sdk.js",
+      "src/integrations/supabase/previewAuthStorage.ts",
+      ".lovable/project.json",
+    ]) {
+      expect(existsSync(join(root, removed)), removed).toBe(false);
+    }
   });
 });

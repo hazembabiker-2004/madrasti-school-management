@@ -185,7 +185,56 @@ type RouteLike = {
   };
 };
 
-const pageRoutes = [
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+/**
+ * The real TanStack route type is far wider than this test reads (head
+ * takes a context and may return a promise). Extract exactly the fields
+ * under test with runtime checks instead of casting the whole route.
+ */
+function toRouteLike(route: { path: string; options: unknown }): RouteLike {
+  const options = isRecord(route.options) ? route.options : {};
+  const component =
+    typeof options["component"] === "function"
+      ? (options["component"] as ComponentType)
+      : undefined;
+  const headFn = options["head"];
+  const head =
+    typeof headFn === "function"
+      ? () => {
+          const result: unknown = headFn();
+          if (!isRecord(result) || !Array.isArray(result["meta"])) return {};
+          return {
+            meta: result["meta"].map((entry) =>
+              isRecord(entry) && typeof entry["title"] === "string"
+                ? { title: entry["title"] }
+                : {},
+            ),
+          };
+        }
+      : undefined;
+  const server = isRecord(options["server"]) ? options["server"] : undefined;
+  const rawHandlers = server && isRecord(server["handlers"]) ? server["handlers"] : undefined;
+  const handlers: Record<string, (ctx: { request: Request }) => Promise<Response>> = {};
+  if (rawHandlers) {
+    for (const [method, handler] of Object.entries(rawHandlers)) {
+      if (typeof handler === "function")
+        handlers[method] = handler as (ctx: { request: Request }) => Promise<Response>;
+    }
+  }
+  return {
+    path: route.path,
+    options: {
+      ...(component ? { component } : {}),
+      ...(head ? { head } : {}),
+      ...(rawHandlers ? { server: { handlers } } : {}),
+    },
+  };
+}
+
+const pageRoutes: RouteLike[] = [
   IndexRoute,
   LoginRoute,
   SetupRoute,
@@ -214,7 +263,7 @@ const pageRoutes = [
   OrgFeesRoute,
   OrgNotificationsRoute,
   OrgReportsRoute,
-] as unknown as RouteLike[];
+].map(toRouteLike);
 
 beforeEach(async () => {
   fake.state.permKeys = Object.values(ORG_PERMS);
@@ -263,7 +312,8 @@ describe("every page route renders on an empty organization", () => {
 });
 
 describe("api/public/version server route", () => {
-  const handlers = (ApiVersionRoute as unknown as RouteLike).options.server?.handlers;
+  const versionRoute = toRouteLike(ApiVersionRoute);
+  const handlers = versionRoute.options.server?.handlers;
 
   it("answers GET allowed and OPTIONS preflight", async () => {
     expect(handlers).toBeDefined();

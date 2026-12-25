@@ -1,5 +1,4 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
-
+import type { Database } from "../../integrations/supabase/types";
 import { fetchAllPages, mayAcceptInvitations, type Mark, type PermRow } from "./logic";
 import { supabase } from "./supabase";
 
@@ -7,7 +6,7 @@ import { supabase } from "./supabase";
 // Row shapes are declared here (the generated Database types in
 // expo/integrations/supabase/types.ts cover the full schema); the
 // database stays the authority.
-const db = supabase as unknown as SupabaseClient;
+const db = supabase;
 
 function unwrap<T>(result: { data: T | null; error: unknown }): T {
   if (result.error) throw result.error;
@@ -156,12 +155,13 @@ export async function openRegister(orgId: string, sectionId: string, date: strin
       _section: sectionId,
       _date: date,
       _type: "daily",
-      _period: null,
-      _subject: null,
-      _teacher: null,
+      // _period/_subject/_teacher default to null in SQL; omitting them
+      // is the same call the generated types describe.
     }),
   ) as string;
-  const records = await fetchAllPages<AttendanceRecord>((from, to) =>
+  const rawRecords = await fetchAllPages<
+    Omit<AttendanceRecord, "status"> & { status: string | null }
+  >((from, to) =>
     db
       .from("attendance_records")
       .select("id,student_id,status,minutes_late")
@@ -170,6 +170,18 @@ export async function openRegister(orgId: string, sectionId: string, date: strin
       .order("id")
       .range(from, to),
   );
+  // The generated row type is string; narrow to the mark union, treating
+  // anything unexpected as unmarked rather than inventing a status.
+  const records: AttendanceRecord[] = rawRecords.map((record) => ({
+    ...record,
+    status:
+      record.status === "present" ||
+      record.status === "absent" ||
+      record.status === "late" ||
+      record.status === "excused"
+        ? record.status
+        : null,
+  }));
   const sessions = unwrap(
     await db
       .from("attendance_sessions")
@@ -284,13 +296,15 @@ export async function setNotificationState(
   read: boolean | null,
   archived: boolean | null,
 ): Promise<void> {
-  unwrap(
-    await db.rpc("set_notification_state", {
-      _notification: id,
-      _read: read,
-      _archived: archived,
-    }),
-  );
+  // _read/_archived are nullable in SQL (null = leave unchanged); the
+  // generated Args mark them required booleans. Honest shape here, one
+  // cast at the rpc boundary for that generator gap.
+  type GeneratedArgs = Database["public"]["Functions"]["set_notification_state"]["Args"];
+  const args: Omit<GeneratedArgs, "_read" | "_archived"> & {
+    _read: boolean | null;
+    _archived: boolean | null;
+  } = { _notification: id, _read: read, _archived: archived };
+  unwrap(await db.rpc("set_notification_state", args as GeneratedArgs));
 }
 
 export async function markAllRead(orgId: string): Promise<number> {

@@ -1,7 +1,7 @@
 // Salvaged PR #59 data-visualisation kit, notebook-adapted: stamped KPI
 // delta against a real previous period only, donut shares summing to 100,
 // RTL category bars, semantic progress in register ink. jsdom only.
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -14,7 +14,7 @@ import { en } from "@/locales/en";
 
 // Recharts' ResponsiveContainer needs ResizeObserver, which jsdom lacks;
 // report a real size so charts render instead of warning about 0x0.
-globalThis.ResizeObserver ??= class {
+globalThis.ResizeObserver ??= class implements ResizeObserver {
   constructor(private callback: ResizeObserverCallback) {}
   observe(target: Element) {
     this.callback(
@@ -24,7 +24,7 @@ globalThis.ResizeObserver ??= class {
           contentRect: { width: 400, height: 300 } as DOMRectReadOnly,
         } as ResizeObserverEntry,
       ],
-      this as unknown as ResizeObserver,
+      this,
     );
   }
   unobserve() {}
@@ -44,6 +44,31 @@ beforeEach(async () => {
 afterEach(async () => {
   await setLanguage("ar");
 });
+
+// Pages split for the file-size standard (docs/clean-code-standard.md)
+// keep their container in the route and move tabs/dialogs to
+// src/components/org/<page>/; source assertions read both together so
+// they keep pinning the whole page surface, wherever a chunk now lives.
+const SPLIT_PAGES = new Set([
+  "academics",
+  "attendance",
+  "fees",
+  "grades",
+  "registration",
+  "students",
+  "timetable",
+  "users",
+]);
+const readPageSource = (path: string): string => {
+  const base = readFileSync(path, "utf8");
+  const page = /^src\/routes\/org\/(\w+)\.tsx$/.exec(path)?.[1];
+  if (!page || !SPLIT_PAGES.has(page)) return base;
+  const dir = `src/components/org/${page}`;
+  const parts = readdirSync(dir)
+    .sort()
+    .map((name) => readFileSync(`${dir}/${name}`, "utf8"));
+  return [base, ...parts].join("\n");
+};
 
 describe("KpiCard delta", () => {
   it("shows a signed locale percent and a screen-reader direction", () => {
@@ -210,7 +235,7 @@ describe("notebook skin and locale parity", () => {
     expect(charts).not.toContain("shadow-[var(--shadow-card)]");
     // Warning/info never resolve to the pale ground or the stamp series.
     expect(charts).not.toContain("var(--warning)");
-    const fees = readFileSync("src/routes/org/fees.tsx", "utf8");
+    const fees = readPageSource("src/routes/org/fees.tsx");
     expect(fees).toContain("KpiCard");
     expect(fees).toContain("DonutChart");
     expect(fees).toContain("CategoryBars");

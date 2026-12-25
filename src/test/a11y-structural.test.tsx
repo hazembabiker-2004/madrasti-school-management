@@ -106,6 +106,23 @@ describe("no leaked English accessible names", () => {
     expect(offenders).toEqual([]);
   });
 
+  it("has no English literal accessibility label in live Expo chrome", () => {
+    // wave307-E: Android header/menu/swipe chrome and the notification
+    // primer carried hard-coded English screen-reader names ("Back",
+    // "Close menu", "More options", ...) in an Arabic-first app. They
+    // now resolve through expo i18n + useDirection locale; this scan
+    // covers the live native/os chrome so they cannot creep back.
+    // (Unused scaffolding under expo/components/ui is out of scope.)
+    const patterns = [/accessibilityLabel="[A-Za-z]/, /accessibilityHint="[A-Za-z]/];
+    const offenders = [...walk("expo/components/native"), ...walk("expo/components/os")].flatMap(
+      (path) =>
+        patterns
+          .filter((pattern) => pattern.test(readFileSync(path, "utf8")))
+          .map((pattern) => `${path}: ${pattern.source}`),
+    );
+    expect(offenders).toEqual([]);
+  });
+
   it("has no English JSX text literal in ui primitives", () => {
     const pattern = />\s*[A-Z][a-z]+(?: [A-Za-z]+)*\s*</;
     const offenders = walk("src/components/ui").filter((path) =>

@@ -99,15 +99,12 @@ export function deviceFirstWeekday(): number {
     }
   }
   const tag = Intl.DateTimeFormat().resolvedOptions().locale;
-  const LocaleCtor = (Intl as unknown as { Locale?: new (tag: string) => Record<string, unknown> })
-    .Locale;
-  if (LocaleCtor) {
-    const locale = new LocaleCtor(tag);
-    const info = (
-      typeof locale.getWeekInfo === "function"
-        ? (locale.getWeekInfo as () => unknown)()
-        : locale.weekInfo
-    ) as { firstDay?: number } | undefined;
+  // Hermes has no Intl.Locale; where it exists, getWeekInfo/weekInfo may
+  // still be absent, so both are read defensively.
+  if (typeof Intl.Locale === "function") {
+    const locale: { getWeekInfo?: () => { firstDay?: number }; weekInfo?: { firstDay?: number } } =
+      new Intl.Locale(tag);
+    const info = locale.getWeekInfo ? locale.getWeekInfo() : locale.weekInfo;
     if (info?.firstDay) return info.firstDay % 7;
   }
   const fw = WEEKDAY_CODES.indexOf(/-u-(?:.*-)?fw-([a-z]{3})/.exec(tag)?.[1] ?? "");

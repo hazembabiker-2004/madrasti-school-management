@@ -197,7 +197,8 @@ function rpcCalls(): RpcCall[] {
   const calls: RpcCall[] = [];
   for (const file of feFiles) {
     const text = readFileSync(file, "utf8");
-    const pattern = /\.rpc\(\s*(?:[^,()]*?\?\s*)?"([a-z_0-9]+)"(?:\s*:\s*"([a-z_0-9]+)")?/g;
+    const pattern =
+      /\.rpc(?:<[^>]*>)?\(\s*(?:[^,()]*?\?\s*)?"([a-z_0-9]+)"(?:\s*:\s*"([a-z_0-9]+)")?/g;
     for (const match of text.matchAll(pattern)) {
       const names = [match[1], match[2]].filter((n): n is string => Boolean(n));
       const rest = text.slice((match.index ?? 0) + match[0].length);
@@ -234,9 +235,10 @@ const calledNames = [...new Set(calls.map((c) => c.name))].sort();
 
 describe("FE <-> RPC contract", () => {
   it("finds a substantial call surface in web + Expo (parser sanity)", () => {
-    // 138 parseable Args blocks; check:sql counts 139 non-trigger
+    // 139 parseable Args blocks (export_advanced_report added in
+    // 140000); check:sql counts 140 non-trigger
     // functions (one overload-union Args shape this parser skips).
-    expect(functions.size).toBe(138);
+    expect(functions.size).toBe(139);
     expect(tables.size).toBe(60);
     expect(calls.length).toBeGreaterThanOrEqual(80);
     expect(calledNames.length).toBeGreaterThanOrEqual(69);
@@ -369,7 +371,7 @@ describe("FE <-> table contract", () => {
       for (const match of text.matchAll(pattern)) {
         const before = text.slice(Math.max(0, (match.index ?? 0) - 1500), match.index);
         const froms = [...before.matchAll(/\.from\(\s*"([a-z_0-9]+)"\s*\)/g)];
-        const rpcs = [...before.matchAll(/\.rpc\(\s*"([a-z_0-9]+)"/g)];
+        const rpcs = [...before.matchAll(/\.rpc(?:<[^>]*>)?\(\s*"([a-z_0-9]+)"/g)];
         const lastFrom = froms.at(-1);
         const lastRpc = rpcs.at(-1);
         // .order/.eq chained on a set-returning RPC (paged grade_results,

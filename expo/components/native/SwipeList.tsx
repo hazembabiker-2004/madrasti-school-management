@@ -1,6 +1,8 @@
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useDirection } from "@/lib/madrasti/direction";
+import { t } from "@/lib/madrasti/i18n";
 import { radius, space, useThemeColors } from "@/lib/theme";
 
 import type { SwipeListProps } from "./types";
@@ -12,7 +14,7 @@ export function SwipeList<T>({
   renderRow,
   rowLabel,
   onDelete,
-  deleteLabel = "Delete",
+  deleteLabel,
   trailing = [],
   leading = [],
   title,
@@ -21,9 +23,10 @@ export function SwipeList<T>({
   screenAction,
 }: SwipeListProps<T>) {
   const c = useThemeColors();
+  const { locale } = useDirection();
   const insets = useSafeAreaInsets();
   const actions = [
-    ...(onDelete ? [{ label: deleteLabel, onPress: onDelete }] : []),
+    ...(onDelete ? [{ label: deleteLabel ?? t(locale, "delete"), onPress: onDelete }] : []),
     ...trailing,
     ...leading,
   ];

@@ -151,7 +151,7 @@ export function useSnapDrag({
   return { offset, pan };
 }
 
-const SEEN_KEY = "lovable.entrance.seen";
+const SEEN_KEY = "madrasti.entrance.seen";
 // iOS reads NSUserDefaults synchronously at launch, so the first frame already knows; elsewhere storage answers later.
 const seenScreens = new Set<string>(
   Platform.OS === "ios" ? ((Settings.get(SEEN_KEY) as string[] | undefined) ?? []) : [],

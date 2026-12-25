@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Automated rollback rehearsal (بقايا #26/#39, adapted to the unified
-# stack through 20261224140000): applies ci_bootstrap + every migration
+# stack through 20261224150000): applies ci_bootstrap + every migration
 # to a throwaway local Postgres, runs every pinned SQL suite, exercises
 # the rollback guards (missing confirm flag, out-of-order, missing
 # security-regression flag), rolls back in strict reverse order
-# (20 -> 19 -> 18 -> 17 -> 16 -> 15 -> 14 -> 13 -> 12 -> 11 -> 10c -> 10b -> 10 -> 09 ->
-# 08 -> 07 -> 06) to the phase-01 baseline, re-applies 06..140000, and runs the
+# (21 -> 20 -> 19 -> 18 -> 17 -> 16 -> 15 -> 14 -> 13 -> 12 -> 11 -> 10c -> 10b -> 10 -> 09 ->
+# 08 -> 07 -> 06) to the phase-01 baseline, re-applies 06..150000, and runs the
 # suites again. The public-schema fingerprint after re-apply must equal
 # the fingerprint before rollback, so a rollback that silently leaves
 # (or a re-apply that silently loses) a table/function/policy/trigger
@@ -180,13 +180,32 @@ rollback_step() {
     "delete from supabase_migrations.schema_migrations where version = '$version'"
 }
 
+# The rehearsal is defined from an empty database, and CI runs it right
+# after quality:db on the same throwaway Postgres. Re-applying the
+# stack over that migrated database is not idempotent: phase-01 grants
+# re-apply, later hardening migrations then fail "already exists"
+# before re-revoking, and the suites fail on the half-reverted grants
+# (measured wave307-E: ROLLBACK_REHEARSAL_FAILED failures=12). Reset
+# the throwaway schemas first — the destination guard above already
+# refuses every non-local host with no override, so this can only ever
+# drop schemas in a local throwaway database. `grant usage ... to
+# public` mirrors a fresh database's public-schema default.
+echo "== reset throwaway schemas (rehearsal starts from empty)"
+run_step "reset throwaway schemas" -c \
+  "drop schema if exists public cascade;
+   drop schema if exists auth cascade;
+   drop schema if exists storage cascade;
+   drop schema if exists supabase_migrations cascade;
+   create schema public;
+   grant usage on schema public to public"
+
 echo "== bootstrap (throwaway only)"
 run_step "bootstrap" -f supabase/tests/ci_bootstrap.sql
 run_step "migration history table" -c \
   "create schema if not exists supabase_migrations;
    create table if not exists supabase_migrations.schema_migrations (version text primary key)"
 
-echo "== apply baseline -> 140000"
+echo "== apply baseline -> 150000"
 for migration in supabase/migrations/*.sql; do
   apply_migration "$migration"
 done
@@ -197,6 +216,15 @@ assert_eq "anon table grants after apply" \
 run_suites "after apply"
 
 echo "== rollback guards refuse"
+expect_refusal "21 without confirm flag" "ROLLBACK_NOT_CONFIRMED" \
+  -f supabase/rollback/21_advisors150000_rollback.sql
+expect_refusal "21 without security-regression flag" "ROLLBACK_REFUSED_SECURITY_REGRESSION" \
+  -c "set madrasti.rollback_confirm = 'advisors150000'" \
+  -f supabase/rollback/21_advisors150000_rollback.sql
+expect_refusal "20 out of order" "ROLLBACK_OUT_OF_ORDER" \
+  -c "set madrasti.rollback_confirm = 'reports140000'" \
+  -c "set madrasti.rollback_allow_security_regression = 'I_UNDERSTAND_THIS_REOPENS_REPORTS_PRIVACY_EXPORT_FINDINGS'" \
+  -f supabase/rollback/20_reports_privacy_export140000_rollback.sql
 expect_refusal "20 without confirm flag" "ROLLBACK_NOT_CONFIRMED" \
   -f supabase/rollback/20_reports_privacy_export140000_rollback.sql
 expect_refusal "20 without security-regression flag" "ROLLBACK_REFUSED_SECURITY_REGRESSION" \
@@ -237,7 +265,9 @@ expect_refusal "12 out of order" "ROLLBACK_OUT_OF_ORDER" \
   -c "set madrasti.rollback_confirm = 'phase12'" \
   -f supabase/rollback/12_phase12_rollback.sql
 
-echo "== reverse rollback 20 -> 06"
+echo "== reverse rollback 21 -> 06"
+rollback_step 21_advisors150000_rollback.sql 20261224150000 advisors150000 \
+  I_UNDERSTAND_THIS_REOPENS_ADVISORS_FK_INDEX_FINDINGS ROLLBACK_ADVISORS150000_OK
 rollback_step 20_reports_privacy_export140000_rollback.sql 20261224140000 reports140000 \
   I_UNDERSTAND_THIS_REOPENS_REPORTS_PRIVACY_EXPORT_FINDINGS ROLLBACK_REPORTS140000_OK
 rollback_step 19_digit_scripts130000_rollback.sql 20261224130000 digitscripts130000 \
@@ -283,7 +313,7 @@ assert_eq "org-assets bucket absent at baseline" \
 assert_eq "migration ledger back to baseline trio" \
   "$(scalar "select count(*) from supabase_migrations.schema_migrations")" "3"
 
-echo "== re-apply 06 -> 140000"
+echo "== re-apply 06 -> 150000"
 for migration in supabase/migrations/*.sql; do
   case "$migration" in
   *_phase01_*)

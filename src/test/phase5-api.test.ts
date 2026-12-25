@@ -99,11 +99,11 @@ const OTHER_ORG = "123e4567-e89b-42d3-a456-426614174001";
 const PNG_HEAD = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
 
 function logoFile(type: string, head: Uint8Array, size = head.length): File {
-  return {
-    type,
-    size,
-    slice: () => ({ arrayBuffer: async () => head.buffer }),
-  } as unknown as File;
+  // A real File: slice/arrayBuffer behave as in the browser. Only the
+  // declared size is overridden, for the oversize/empty cases.
+  const file = new File([head.slice()], "logo", { type });
+  if (size !== head.length) Object.defineProperty(file, "size", { value: size });
+  return file;
 }
 
 function hoursAgo(hours: number): string {

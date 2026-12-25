@@ -14,7 +14,11 @@
 // 2026-12-24: the same tree reported import-protection at 34%, 48% and 77%
 // across runs under varying machine load, with no code change.
 //
-// So this gate does not silence the notice; it classifies it:
+// The notice is emitted only for this gate: vite.config.ts enables
+// Rolldown's bundlerTimings check only when MADRASTI_BUILD_TIMINGS=1,
+// which main() below sets for the build it spawns. A plain `vite build`
+// therefore prints no [PLUGIN_TIMINGS] notice, while this gate still
+// receives and classifies the full measurement — it does not silence it:
 // - a [PLUGIN_TIMINGS] block naming only the allowlisted gate plugins below
 //   is printed as a performance notice with its shares, and passes;
 // - a [PLUGIN_TIMINGS] block naming any other plugin fails (a new slow
@@ -30,7 +34,7 @@
 //   upstream notice cannot slip past unseen;
 // - any other warning fails, coded ([CODE]), free-form ("Warning: ...",
 //   "DeprecationWarning: ...", "⚠ ...") or Rollup-style "(!) ..." alike.
-// Our own lovable-api-contract plugin is deliberately NOT allowlisted: its
+// Our own madrasti-api-contract plugin is deliberately NOT allowlisted: its
 // load hook is serve-only work and is stripped from production builds in
 // vite.config.ts, so it reappearing here means that fix regressed.
 import { spawn } from "node:child_process";
@@ -169,7 +173,7 @@ function main() {
   const root = join(dirname(fileURLToPath(import.meta.url)), "..");
   const child = spawn(join(root, "node_modules", ".bin", "vite"), ["build"], {
     cwd: root,
-    env: process.env,
+    env: { ...process.env, MADRASTI_BUILD_TIMINGS: "1" },
   });
   let captured = "";
   child.stdout.on("data", (chunk) => {

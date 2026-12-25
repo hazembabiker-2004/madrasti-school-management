@@ -71,9 +71,15 @@ type CaptchaApi = {
   remove?: (widgetId: string) => void;
 };
 
+declare global {
+  interface Window {
+    hcaptcha?: CaptchaApi;
+    turnstile?: CaptchaApi;
+  }
+}
+
 function providerApi(provider: CaptchaProvider): CaptchaApi | undefined {
-  const scope = window as unknown as Record<string, CaptchaApi | undefined>;
-  return scope[provider];
+  return window[provider];
 }
 
 const scriptLoads = new Map<CaptchaProvider, Promise<CaptchaApi>>();

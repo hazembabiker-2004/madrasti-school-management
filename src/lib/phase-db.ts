@@ -124,9 +124,28 @@ export type PhaseRpc = (typeof PHASE_RPCS)[number];
 
 type UntypedClient = SupabaseClient;
 
-export interface PhaseDb {
-  from(table: PhaseTable): ReturnType<UntypedClient["from"]>;
-  rpc(fn: PhaseRpc, args?: Record<string, unknown>): ReturnType<UntypedClient["rpc"]>;
+export interface PhaseRpcResult<T = unknown> extends PromiseLike<{
+  data: T;
+  error: unknown;
+}> {
+  order(column: string, options?: { ascending?: boolean }): PhaseRpcResult<T>;
+  range(from: number, to: number): PhaseRpcResult<T>;
 }
 
-export const db = supabase as unknown as PhaseDb;
+export interface PhaseDb {
+  from(table: PhaseTable): ReturnType<UntypedClient["from"]>;
+  // Callers await the result and unwrap it, paging set-returning RPCs
+  // with order/range; the row shape is each module's declared contract,
+  // so data is unknown here, never any.
+  rpc<T = unknown>(fn: PhaseRpc, args?: Record<string, unknown>): PhaseRpcResult<T>;
+}
+
+// Delegating wrapper, not a cast of the whole client: only the two bridge
+// methods are reachable, each restricted to the phase names above. The
+// builder itself stays untyped by design (see the module comment), which is
+// the single boundary cast in from() and the erased args in rpc().
+export const db: PhaseDb = {
+  from: (table) => supabase.from(table) as ReturnType<UntypedClient["from"]>,
+  rpc: ((fn: PhaseRpc, args?: Record<string, unknown>) =>
+    supabase.rpc(fn, args as never)) as PhaseDb["rpc"],
+};

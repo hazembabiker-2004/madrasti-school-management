@@ -394,3 +394,33 @@ claim that the deployed site's commit matches `main`, nor any live QA.
    `20261224130000`, and `20261224140000`, applied on 2026-12-24 under
    the documented bypass for those four only; the first actual backup
    and restore trial remain open gates before real users or launch.
+
+### Operator activation pack — Captcha, logo sweep, SMTP (prepared, not live)
+
+Everything code-side for these three gates is in the tree and inert;
+each remaining step needs only Hazem's account/key, in this order:
+
+1. **Captcha (never server-first):** Hazem creates the provider
+   account (hCaptcha or Turnstile) and its site key + secret. Set the
+   client values only (`VITE_CAPTCHA_PROVIDER`, `VITE_CAPTCHA_SITE_KEY`,
+   Expo `EXPO_PUBLIC_CAPTCHA_URL=https://madrasti-azure.vercel.app/captcha`),
+   deploy, and prove the widget on web and mobile while the server is
+   still off. Only then enable Captcha in the Supabase dashboard with
+   the matching secret (the commented `[auth.captcha]` template in
+   `supabase/config.toml` names `CAPTCHA_PROVIDER`/`CAPTCHA_SECRET` for
+   the CLI path) and re-prove sign-in on both clients. Rollback:
+   disable in the dashboard first, then clear the client values.
+2. **Logo-orphan sweep:** `.github/workflows/logo-orphan-sweep.yml` is
+   ready (weekly `--apply`, manual dry-run by default, pinned actions,
+   `contents: read`). Hazem grants the `workflows` permission so it can
+   be pushed with `ci.yml`, and adds the `SUPABASE_URL` and
+   `SUPABASE_SERVICE_ROLE_KEY` repository secrets (values never in git
+   or chat; the script refuses any destination but the pinned project).
+   First run: manual dry-run, review the per-organization audit lines,
+   then trust the schedule.
+3. **SMTP:** the 13 Arabic templates and the commented
+   `[auth.email.smtp]` template are ready. Hazem picks the provider and
+   sender address, adds SPF/DKIM/DMARC, and supplies `SMTP_HOST`,
+   `SMTP_USER`, `SMTP_PASS`, `SMTP_ADMIN_EMAIL` through the operator
+   environment only; then follow the SMTP execution plan above
+   (templates + `/login`/`/setup` redirects + rate limit + real sends).

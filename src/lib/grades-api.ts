@@ -76,7 +76,11 @@ export function resultsOptions(orgId: string, sectionId: string, termId: string)
       // truncate in a large section (SUPA-G4-06).
       const rows = await fetchAllRows<GradeResultRow>((from, to) =>
         db
-          .rpc("grade_results", { _org: orgId, _section: sectionId, _term: termId })
+          .rpc<GradeResultRow[]>("grade_results", {
+            _org: orgId,
+            _section: sectionId,
+            _term: termId,
+          })
           .order("student_id", { ascending: true })
           .order("subject_id", { ascending: true })
           .range(from, to),

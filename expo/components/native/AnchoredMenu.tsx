@@ -2,6 +2,8 @@ import { type SFSymbol, SymbolView } from "expo-symbols";
 import { type ComponentRef, useEffect, useRef, useState } from "react";
 import { Modal, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
+import { useDirection } from "@/lib/madrasti/direction";
+import { t } from "@/lib/madrasti/i18n";
 import { symbolProps } from "@/lib/symbols";
 import { radius, space, useThemeColors } from "@/lib/theme";
 
@@ -25,6 +27,7 @@ export interface AnchoredMenuProps {
  */
 export function AnchoredMenu({ open, onClose, items }: AnchoredMenuProps) {
   const c = useThemeColors();
+  const { locale } = useDirection();
   const window = useWindowDimensions();
   const anchor = useRef<ComponentRef<typeof View>>(null);
   const [frame, setFrame] = useState<{
@@ -44,7 +47,7 @@ export function AnchoredMenu({ open, onClose, items }: AnchoredMenuProps) {
     <View ref={anchor} pointerEvents="none" style={StyleSheet.absoluteFill}>
       <Modal transparent visible={open && frame !== null} onRequestClose={onClose}>
         <Pressable
-          accessibilityLabel="Close menu"
+          accessibilityLabel={t(locale, "closeMenu")}
           onPress={onClose}
           style={StyleSheet.absoluteFill}
         />
