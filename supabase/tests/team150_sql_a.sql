@@ -38,7 +38,7 @@ begin
   perform set_config('request.jwt.claims',
     json_build_object('sub', ow, 'email', 'sqla-owner@test.madrasti')::text, true);
   execute 'set local role authenticated';
-  perform public.accept_invitations();
+  perform public.respond_to_invitation((e->>'membership_id')::uuid, true) from jsonb_array_elements(public.list_my_invitations()) e where e->>'state' = 'pending';
   execute 'reset role';
   perform set_config('request.jwt.claims', '{}', true);
 

@@ -1,5 +1,6 @@
 import type { Database } from "../../integrations/supabase/types";
-import { fetchAllPages, mayAcceptInvitations, type Mark, type PermRow } from "./logic";
+import { sha256Hex } from "./encrypted-store";
+import { fetchAllPages, type Mark, type PermRow } from "./logic";
 import {
   isNetworkError,
   NO_ORG,
@@ -17,6 +18,7 @@ import {
   isKnownOffline,
   noteNetworkFailure,
   noteNetworkSuccess,
+  purgeRemovedOrgCache,
   registerOfflineClearListener,
   registerOfflineExecutor,
   updateCachedValue,
@@ -38,11 +40,18 @@ import { supabase } from "./supabase";
 const db = supabase;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+// Identity data (context + permissions) is cached for at most a day:
+// a removed membership or revoked permission must not keep rendering
+// (or serving cached org data) for a week. Online, the session layer
+// revalidates far sooner (foreground + interval); this TTL is the
+// offline bound, after which entry fails closed instead of trusting
+// stale identity. Reference/name caches are bounded to two days.
 const TTL = {
-  context: 7 * DAY_MS,
-  reference: 7 * DAY_MS, // sections, terms, subjects, names, teachers, branches
-  timetable: 3 * DAY_MS,
-  results: 3 * DAY_MS,
+  context: DAY_MS,
+  permissions: DAY_MS,
+  reference: 2 * DAY_MS, // sections, terms, subjects, names, teachers, branches
+  timetable: 2 * DAY_MS,
+  results: 2 * DAY_MS,
   notifications: 2 * DAY_MS,
   invoices: 2 * DAY_MS,
   register: 2 * DAY_MS,
@@ -66,6 +75,20 @@ function assertOrgScope(orgId: string): OfflineScope {
   if (!scope || scope.orgId !== orgId) throw new ScopeChangedError();
   assertOfflineScope(scope);
   return scope;
+}
+
+/**
+ * Refuse a screen-facing read for an organization that is no longer
+ * current, so a stale screen (or a deep link replayed after an org
+ * switch) cannot fetch or cache the previous organization's data under
+ * the new session. NO_ORG (context still loading) is allowed; session
+ * context/permission loads do not use this guard.
+ */
+function assertReadScope(orgId: string): void {
+  const scope = getOfflineScope();
+  if (scope && scope.orgId !== NO_ORG && scope.orgId !== orgId) {
+    throw new ScopeChangedError();
+  }
 }
 
 /** The save landed but the close was rejected by the server. */
@@ -107,26 +130,13 @@ export type Ctx = {
 };
 
 /**
- * Claim pending invitations for a confirmed email, exactly like the web
- * login. Failure never blocks sign-in: my_context is the source of truth
- * and the claim is idempotent, so the next sign-in retries it.
+ * Invitations are never claimed automatically (wave324 vuln 7): signing
+ * in, restoring a session, or setting a password must not join anyone to
+ * an organization. Explicit per-organization accept/reject lives on the
+ * web dashboard (PendingInvitations) against the consent RPC contract
+ * in docs/invitation-consent-and-delivery.md; the Expo consent screen is
+ * a documented follow-up, and until it ships Expo simply never claims.
  */
-export async function claimInvitations(
-  user: { email_confirmed_at?: string | null } | null | undefined,
-): Promise<void> {
-  if (!mayAcceptInvitations(user)) return;
-  // Bounded: on a weak connection this must not hang sign-in; the claim
-  // is idempotent and the next sign-in retries it.
-  await withTimeout(
-    (async () => {
-      await db.rpc("accept_invitations").then(
-        () => undefined,
-        () => undefined,
-      );
-    })(),
-    8_000,
-  ).catch(() => undefined);
-}
 
 export async function fetchContext(): Promise<Ctx> {
   const scope = getOfflineScope();
@@ -137,7 +147,17 @@ export async function fetchContext(): Promise<Ctx> {
     scope: scope ? { userId: scope.userId, orgId: NO_ORG } : null,
     name: "context",
     ttlMs: TTL.context,
-    load: async () => unwrap(await db.rpc("my_context")) as Ctx,
+    load: async () => {
+      const ctx = unwrap(await db.rpc("my_context")) as Ctx;
+      // Fresh server truth: cached reads of organizations this user is
+      // no longer an active member of are purged now, not served until
+      // their TTL. Best effort — a purge failure must not block sign-in.
+      const activeOrgIds = ctx.memberships
+        .filter((m) => m.status === "active")
+        .map((m) => m.organization_id);
+      await purgeRemovedOrgCache(ctx.user_id, activeOrgIds).catch(() => []);
+      return ctx;
+    },
     // Identity is verified on the payload itself: a context fetched
     // under a session that changed mid-read belongs to the new user and
     // must never be cached — or returned — as the previous user's.
@@ -152,7 +172,7 @@ export async function fetchPermissions(orgId: string): Promise<PermRow[]> {
   return cachedRead({
     scope: scopeFor(orgId),
     name: "permissions",
-    ttlMs: TTL.context,
+    ttlMs: TTL.permissions,
     load: async () => unwrap(await db.rpc("my_permissions", { _org: orgId })) as PermRow[],
   });
 }
@@ -171,6 +191,7 @@ export type Term = { id: string; academic_year_id: string; name: string; status:
 export type Subject = { id: string; name: string; name_en: string | null; code: string };
 
 export async function fetchSections(orgId: string): Promise<Section[]> {
+  assertReadScope(orgId);
   return cachedRead({
     scope: scopeFor(orgId),
     name: "sections",
@@ -190,6 +211,7 @@ export async function fetchSections(orgId: string): Promise<Section[]> {
 }
 
 export async function fetchTerms(orgId: string): Promise<Term[]> {
+  assertReadScope(orgId);
   return cachedRead({
     scope: scopeFor(orgId),
     name: "terms",
@@ -208,6 +230,7 @@ export async function fetchTerms(orgId: string): Promise<Term[]> {
 }
 
 export async function fetchSubjects(orgId: string): Promise<Subject[]> {
+  assertReadScope(orgId);
   return cachedRead({
     scope: scopeFor(orgId),
     name: "subjects",
@@ -226,33 +249,66 @@ export async function fetchSubjects(orgId: string): Promise<Subject[]> {
   });
 }
 
-/** Student display names only — never national id or birth date on mobile. */
-export async function fetchStudentNames(orgId: string): Promise<Map<string, string>> {
+/**
+ * Student display names for exactly the students on screen — never the
+ * whole organization's roster. Callers pass the ids they are about to
+ * render (register records, result rows, invoice rows); persons are
+ * then fetched by those students' person ids only. Display names only:
+ * never national id or birth date on mobile.
+ */
+export async function fetchStudentNames(
+  orgId: string,
+  studentIds: readonly string[],
+): Promise<Map<string, string>> {
+  assertReadScope(orgId);
+  const ids = [...new Set(studentIds)].sort();
+  if (ids.length === 0) return new Map();
   return cachedRead<Map<string, string>, [string, string][]>({
     scope: scopeFor(orgId),
-    name: "student-names",
+    // Opaque cache name: the id set itself never lands in a storage key.
+    name: `student-names:${sha256Hex(ids.join(",")).slice(0, 32)}`,
     ttlMs: TTL.reference,
     serialize: (names) => [...names.entries()],
     deserialize: (entries) => new Map(entries),
     load: async () => {
-      const students = await fetchAllPages<{ id: string; person_id: string }>((from, to) =>
-        db
-          .from("students")
-          .select("id,person_id")
-          .eq("organization_id", orgId)
-          .order("id")
-          .range(from, to),
+      const students: { id: string; person_id: string }[] = [];
+      for (let i = 0; i < ids.length; i += 100) {
+        const chunk = ids.slice(i, i + 100);
+        students.push(
+          ...(await fetchAllPages<{ id: string; person_id: string }>((from, to) =>
+            db
+              .from("students")
+              .select("id,person_id")
+              .eq("organization_id", orgId)
+              .in("id", chunk)
+              .order("id")
+              .range(from, to),
+          )),
+        );
+      }
+      const personIds = [...new Set(students.map((row) => row.person_id))];
+      const persons: { id: string; full_name: string }[] = [];
+      for (let i = 0; i < personIds.length; i += 100) {
+        const chunk = personIds.slice(i, i + 100);
+        persons.push(
+          ...(await fetchAllPages<{ id: string; full_name: string }>((from, to) =>
+            db
+              .from("persons")
+              .select("id,full_name")
+              .eq("organization_id", orgId)
+              .in("id", chunk)
+              .order("id")
+              .range(from, to),
+          )),
+        );
+      }
+      const byPerson = new Map(persons.map((person) => [person.id, person.full_name]));
+      return new Map(
+        students.map((student) => [
+          student.id,
+          byPerson.get(student.person_id) ?? student.id.slice(0, 8),
+        ]),
       );
-      const persons = await fetchAllPages<{ id: string; full_name: string }>((from, to) =>
-        db
-          .from("persons")
-          .select("id,full_name")
-          .eq("organization_id", orgId)
-          .order("id")
-          .range(from, to),
-      );
-      const byPerson = new Map(persons.map((p) => [p.id, p.full_name]));
-      return new Map(students.map((s) => [s.id, byPerson.get(s.person_id) ?? s.id.slice(0, 8)]));
     },
   });
 }
@@ -347,6 +403,7 @@ export async function openRegister(
   sectionId: string,
   date: string,
 ): Promise<OpenRegister> {
+  assertReadScope(orgId);
   const scope = scopeFor(orgId);
   const name = `register:${sectionId}:${date}`;
   const meta = await cachedReadMeta({
@@ -553,6 +610,7 @@ export type TimetableEntry = {
 };
 
 export async function fetchTimetable(orgId: string, termId: string): Promise<TimetableEntry[]> {
+  assertReadScope(orgId);
   return cachedRead({
     scope: scopeFor(orgId),
     name: `timetable:${termId}`,
@@ -588,6 +646,7 @@ export async function fetchResults(
   sectionId: string,
   termId: string,
 ): Promise<GradeResultRow[]> {
+  assertReadScope(orgId);
   return cachedRead({
     scope: scopeFor(orgId),
     name: `results:${sectionId}:${termId}`,
@@ -623,6 +682,7 @@ export type AppNotification = {
 };
 
 export async function fetchNotifications(orgId: string): Promise<AppNotification[]> {
+  assertReadScope(orgId);
   return cachedRead({
     scope: scopeFor(orgId),
     name: "notifications",
@@ -635,6 +695,7 @@ export async function fetchNotifications(orgId: string): Promise<AppNotification
 }
 
 export async function fetchUnreadCount(orgId: string): Promise<number> {
+  assertReadScope(orgId);
   return cachedRead({
     scope: scopeFor(orgId),
     name: "unread-count",
@@ -675,18 +736,48 @@ export async function setNotificationState(
   return { queued: outcome.queued };
 }
 
-async function markAllReadRemote(orgId: string): Promise<number> {
-  return Number(unwrap(await db.rpc("mark_all_notifications_read", { _org: orgId })) ?? 0);
+/**
+ * Mark read exactly the notifications that existed at the user's
+ * action (`cutoffAt`), one by one. The server RPC marks everything
+ * visible at replay time, so a queued mark-all would swallow
+ * notifications that arrived while it sat in the queue; the cutoff
+ * path never does. A notification created just before the action but
+ * timestamped by a server clock ahead of the device may be missed and
+ * stays visibly unread — the safe direction. Unread paging is bounded
+ * by the RPC offset cap (10,000); beyond that the remainder stays
+ * unread and visible rather than being silently claimed.
+ */
+async function markAllReadRemote(orgId: string, cutoffAt: number): Promise<number> {
+  const ids: string[] = [];
+  for (let offset = 0; offset <= 10_000; offset += 200) {
+    const page = unwrap(
+      await db.rpc("my_notifications", {
+        _org: orgId,
+        _filter: "unread",
+        _limit: 200,
+        _offset: offset,
+      }),
+    ) as AppNotification[];
+    for (const row of page) {
+      if (Date.parse(row.created_at) <= cutoffAt) ids.push(row.id);
+    }
+    if (page.length < 200) break;
+  }
+  for (const id of ids) {
+    await setNotificationStateRemote(id, true, null);
+  }
+  return ids.length;
 }
 
-/** Apply now, or queue durably when the network fails. */
+/** Apply now, or queue durably (with its cutoff) when the network fails. */
 export async function markAllRead(orgId: string): Promise<{ queued: boolean; count: number }> {
   // A write for an organization that is no longer current is refused,
   // never sent or queued under the wrong scope.
   const scope = assertOrgScope(orgId);
+  const cutoffAt = Date.now();
   const outcome = await writeOrQueue(
-    { kind: "markAllRead" },
-    () => markAllReadRemote(orgId),
+    { kind: "markAllRead", cutoffAt },
+    () => markAllReadRemote(orgId, cutoffAt),
     scope,
   );
   return { queued: outcome.queued, count: outcome.value ?? 0 };
@@ -701,6 +792,7 @@ export type SearchHit = {
 };
 
 export async function globalSearch(orgId: string, query: string): Promise<SearchHit[]> {
+  assertReadScope(orgId);
   // Search is not cached (results must be current), but it still gets
   // the weak-connection deadline and feeds the connectivity indicator.
   try {
@@ -734,6 +826,7 @@ export type Invoice = {
 };
 
 export async function fetchInvoices(orgId: string): Promise<Invoice[]> {
+  assertReadScope(orgId);
   return cachedRead({
     scope: scopeFor(orgId),
     name: "invoices",
@@ -772,6 +865,7 @@ export type Branch = { id: string; name: string };
 
 /** Branch names for picker labels (same-name teachers told apart). */
 export async function fetchBranches(orgId: string): Promise<Branch[]> {
+  assertReadScope(orgId);
   return cachedRead({
     scope: scopeFor(orgId),
     name: "branches",
@@ -797,6 +891,7 @@ export async function fetchBranches(orgId: string): Promise<Branch[]> {
  * on mobile; type/branch tell same-name teachers apart in the picker.
  */
 export async function fetchTeachers(orgId: string): Promise<Teacher[]> {
+  assertReadScope(orgId);
   return cachedRead({
     scope: scopeFor(orgId),
     name: "teachers",
@@ -816,14 +911,24 @@ export async function fetchTeachers(orgId: string): Promise<Teacher[]> {
           .order("id")
           .range(from, to),
       );
-      const persons = await fetchAllPages<{ id: string; full_name: string }>((from, to) =>
-        db
-          .from("persons")
-          .select("id,full_name")
-          .eq("organization_id", orgId)
-          .order("id")
-          .range(from, to),
-      );
+      // Names only for the staff rows above — never every person in
+      // the organization (students, parents) for a teacher picker.
+      const personIds = [...new Set(staff.map((row) => row.person_id))];
+      const persons: { id: string; full_name: string }[] = [];
+      for (let i = 0; i < personIds.length; i += 100) {
+        const chunk = personIds.slice(i, i + 100);
+        persons.push(
+          ...(await fetchAllPages<{ id: string; full_name: string }>((from, to) =>
+            db
+              .from("persons")
+              .select("id,full_name")
+              .eq("organization_id", orgId)
+              .in("id", chunk)
+              .order("id")
+              .range(from, to),
+          )),
+        );
+      }
       const byPerson = new Map(persons.map((p) => [p.id, p.full_name]));
       return staff
         .map((row) => ({
@@ -865,7 +970,10 @@ registerOfflineExecutor(async (op) => {
       );
       break;
     case "markAllRead":
-      await withTimeout(markAllReadRemote(op.orgId), WRITE_TIMEOUT_MS);
+      await withTimeout(
+        markAllReadRemote(op.orgId, payload.cutoffAt ?? op.createdAt),
+        WRITE_TIMEOUT_MS,
+      );
       break;
     default:
       // Unreachable: stored operations are fully validated on load and

@@ -96,7 +96,15 @@ vi.mock("@/integrations/supabase/client", () => ({
 
 const ORG = "123e4567-e89b-42d3-a456-426614174000";
 const OTHER_ORG = "123e4567-e89b-42d3-a456-426614174001";
-const PNG_HEAD = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+// Minimal PNG header with a real IHDR declaring 512x512.
+const PNG_HEAD = (() => {
+  const bytes = new Uint8Array(24);
+  bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+  bytes.set([0x49, 0x48, 0x44, 0x52], 12);
+  new DataView(bytes.buffer).setUint32(16, 512);
+  new DataView(bytes.buffer).setUint32(20, 512);
+  return bytes;
+})();
 
 function logoFile(type: string, head: Uint8Array, size = head.length): File {
   // A real File: slice/arrayBuffer behave as in the browser. Only the
@@ -139,6 +147,16 @@ describe("uploadLogo validation", () => {
     );
     await expect(uploadLogo(ORG, logoFile("image/svg+xml", html), null)).rejects.toThrow(
       "LOGO_TYPE_INVALID",
+    );
+    expect(mock.state.uploadCalls).toEqual([]);
+  });
+
+  it("rejects a pixel-bomb logo before storage", async () => {
+    const bomb = PNG_HEAD.slice();
+    new DataView(bomb.buffer).setUint32(16, 100_000);
+    new DataView(bomb.buffer).setUint32(20, 100_000);
+    await expect(uploadLogo(ORG, logoFile("image/png", bomb), null)).rejects.toThrow(
+      "LOGO_DIMENSIONS_INVALID",
     );
     expect(mock.state.uploadCalls).toEqual([]);
   });

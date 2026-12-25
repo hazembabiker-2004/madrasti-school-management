@@ -37,7 +37,7 @@ import { useSession } from "@/lib/madrasti/session";
 import { useAsync } from "@/lib/madrasti/use-async";
 
 export default function AttendanceScreen() {
-  const { org, locale, can } = useSession();
+  const { org, locale, can, canIn, perms } = useSession();
   const dir = rtl(locale);
   const colors = useMadrastiColors();
   const styles = useMadrastiStyles();
@@ -73,7 +73,19 @@ export default function AttendanceScreen() {
     setBusy(false);
   }, [orgId]);
 
-  const sections = useAsync(async () => (orgId ? fetchSections(orgId) : []), [orgId]);
+  // Gate before fetching, then branch-filter: a teacher who records
+  // attendance in one branch never lists (or opens) another branch's
+  // sections.
+  const allowed = can("attendance.view") || can("attendance.record");
+  const sections = useAsync(async () => {
+    if (!orgId || !allowed) return [];
+    const rows = await fetchSections(orgId);
+    return rows.filter(
+      (section) =>
+        canIn("attendance.view", section.branch_id) ||
+        canIn("attendance.record", section.branch_id),
+    );
+  }, [orgId, allowed, perms]);
 
   if (!can("attendance.view") && !can("attendance.record")) {
     return (
@@ -90,15 +102,17 @@ export default function AttendanceScreen() {
     setBusy(true);
     setNotice(null);
     try {
-      const [register, studentNames] = await Promise.all([
-        openRegister(forOrg, forSection, date),
-        // Names are display only: a network failure here must not block
-        // a cached register from opening offline.
-        fetchStudentNames(forOrg).catch((err: unknown) => {
-          if (isNetworkError(err)) return new Map<string, string>();
-          throw err;
-        }),
-      ]);
+      const register = await openRegister(forOrg, forSection, date);
+      // Names for this register's students only, never the whole
+      // roster. Display only: a network failure here must not block a
+      // cached register from opening offline.
+      const studentNames = await fetchStudentNames(
+        forOrg,
+        register.records.map((record) => record.student_id),
+      ).catch((err: unknown) => {
+        if (isNetworkError(err)) return new Map<string, string>();
+        throw err;
+      });
       if (orgRef.current !== forOrg) return;
       setNames(studentNames);
       if (register.stale) setNotice(t(locale, "connStale"));
@@ -168,7 +182,11 @@ export default function AttendanceScreen() {
   }
 
   const totals = attendanceTotals(marks);
-  const editable = can("attendance.record") && sessionStatus === "open";
+  const selectedSection = (sections.data ?? []).find((section) => section.id === sectionId);
+  const editable =
+    sessionStatus === "open" &&
+    selectedSection !== undefined &&
+    canIn("attendance.record", selectedSection.branch_id);
 
   return (
     <Screen locale={locale} title={t(locale, "attendance")}>

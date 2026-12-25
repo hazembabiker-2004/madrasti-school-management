@@ -195,10 +195,35 @@ export type PermRow = {
   denied_branch_ids?: string[];
 };
 
+/**
+ * Holds the permission SOMEWHERE in the organization (any branch).
+ * Never enough on its own for an organization-wide list or action:
+ * branch-scoped holders must be filtered to their branches (canIn) or
+ * refused the org-wide surface (canAll), or a branch teacher sees every
+ * branch's invoices/results. Screens fetch only after this gate and
+ * then apply canIn/canAll to what they actually show.
+ */
 export function can(rows: readonly PermRow[], key: string): boolean {
   return rows.some((r) => r.permission_key === key);
 }
 
+/** Holds the permission for the whole organization (org-wide grant). */
+export function canAll(rows: readonly PermRow[], key: string): boolean {
+  return rows.some((r) => r.permission_key === key && r.org_wide);
+}
+
+/**
+ * Org-wide with no explicit branch deny: the only scope allowed to
+ * render an unfiltered organization-wide list. An org-wide grant with
+ * a branch deny must not carry the denied branch's rows into the list.
+ */
+export function canAllWithoutDeny(rows: readonly PermRow[], key: string): boolean {
+  return rows.some(
+    (r) => r.permission_key === key && r.org_wide && (r.denied_branch_ids?.length ?? 0) === 0,
+  );
+}
+
+/** Holds the permission for this branch (explicit deny wins). */
 export function canIn(rows: readonly PermRow[], key: string, branchId: string): boolean {
   return rows.some(
     (r) =>
@@ -206,6 +231,29 @@ export function canIn(rows: readonly PermRow[], key: string, branchId: string): 
       !r.denied_branch_ids?.includes(branchId) &&
       (r.org_wide || r.branch_ids.includes(branchId)),
   );
+}
+
+// --- Membership selection ---
+
+export type MembershipLike = { organization_id: string; status: string };
+
+/**
+ * The working organization: the saved choice while it is still an
+ * ACTIVE organization, otherwise the first active one, otherwise null.
+ * A suspended/invited/removed membership is never selected as the
+ * working org — selecting it would point the offline scope (cached
+ * reads + queue flush) at an organization the user may no longer act
+ * in. The membership list itself stays visible for explanation.
+ * (my_context returns the organization's status in `status` and only
+ * active memberships; a stale cached context can still name an org
+ * that has since been suspended or removed.)
+ */
+export function pickActiveOrg<T extends MembershipLike>(
+  memberships: readonly T[],
+  savedOrgId: string | null | undefined,
+): T | null {
+  const active = memberships.filter((m) => m.status === "active");
+  return active.find((m) => m.organization_id === savedOrgId) ?? active[0] ?? null;
 }
 
 // --- Auth (mirrors src/lib/auth-flow.ts contracts) ---

@@ -33,6 +33,14 @@
 // - Transport failures retry with exponential backoff up to a cap, then
 //   rest as "failed" — visible and kept, never silently deleted. Only an
 //   explicit retry or discard by the user resolves them.
+// - A pending operation whose intent is older than MAX_QUEUE_AGE_MS
+//   expires the same way: it rests as "failed" with an expiry note,
+//   visible and kept, and is never replayed automatically. Replaying a
+//   week-old register close or mark-all-read under today's session
+//   would act on a world the user no longer sees; an explicit retry is
+//   a fresh authorization and restarts the window. markAllRead also
+//   carries the cutoff time of the user's action, so even a prompt
+//   replay can never mark notifications created after that action.
 // - Corrupt or invalid stored entries are quarantined under a `.corrupt`
 //   sibling key and counted visibly — never silently overwritten, never
 //   executed. Only an explicit discard removes the quarantine.
@@ -70,7 +78,16 @@ export type QueuedOpPayload =
       read: boolean | null;
       archived: boolean | null;
     }
-  | { kind: "markAllRead" };
+  | {
+      kind: "markAllRead";
+      /**
+       * Epoch ms of the user's action. Replay marks only notifications
+       * created at or before this instant — never ones that arrived
+       * while the operation sat in the queue. Filled by enqueue when
+       * the caller omits it; legacy stored ops normalize to createdAt.
+       */
+      cutoffAt?: number;
+    };
 
 export type QueuedOpStatus = "pending" | "failed" | "conflict";
 
@@ -96,7 +113,13 @@ export type QueueLimits = {
   maxBytes?: number;
   /** Total UTF-8 bytes of every scope's queue on the device. */
   globalMaxBytes?: number;
+  /** Pending intent older than this rests as failed instead of replaying. */
+  maxAgeMs?: number;
 };
+
+/** One week: past this, queued intent needs explicit re-authorization. */
+export const MAX_QUEUE_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const CLOCK_SKEW_MS = 5 * 60 * 1000;
 
 export const DEFAULT_QUEUE_LIMITS: QueueLimits = {
   maxOps: 200,
@@ -109,6 +132,7 @@ export const DEFAULT_QUEUE_LIMITS: QueueLimits = {
   backoffCapMs: 1_800_000,
   maxBytes: 4_000_000,
   globalMaxBytes: 8_000_000,
+  maxAgeMs: MAX_QUEUE_AGE_MS,
 };
 
 const QUARANTINE_MAX_ENTRIES = 50;
@@ -132,7 +156,6 @@ const QUARANTINE_MAX_BYTES = 1_000_000;
  */
 export const QUEUE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 export const QUARANTINE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
-const CLOCK_SKEW_MS = 5 * 60 * 1000;
 
 /** Delay before retry number `attempts` (1-based), capped. */
 export function backoffMs(attempts: number, limits: QueueLimits = DEFAULT_QUEUE_LIMITS): number {
@@ -230,7 +253,9 @@ function validPayload(value: unknown): QueuedOpPayload | null {
           }
         : null;
     case "markAllRead":
-      return { kind: "markAllRead" };
+      return value.cutoffAt === undefined || isTimestamp(value.cutoffAt)
+        ? { kind: "markAllRead", cutoffAt: value.cutoffAt as number | undefined }
+        : null;
     default:
       // Unknown kinds are never executed and never counted as sent.
       return null;
@@ -272,6 +297,13 @@ function validOp(
     !(typeof value.lastError === "string" || value.lastError === null)
   ) {
     return null;
+  }
+  if (payload.kind === "markAllRead") {
+    // Legacy ops predate the cutoff: their creation time is the action
+    // time. A cutoff past creation (forged/clock jump) clamps back to
+    // creation so replay can never swallow later notifications.
+    const createdAt = value.createdAt as number;
+    payload.cutoffAt = Math.min(payload.cutoffAt ?? createdAt, createdAt + CLOCK_SKEW_MS);
   }
   return {
     id: value.id,
@@ -507,7 +539,19 @@ export function createOfflineQueue(
     }
     if (corrupt.length > 0) await quarantine(corrupt);
     const pruned = pruneSuperseded(ops);
-    if (corrupt.length > 0 || droppedForeign || pruned.length !== ops.length) {
+    // Expiry: stale pending intent rests as failed (visible, kept,
+    // explicit retry re-authorizes). An operation being sent right now
+    // is exempt — its outcome is already being decided.
+    const maxAgeMs = limits.maxAgeMs ?? MAX_QUEUE_AGE_MS;
+    let expiredAny = false;
+    for (const op of pruned) {
+      if (op.status === "pending" && !inFlight.has(op.id) && now() - op.updatedAt > maxAgeMs) {
+        op.status = "failed";
+        op.lastError = "expired: queued intent older than the replay window";
+        expiredAny = true;
+      }
+    }
+    if (corrupt.length > 0 || droppedForeign || pruned.length !== ops.length || expiredAny) {
       await save(pruned);
     }
     return pruned;
@@ -563,6 +607,9 @@ export function createOfflineQueue(
     payload: QueuedOpPayload,
     at: number,
   ): { op: QueuedOp; coalesced: boolean } {
+    if (payload.kind === "markAllRead" && payload.cutoffAt === undefined) {
+      payload = { ...payload, cutoffAt: at };
+    }
     const key = coalesceKey(payload);
     for (let i = ops.length - 1; i >= 0; i -= 1) {
       const existing = ops[i] as QueuedOp;
@@ -916,6 +963,10 @@ export function createOfflineQueue(
           op.status = "pending";
           op.attempts = 0;
           op.nextAttemptAt = now();
+          // Explicit retry is fresh authorization: restart the expiry
+          // window (a markAllRead cutoff stays the original action
+          // time, so future notifications are still never swallowed).
+          op.updatedAt = now();
           op.lastError = null;
           revived += 1;
         }

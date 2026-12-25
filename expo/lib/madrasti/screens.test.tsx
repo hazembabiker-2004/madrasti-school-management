@@ -41,6 +41,10 @@ mock.module("react-native", () => ({
     openURL: async () => {},
   },
   useColorScheme: () => "light",
+  AppState: {
+    currentState: "active",
+    addEventListener: () => ({ remove: () => {} }),
+  },
   I18nManager: { isRTL: true },
   AccessibilityInfo: { isReduceMotionEnabled: async () => true },
   Animated: {
@@ -125,6 +129,9 @@ const sessionState = {
   locale: "ar" as const,
   error: false,
   can: () => true,
+  canAll: () => true,
+  canAllWithoutDeny: () => true,
+  canIn: () => true,
   setOrg: () => {},
   toggleLocale: () => {},
   reload: async () => {},

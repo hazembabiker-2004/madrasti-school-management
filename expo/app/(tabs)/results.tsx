@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 
 import { Card, Chip, rtl, Screen, StateView, useMadrastiStyles } from "@/components/madrasti/ui";
@@ -15,28 +15,50 @@ import { useSession } from "@/lib/madrasti/session";
 import { useAsync } from "@/lib/madrasti/use-async";
 
 export default function ResultsScreen() {
-  const { org, locale, can } = useSession();
+  const { org, locale, can, canIn, perms } = useSession();
   const dir = rtl(locale);
   const styles = useMadrastiStyles();
   const orgId = org?.organization_id ?? "";
   const [sectionId, setSectionId] = useState("");
+  // A section chosen in another organization must never carry over.
+  const orgRef = useRef(orgId);
+  useEffect(() => {
+    if (orgRef.current === orgId) return;
+    orgRef.current = orgId;
+    setSectionId("");
+  }, [orgId]);
 
+  // Gate before fetching; sections are branch-filtered so results are
+  // only ever requested for a branch the user may view.
+  const allowed = can("grades.view");
   const base = useAsync(async () => {
-    if (!orgId) return null;
-    const [terms, sections, subjects, names] = await Promise.all([
+    if (!orgId || !allowed) return null;
+    const [terms, sections, subjects] = await Promise.all([
       fetchTerms(orgId),
       fetchSections(orgId),
       fetchSubjects(orgId),
-      fetchStudentNames(orgId),
     ]);
-    return { terms, sections, subjects, names };
-  }, [orgId]);
+    return {
+      terms,
+      sections: sections.filter((section) => canIn("grades.view", section.branch_id)),
+      subjects,
+    };
+  }, [orgId, allowed, perms]);
 
   const term = base.data?.terms.find((row) => row.status === "active") ?? base.data?.terms[0];
-  const results = useAsync(
-    async () => (orgId && sectionId && term ? fetchResults(orgId, sectionId, term.id) : []),
-    [orgId, sectionId, term?.id ?? ""],
-  );
+  const sectionAllowed = (base.data?.sections ?? []).some((section) => section.id === sectionId);
+  const results = useAsync(async () => {
+    if (!orgId || !sectionId || !term || !sectionAllowed) {
+      return { rows: [], names: new Map<string, string>() };
+    }
+    const rows = await fetchResults(orgId, sectionId, term.id);
+    // Names for the students in these results only.
+    const names = await fetchStudentNames(
+      orgId,
+      rows.map((row) => row.student_id),
+    );
+    return { rows, names };
+  }, [orgId, sectionId, term?.id ?? "", sectionAllowed]);
 
   if (!can("grades.view")) {
     return (
@@ -47,7 +69,7 @@ export default function ResultsScreen() {
   }
 
   const byStudent = new Map<string, { subjectId: string; percent: number | null }[]>();
-  for (const row of results.data ?? []) {
+  for (const row of results.data?.rows ?? []) {
     const list = byStudent.get(row.student_id) ?? [];
     list.push({ subjectId: row.subject_id, percent: row.percent });
     byStudent.set(row.student_id, list);
@@ -111,7 +133,7 @@ export default function ResultsScreen() {
           <Card key={student.studentId}>
             <View style={[dir.row, { justifyContent: "space-between" }]}>
               <Text style={[styles.strong, dir.align]}>
-                {base.data?.names.get(student.studentId) ?? student.studentId.slice(0, 8)}
+                {results.data?.names.get(student.studentId) ?? student.studentId.slice(0, 8)}
               </Text>
               <Text style={styles.muted}>
                 {t(locale, "rank")} {ranks[index] ? formatNumber(ranks[index], locale) : "—"}

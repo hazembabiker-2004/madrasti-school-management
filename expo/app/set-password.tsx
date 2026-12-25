@@ -12,7 +12,6 @@ import {
   useMadrastiColors,
   type MadrastiColors,
 } from "@/components/madrasti/ui";
-import { claimInvitations } from "@/lib/madrasti/api";
 import { t } from "@/lib/madrasti/i18n";
 import {
   looksLikeAuthLink,
@@ -212,9 +211,8 @@ export default function SetPasswordScreen() {
       setFailureKind(result.stage === "revoke-others" ? "revoke" : result.stage);
       return;
     }
-    // An invited user who just set a password claims their memberships
-    // (confirmed email only; the server re-checks) before entering.
-    await claimInvitations(session.user);
+    // Setting a password never accepts invitations automatically
+    // (wave324 vuln 7); consent is explicit per organization.
     router.replace("/(tabs)");
   }
 

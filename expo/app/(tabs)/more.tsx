@@ -7,7 +7,7 @@ import { t } from "@/lib/madrasti/i18n";
 import { useSession } from "@/lib/madrasti/session";
 
 export default function MoreScreen() {
-  const { ctx, org, locale, can, setOrg, toggleLocale, signOut } = useSession();
+  const { ctx, org, locale, canAllWithoutDeny, setOrg, toggleLocale, signOut } = useSession();
   const dir = rtl(locale);
   const styles = useMadrastiStyles();
 
@@ -23,14 +23,21 @@ export default function MoreScreen() {
       <Card>
         <Text style={[styles.strong, dir.align]}>{t(locale, "switchOrganization")}</Text>
         <View style={[dir.row, styles.rowWrap]}>
-          {(ctx?.memberships ?? []).map((membership) => (
-            <Chip
-              key={membership.membership_id}
-              label={locale === "ar" ? membership.name : (membership.name_en ?? membership.name)}
-              selected={org?.organization_id === membership.organization_id}
-              onPress={() => setOrg(membership)}
-            />
-          ))}
+          {(ctx?.memberships ?? []).map((membership) => {
+            const active = membership.status === "active";
+            const name =
+              locale === "ar" ? membership.name : (membership.name_en ?? membership.name);
+            return (
+              <Chip
+                key={membership.membership_id}
+                label={active ? name : `${name} · ${t(locale, "suspended")}`}
+                selected={org?.organization_id === membership.organization_id}
+                // Inactive organizations are listed for explanation
+                // only; they can never become the working org.
+                onPress={active ? () => setOrg(membership) : undefined}
+              />
+            );
+          })}
         </View>
       </Card>
 
@@ -41,7 +48,7 @@ export default function MoreScreen() {
 
       <Card>
         <Btn label={t(locale, "search")} onPress={() => router.push("/search")} />
-        {can("finance.view") ? (
+        {canAllWithoutDeny("finance.view") ? (
           <Btn
             label={t(locale, "invoices")}
             tone="ghost"

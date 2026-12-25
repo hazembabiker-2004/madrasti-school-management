@@ -26,6 +26,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { errorKey } from "@/lib/errors";
+import { classifyExistingInvite, inviteSubmitMode } from "@/lib/invitations";
 import { ORG_PERMS } from "@/lib/org";
 import { branchesOptions, departmentsOptions } from "@/lib/org-api";
 import { PAGE_SIZE, useCtx, useOrgPerms, type Membership } from "@/lib/session";
@@ -404,10 +405,24 @@ function Users({ orgId, membership }: { orgId: string; membership: Membership })
         branches={branches.data ?? []}
         permRows={perms.rows}
         roleName={roleName}
+        existingInviteFor={(email) => classifyExistingInvite(allMembers, email)}
         onClose={() => setInviting(false)}
         onInvite={async (input) => {
-          await inviteMember(orgId, input);
-          setNotice(t("users.invited"));
+          const existing = classifyExistingInvite(allMembers, input.email);
+          const mode = inviteSubmitMode(existing);
+          if (mode === "blocked") throw new Error("MEMBER_EXISTS");
+          if (mode === "reissue" && existing) {
+            // An expired invitation blocks invite_member (MEMBER_EXISTS);
+            // archiving it first is the explicit re-issue path. If the
+            // fresh invite then fails, the error surfaces and the old
+            // invitation stays archived rather than silently reviving.
+            await setMembershipStatus(existing.membershipId, "archived");
+            await inviteMember(orgId, input);
+            setNotice(t("users.reissued"));
+          } else {
+            await inviteMember(orgId, input);
+            setNotice(t("users.invited"));
+          }
           await invalidate();
         }}
       />

@@ -107,12 +107,12 @@ begin
   -- Owners accept their fresh invitations into active organizations.
   perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', email_a)::text, true);
   execute 'set local role authenticated';
-  n := public.accept_invitations();
+  select count(*) into n from (select public.respond_to_invitation((e->>'membership_id')::uuid, true) from jsonb_array_elements(public.list_my_invitations()) e where e->>'state' = 'pending') accepted;
   if n <> 1 then raise exception 'H1e owner A accepted % invitations', n; end if; passed := passed + 1;
   execute 'reset role';
   perform set_config('request.jwt.claims', json_build_object('sub', ub, 'email', email_b)::text, true);
   execute 'set local role authenticated';
-  n := public.accept_invitations();
+  select count(*) into n from (select public.respond_to_invitation((e->>'membership_id')::uuid, true) from jsonb_array_elements(public.list_my_invitations()) e where e->>'state' = 'pending') accepted;
   if n <> 1 then raise exception 'H1f owner B accepted % invitations', n; end if; passed := passed + 1;
   execute 'reset role';
 
@@ -179,8 +179,9 @@ begin
 
   perform set_config('request.jwt.claims', json_build_object('sub', ue, 'email', email_e)::text, true);
   execute 'set local role authenticated';
-  n := public.accept_invitations();
-  if n <> 0 then raise exception 'H3 expired invitation (31 days) accepted % memberships', n; end if;
+  begin perform public.respond_to_invitation(mem_e, true); ok := false;
+  exception when others then ok := (sqlerrm = 'INVITATION_EXPIRED'); end;
+  if not ok then raise exception 'H3 expired invitation (31 days) not refused explicitly'; end if;
   passed := passed + 1;
   execute 'reset role';
   select count(*) into n from public.organization_memberships
@@ -192,15 +193,15 @@ begin
   update public.organization_memberships set invited_at = now() where id = mem_e;
   perform set_config('request.jwt.claims', json_build_object('sub', ue, 'email', email_e)::text, true);
   execute 'set local role authenticated';
-  n := public.accept_invitations();
-  if n <> 1 then raise exception 'H3c refreshed invitation accepted % memberships', n; end if;
+  if public.respond_to_invitation(mem_e, true) <> 'active' then
+    raise exception 'H3c refreshed invitation not accepted'; end if;
   passed := passed + 1;
   execute 'reset role';
 
   perform set_config('request.jwt.claims', json_build_object('sub', uf, 'email', email_f)::text, true);
   execute 'set local role authenticated';
-  n := public.accept_invitations();
-  if n <> 1 then raise exception 'H3d 29-day invitation accepted % memberships', n; end if;
+  if public.respond_to_invitation(mem_f, true) <> 'active' then
+    raise exception 'H3d 29-day invitation not accepted'; end if;
   passed := passed + 1;
   execute 'reset role';
 
@@ -210,8 +211,9 @@ begin
   execute 'reset role';
   perform set_config('request.jwt.claims', json_build_object('sub', us, 'email', email_s)::text, true);
   execute 'set local role authenticated';
-  n := public.accept_invitations();
-  if n <> 0 then raise exception 'H3e invitation into suspended organization accepted % memberships', n; end if;
+  begin perform public.respond_to_invitation(mem_s, true); ok := false;
+  exception when others then ok := (sqlerrm = 'INVITATION_ORG_INACTIVE'); end;
+  if not ok then raise exception 'H3e invitation into suspended organization not refused explicitly'; end if;
   passed := passed + 1;
   execute 'reset role';
   select count(*) into n from public.organization_memberships
@@ -225,8 +227,8 @@ begin
   execute 'reset role';
   perform set_config('request.jwt.claims', json_build_object('sub', us, 'email', email_s)::text, true);
   execute 'set local role authenticated';
-  n := public.accept_invitations();
-  if n <> 1 then raise exception 'H3g invitation after reactivation accepted % memberships', n; end if;
+  if public.respond_to_invitation(mem_s, true) <> 'active' then
+    raise exception 'H3g invitation after reactivation not accepted'; end if;
   passed := passed + 1;
   execute 'reset role';
 

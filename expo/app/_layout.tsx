@@ -5,7 +5,8 @@ import { NotoSansArabic_700Bold } from "@expo-google-fonts/noto-sans-arabic/700B
 import { useFonts } from "expo-font";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { View } from "react-native";
+import { useEffect, useState } from "react";
+import { AppState, Text, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { useMadrastiColors } from "@/components/madrasti/ui";
@@ -50,6 +51,20 @@ function RootStack() {
   const colors = useMadrastiColors();
   const { locale } = useSession();
   const dir = resolveDirection(locale);
+  // App-switcher privacy cover: when the app leaves the foreground an
+  // opaque cover replaces the school data in the task snapshot. This
+  // is a JS mitigation — iOS takes its snapshot as the app resigns
+  // active, so a native snapshot/FLAG_SECURE plugin would be stronger;
+  // no such native module is in the bundle, and adding one needs a
+  // native build to verify. The cover also hides data from a casual
+  // glance at the switcher on both platforms.
+  const [covered, setCovered] = useState(AppState.currentState !== "active");
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (next) => {
+      setCovered(next !== "active");
+    });
+    return () => subscription.remove();
+  }, []);
   return (
     <DirectionProvider locale={locale}>
       <View style={{ flex: 1, backgroundColor: colors.bg }}>
@@ -73,6 +88,26 @@ function RootStack() {
             <Stack.Screen name="invoices" options={{ headerShown: true, title: "" }} />
           </Stack>
         </View>
+        {covered ? (
+          <View
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            style={{
+              position: "absolute",
+              top: 0,
+              right: 0,
+              bottom: 0,
+              left: 0,
+              backgroundColor: colors.bg,
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <Text style={{ color: colors.ink, fontSize: 28, fontWeight: "800" }}>
+              {locale === "ar" ? "مدرستي" : "Madrasti"}
+            </Text>
+          </View>
+        ) : null}
       </View>
     </DirectionProvider>
   );

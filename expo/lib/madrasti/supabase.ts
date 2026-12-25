@@ -31,10 +31,16 @@ export const isConfigured = checkConfigured();
 // so the session is stored chunked — atomically, with the pointer key as
 // the single commit point (see secure-storage.ts). Web falls back to
 // AsyncStorage (localStorage), matching the web app's session handling.
+// WHEN_UNLOCKED_THIS_DEVICE_ONLY: the session never migrates to a new
+// device through a backup restore; a restored phone signs in fresh.
+const SECURE_STORE_OPTIONS = {
+  keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+} as const;
+
 const secureStorage: SupportedStorage = createAtomicStorage({
-  getItem: (key) => SecureStore.getItemAsync(key),
-  setItem: (key, value) => SecureStore.setItemAsync(key, value),
-  removeItem: (key) => SecureStore.deleteItemAsync(key),
+  getItem: (key) => SecureStore.getItemAsync(key, SECURE_STORE_OPTIONS),
+  setItem: (key, value) => SecureStore.setItemAsync(key, value, SECURE_STORE_OPTIONS),
+  removeItem: (key) => SecureStore.deleteItemAsync(key, SECURE_STORE_OPTIONS),
 });
 
 export const supabase = createClient<Database>(

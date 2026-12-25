@@ -4,9 +4,12 @@ import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 import {
   isLogoPath,
+  logoDimensions,
   logoPath,
   planLogoOrphanSweep,
   sniffLogoType,
+  validateBranding,
+  validateLogoDimensions,
   validateLogoFile,
   type Branding,
   type SchemeInput,
@@ -380,8 +383,14 @@ export async function uploadLogo(
   // bytes must agree, whatever the calling form already checked.
   const invalid = validateLogoFile(file);
   if (invalid) throw new Error(invalid === "logoType" ? "LOGO_TYPE_INVALID" : "LOGO_SIZE_INVALID");
-  const head = new Uint8Array(await file.slice(0, 12).arrayBuffer());
-  if (sniffLogoType(head) !== file.type) throw new Error("LOGO_TYPE_INVALID");
+  // Whole file is at most 2 MiB (checked above); reading it lets the
+  // JPEG segment walk reach the SOF marker wherever it sits.
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (sniffLogoType(bytes) !== file.type) throw new Error("LOGO_TYPE_INVALID");
+  // Pixel-bomb guard: declared dimensions are capped before storage,
+  // so a tiny compressed file cannot expand to gigapixels on decode.
+  if (validateLogoDimensions(logoDimensions(bytes, file.type)))
+    throw new Error("LOGO_DIMENSIONS_INVALID");
   const path = logoPath(orgId, file.type, Date.now());
   const uploaded = await supabase.storage
     .from(LOGO_BUCKET)
@@ -426,6 +435,9 @@ export async function removeLogo(orgId: string, path: string | null): Promise<Lo
 }
 
 export async function updateBranding(orgId: string, branding: Branding) {
+  // Write boundary: only the two bounded #rrggbb keys ever reach the
+  // free-form jsonb column from the web client, whatever the caller.
+  if (Object.keys(validateBranding(branding)).length > 0) throw new Error("BRANDING_INVALID");
   const rows = unwrap(
     await supabase
       .from("organization_settings")

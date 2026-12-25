@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { Redirect } from "expo-router";
+import { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 
 import { Card, Field, rtl, Screen, StateView, useMadrastiStyles } from "@/components/madrasti/ui";
@@ -16,7 +17,7 @@ const KIND_KEYS: Record<string, MessageKey> = {
 };
 
 export default function SearchScreen() {
-  const { org, locale } = useSession();
+  const { ready, session, org, locale } = useSession();
   const dir = rtl(locale);
   const styles = useMadrastiStyles();
   const orgId = org?.organization_id ?? "";
@@ -24,6 +25,17 @@ export default function SearchScreen() {
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
+  // Query and hits belong to one organization: clear both on switch so
+  // the previous organization's results never render under the new one.
+  const orgRef = useRef(orgId);
+  useEffect(() => {
+    if (orgRef.current === orgId) return;
+    orgRef.current = orgId;
+    setQuery("");
+    setHits([]);
+    setError(false);
+    setLoading(false);
+  }, [orgId]);
 
   useEffect(() => {
     if (!orgId || query.trim().length < 2) {
@@ -51,6 +63,10 @@ export default function SearchScreen() {
     };
   }, [orgId, query]);
 
+  // Deep-linked while signed out: go to login, search nothing. Search
+  // hits are display-only here; their link_path is never navigated to,
+  // so a hit cannot deep-link state into another organization.
+  if (ready && !session) return <Redirect href="/login" />;
   return (
     <Screen locale={locale} title={t(locale, "search")}>
       <Field

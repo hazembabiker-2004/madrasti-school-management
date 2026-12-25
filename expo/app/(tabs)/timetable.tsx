@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 
 import {
@@ -31,7 +31,7 @@ const STAFF_TYPE_KEYS: Record<string, MessageKey> = {
 };
 
 export default function TimetableScreen() {
-  const { org, locale, can } = useSession();
+  const { org, locale, can, canAll, canIn, perms } = useSession();
   const dir = rtl(locale);
   const styles = useMadrastiStyles();
   const orgId = org?.organization_id ?? "";
@@ -50,20 +50,41 @@ export default function TimetableScreen() {
   // person_id), so "my timetable" cannot be identified; the picker is the
   // same contract the web uses.
   const canViewTeachers = can("staff.view");
+  // Selections and searches belong to one organization; never carry
+  // a section/teacher id or query across an organization switch.
+  const orgRef = useRef(orgId);
+  useEffect(() => {
+    if (orgRef.current === orgId) return;
+    orgRef.current = orgId;
+    setSectionId("");
+    setTeacherId("");
+    setSectionQuery("");
+    setTeacherQuery("");
+    setMode("section");
+  }, [orgId]);
 
+  // Gate before fetching, then branch-filter sections, entries and
+  // teachers to the branches the user may actually view.
+  const allowed = can("timetable.view");
   const state = useAsync(async () => {
-    if (!orgId) return null;
-    const [terms, sections, subjects, teachers, branches] = await Promise.all([
+    if (!orgId || !allowed) return null;
+    const [terms, allSections, subjects, allTeachers, branches] = await Promise.all([
       fetchTerms(orgId),
       fetchSections(orgId),
       fetchSubjects(orgId),
       canViewTeachers ? fetchTeachers(orgId) : Promise.resolve([]),
-      fetchBranches(orgId).catch(() => []),
+      canViewTeachers ? fetchBranches(orgId).catch(() => []) : Promise.resolve([]),
     ]);
+    const sections = allSections.filter((section) => canIn("timetable.view", section.branch_id));
+    const sectionIds = new Set(sections.map((section) => section.id));
+    const teachers = allTeachers.filter((teacher) =>
+      teacher.branchId ? canIn("staff.view", teacher.branchId) : canAll("staff.view"),
+    );
     const term = terms.find((row) => row.status === "active") ?? terms[0];
-    const entries = term ? await fetchTimetable(orgId, term.id) : [];
+    const allEntries = term ? await fetchTimetable(orgId, term.id) : [];
+    const entries = allEntries.filter((entry) => sectionIds.has(entry.class_section_id));
     return { term: term ?? null, sections, subjects, teachers, branches, entries };
-  }, [orgId, canViewTeachers]);
+  }, [orgId, allowed, canViewTeachers, perms]);
 
   if (!can("timetable.view")) {
     return (

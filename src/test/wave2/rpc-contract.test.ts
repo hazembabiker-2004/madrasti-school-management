@@ -235,10 +235,11 @@ const calledNames = [...new Set(calls.map((c) => c.name))].sort();
 
 describe("FE <-> RPC contract", () => {
   it("finds a substantial call surface in web + Expo (parser sanity)", () => {
-    // 139 parseable Args blocks (export_advanced_report added in
-    // 140000); check:sql counts 140 non-trigger
-    // functions (one overload-union Args shape this parser skips).
-    expect(functions.size).toBe(139);
+    // 141 parseable Args blocks (export_advanced_report in 140000,
+    // list_my_invitations + respond_to_invitation in wave324 160000);
+    // check:sql counts 142 non-trigger functions (one overload-union
+    // Args shape this parser skips).
+    expect(functions.size).toBe(141);
     expect(tables.size).toBe(60);
     expect(calls.length).toBeGreaterThanOrEqual(80);
     expect(calledNames.length).toBeGreaterThanOrEqual(69);

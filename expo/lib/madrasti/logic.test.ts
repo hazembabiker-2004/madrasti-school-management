@@ -16,6 +16,8 @@ import {
   looksLikeAuthLink,
   averagePercent,
   can,
+  canAll,
+  canAllWithoutDeny,
   canCloseRegister,
   canIn,
   competitiveRanks,
@@ -30,6 +32,7 @@ import {
   mayAcceptInvitations,
   MIN_PASSWORD_LENGTH,
   parseAuthLink,
+  pickActiveOrg,
   teacherLoadSummary,
   teacherWeek,
   validateNewPassword,
@@ -177,6 +180,27 @@ describe("permissions and days", () => {
     ];
     expect(canIn(denied, "finance.view", "b1")).toBe(true);
     expect(canIn(denied, "finance.view", "b2")).toBe(false);
+    // Org-wide list scope: a branch deny disqualifies the unfiltered list.
+    expect(canAll(denied, "finance.view")).toBe(true);
+    expect(canAllWithoutDeny(denied, "finance.view")).toBe(false);
+    expect(canAllWithoutDeny(rows, "finance.view")).toBe(true);
+    // Branch-only holder: can() somewhere, never org-wide.
+    expect(canAll(rows, "attendance.record")).toBe(false);
+    expect(canAllWithoutDeny(rows, "attendance.record")).toBe(false);
+  });
+
+  test("only an active organization is ever selected as the working org", () => {
+    const memberships = [
+      { organization_id: "org-suspended", status: "suspended" },
+      { organization_id: "org-active", status: "active" },
+      { organization_id: "org-invited", status: "invited" },
+    ];
+    expect(pickActiveOrg(memberships, "org-suspended")?.organization_id).toBe("org-active");
+    expect(pickActiveOrg(memberships, "org-invited")?.organization_id).toBe("org-active");
+    expect(pickActiveOrg(memberships, "org-active")?.organization_id).toBe("org-active");
+    expect(pickActiveOrg(memberships, null)?.organization_id).toBe("org-active");
+    expect(pickActiveOrg([memberships[0] as (typeof memberships)[number]], null)).toBeNull();
+    expect(pickActiveOrg([], "org-active")).toBeNull();
   });
 
   test("sunday-start week names", () => {

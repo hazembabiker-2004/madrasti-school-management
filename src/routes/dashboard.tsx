@@ -10,6 +10,7 @@ import {
   type QuickAction,
 } from "@/components/app/dashboard-ui";
 import { WelcomeMosaic } from "@/components/app/MosaicWelcome";
+import { PendingInvitations } from "@/components/app/PendingInvitations";
 import { RequireAuth } from "@/components/app/RequireAuth";
 import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
 import { Badge } from "@/components/ui/badge";
@@ -93,6 +94,8 @@ function DashboardPage() {
             allClearTitle={t("dashboard.allClearTitle")}
             allClearHint={t("dashboard.allClearHint")}
           />
+
+          <PendingInvitations />
 
           <div className="grid gap-6 xl:grid-cols-2">
             <Card icon={UserRound} title={t("dashboard.account")}>

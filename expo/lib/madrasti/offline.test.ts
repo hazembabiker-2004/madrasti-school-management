@@ -1331,3 +1331,121 @@ describe("wave318 R4: no duplicate close across a save", () => {
     expect(await queue.list()).toEqual([]);
   });
 });
+
+describe("wave324: queue expiry, mark-all cutoff, removed-org purge", () => {
+  test("pending intent older than the replay window rests failed, never auto-replays", async () => {
+    let now = 1_800_000_000_000;
+    const queue = createOfflineQueue(memoryStore(), scopeA, DEFAULT_QUEUE_LIMITS, () => now);
+    await queue.enqueue({ kind: "markAllRead" });
+    now += 8 * 24 * 60 * 60 * 1000;
+    expect(await queue.counts()).toMatchObject({ pending: 0, failed: 1 });
+    const sent: string[] = [];
+    await queue.flush(async (op) => {
+      sent.push(op.payload.kind);
+    });
+    expect(sent).toEqual([]);
+    const [op] = await queue.list();
+    expect(op?.status).toBe("failed");
+    expect(op?.lastError).toContain("expired");
+    // Explicit retry is fresh authorization and restarts the window.
+    expect(await queue.retryRested()).toBe(1);
+    expect(await queue.counts()).toMatchObject({ pending: 1, failed: 0 });
+    await queue.flush(async (entry) => {
+      sent.push(entry.payload.kind);
+    });
+    expect(sent).toEqual(["markAllRead"]);
+  });
+
+  test("markAllRead carries its action cutoff; legacy ops normalize to creation", async () => {
+    let now = 1_800_000_000_000;
+    const queue = createOfflineQueue(memoryStore(), scopeA, DEFAULT_QUEUE_LIMITS, () => now);
+    const { op } = await queue.enqueue({ kind: "markAllRead" });
+    expect(op.payload).toMatchObject({ kind: "markAllRead", cutoffAt: now });
+    now += 60_000;
+    const again = await queue.enqueue({ kind: "markAllRead" });
+    expect(again.coalesced).toBe(true);
+    expect(again.op.payload).toMatchObject({ cutoffAt: now });
+
+    const store = memoryStore();
+    const key = "madrasti.offline.v1.queue.user-a.org-1";
+    const createdAt = Date.now() - 1_000;
+    store.data.set(
+      key,
+      JSON.stringify([
+        {
+          id: "legacy",
+          userId: "user-a",
+          orgId: "org-1",
+          createdAt,
+          updatedAt: createdAt,
+          attempts: 0,
+          nextAttemptAt: 0,
+          status: "pending",
+          lastError: null,
+          payload: { kind: "markAllRead" },
+        },
+        {
+          id: "forged-cutoff",
+          userId: "user-a",
+          orgId: "org-1",
+          createdAt,
+          updatedAt: createdAt,
+          attempts: 0,
+          nextAttemptAt: 0,
+          status: "pending",
+          lastError: null,
+          payload: { kind: "markAllRead", cutoffAt: createdAt + 365 * 24 * 60 * 60 * 1000 },
+        },
+      ]),
+    );
+    const loaded = await createOfflineQueue(store, scopeA).list();
+    expect(loaded[0]?.payload).toMatchObject({ cutoffAt: createdAt });
+    const forged = loaded[1]?.payload;
+    expect(forged?.kind === "markAllRead" ? forged.cutoffAt : null).toBeLessThanOrEqual(
+      createdAt + 5 * 60 * 1000,
+    );
+  });
+
+  test("future-dated operations are quarantined, never executed", async () => {
+    const store = memoryStore();
+    const key = "madrasti.offline.v1.queue.user-a.org-1";
+    const future = Date.now() + 24 * 60 * 60 * 1000;
+    store.data.set(
+      key,
+      JSON.stringify([
+        {
+          id: "from-the-future",
+          userId: "user-a",
+          orgId: "org-1",
+          createdAt: future,
+          updatedAt: future,
+          attempts: 0,
+          nextAttemptAt: 0,
+          status: "pending",
+          lastError: null,
+          payload: { kind: "markAllRead" },
+        },
+      ]),
+    );
+    const queue = createOfflineQueue(store, scopeA);
+    expect(await queue.counts()).toMatchObject({ pending: 0, corrupt: 1 });
+  });
+
+  test("clearOrgsExcept purges removed-org cache and keeps active + context", async () => {
+    const store = memoryStore();
+    const cache = createOfflineCache(store);
+    await cache.put(scopeA, "sections", ["org-1"], 60_000);
+    await cache.put(scopeA2, "sections", ["org-2"], 60_000);
+    await cache.put({ userId: "user-a", orgId: NO_ORG }, "context", { ok: true }, 60_000);
+    await cache.put(scopeB, "sections", ["other-user"], 60_000);
+    const purged = await cache.clearOrgsExcept("user-a", new Set(["org-1"]));
+    expect(purged).toEqual(["org-2"]);
+    expect((await cache.get(scopeA, "sections"))?.data).toEqual(["org-1"]);
+    expect(await cache.get(scopeA2, "sections")).toBeNull();
+    expect((await cache.get({ userId: "user-a", orgId: NO_ORG }, "context"))?.data).toEqual({
+      ok: true,
+    });
+    expect((await cache.get(scopeB, "sections"))?.data).toEqual(["other-user"]);
+    expect([...store.data.keys()].some((key) => key.includes(".org-2."))).toBe(false);
+  });
+});

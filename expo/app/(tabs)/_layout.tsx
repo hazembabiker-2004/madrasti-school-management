@@ -62,6 +62,9 @@ export default function TabsLayout() {
   const [unread, setUnread] = useState(0);
 
   useEffect(() => {
+    // The badge belongs to one organization; clear it on switch
+    // instead of showing the previous organization's count.
+    setUnread(0);
     if (!org) return;
     let alive = true;
     const load = () =>

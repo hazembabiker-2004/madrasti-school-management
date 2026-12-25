@@ -136,6 +136,22 @@ describe("security headers (phase 14)", () => {
     expect(explicit.headers.get("cache-control")).toBe("private");
   });
 
+  it("never pins an /assets/ error immutable", () => {
+    for (const status of [404, 500]) {
+      const response = withSecurityHeaders(
+        new Request("https://madrasti.example/assets/app-stale.js"),
+        new Response("nope", {
+          status,
+          headers: {
+            "content-type": "text/javascript",
+            "cache-control": "public, max-age=31536000, immutable",
+          },
+        }),
+      );
+      expect(response.headers.get("cache-control")).toBe("no-store");
+    }
+  });
+
   it("preserves status and body, including null-body statuses", async () => {
     const created = withSecurityHeaders(
       new Request("https://madrasti.example/api/things", { method: "POST" }),

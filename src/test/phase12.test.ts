@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { errorKey } from "@/lib/errors";
 import {
+  assertCompleteReportExport,
   badgeLabel,
   isUnread,
   matchPages,
@@ -163,6 +164,38 @@ describe("phase 12 reports logic", () => {
     );
     expect(csv.startsWith("\uFEFFالفرع,حاضر\r\n")).toBe(true);
     expect(csv).toContain('"فرع ""أ"", الرئيسي",5');
+  });
+
+  it("refuses a partial or mismatched report export instead of downloading it", () => {
+    const view = {
+      kind: "attendance" as const,
+      from: "2026-12-01",
+      to: "2026-12-31",
+      rows: [{ branch_name: "أ", present: 3 }],
+    };
+    const expected = { kind: "attendance" as const, from: "2026-12-01", to: "2026-12-31" };
+    expect(() => assertCompleteReportExport(view, view, expected)).not.toThrow();
+    // Truncated rows, wrong range, smuggled column, non-scalar cell.
+    expect(() => assertCompleteReportExport(view, { ...view, rows: [] }, expected)).toThrow(
+      "REPORT_EXPORT_INCOMPLETE",
+    );
+    expect(() => assertCompleteReportExport(view, { ...view, to: "2026-12-30" }, expected)).toThrow(
+      "REPORT_EXPORT_INCOMPLETE",
+    );
+    expect(() =>
+      assertCompleteReportExport(
+        view,
+        { ...view, rows: [{ branch_name: "أ", present: 3, secret: "x" }] },
+        expected,
+      ),
+    ).toThrow("REPORT_EXPORT_INCOMPLETE");
+    expect(() =>
+      assertCompleteReportExport(
+        view,
+        { ...view, rows: [{ branch_name: "أ", present: Number.NaN }] },
+        expected,
+      ),
+    ).toThrow("REPORT_EXPORT_INCOMPLETE");
   });
 
   it("maps phase-12 backend errors to translation keys", () => {

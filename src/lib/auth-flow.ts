@@ -48,7 +48,11 @@ export function validateNewPassword(password: string, confirm: string): NewPassw
   return errors;
 }
 
-/** Invitations are only claimed for a confirmed email (see progress/security notes). */
+/**
+ * Only a confirmed e-mail may decide invitations. Consent itself is
+ * explicit per organization (PendingInvitations); this gate never
+ * accepts anything on its own (wave324 vuln 7).
+ */
 export function mayAcceptInvitations(
   user: { email_confirmed_at?: string | null } | null | undefined,
 ): boolean {

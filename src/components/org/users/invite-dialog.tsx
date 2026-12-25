@@ -21,6 +21,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { errorKey } from "@/lib/errors";
+import { inviteSubmitMode, type ExistingInvite } from "@/lib/invitations";
 import {
   canAssignRole,
   validateInvite,
@@ -38,6 +39,7 @@ export function InviteDialog({
   branches,
   permRows,
   roleName,
+  existingInviteFor,
   onClose,
   onInvite,
 }: {
@@ -47,6 +49,8 @@ export function InviteDialog({
   branches: { id: string; name: string; status: string }[];
   permRows: Parameters<typeof canAssignRole>[0];
   roleName: (role: Role) => string;
+  /** What already exists for an e-mail, so expired/blocked states are explicit. */
+  existingInviteFor: (email: string) => ExistingInvite | null;
   onClose: () => void;
   onInvite: (input: InviteInput) => Promise<void>;
 }) {
@@ -74,6 +78,8 @@ export function InviteDialog({
   };
   const fieldError = (key: keyof InviteInput) =>
     errors[key] ? t(`users.validation.${errors[key]}`) : undefined;
+  const existing = existingInviteFor(input.email);
+  const submitMode = inviteSubmitMode(existing);
   const roleAllowed =
     !input.roleId ||
     canAssignRole(
@@ -93,6 +99,7 @@ export function InviteDialog({
       setFormError(t("users.roleExceeds"));
       return;
     }
+    if (submitMode === "blocked") return;
     setPending(true);
     try {
       await onInvite(input);
@@ -230,12 +237,31 @@ export function InviteDialog({
               <AlertDescription>{t("users.roleExceeds")}</AlertDescription>
             </Alert>
           ) : null}
+          {existing && existing.kind !== "archived_without_account" ? (
+            <Alert variant={submitMode === "reissue" ? "default" : "destructive"}>
+              <AlertDescription>
+                {t(
+                  existing.kind === "already_member"
+                    ? "users.existingAlreadyMember"
+                    : existing.kind === "invited_valid"
+                      ? "users.existingInvitedValid"
+                      : existing.kind === "invited_expired"
+                        ? "users.existingInvitedExpired"
+                        : "users.existingArchivedWithAccount",
+                )}
+              </AlertDescription>
+            </Alert>
+          ) : null}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose} disabled={pending}>
               {t("users.cancel")}
             </Button>
-            <Button type="submit" disabled={pending || !roleAllowed}>
-              {pending ? t("users.creating") : t("users.create")}
+            <Button type="submit" disabled={pending || !roleAllowed || submitMode === "blocked"}>
+              {pending
+                ? t("users.creating")
+                : submitMode === "reissue"
+                  ? t("users.reissueCreate")
+                  : t("users.create")}
             </Button>
           </DialogFooter>
         </form>

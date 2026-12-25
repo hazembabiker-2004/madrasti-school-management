@@ -1,3 +1,4 @@
+import { Redirect } from "expo-router";
 import { Text, View } from "react-native";
 
 import {
@@ -23,20 +24,31 @@ const STATUS_KEYS: Record<string, MessageKey> = {
 };
 
 export default function InvoicesScreen() {
-  const { org, locale, can } = useSession();
+  const { ready, session, org, locale, canAllWithoutDeny, perms } = useSession();
   const dir = rtl(locale);
   const colors = useMadrastiColors();
   const styles = useMadrastiStyles();
   const orgId = org?.organization_id ?? "";
   const today = todayIso();
 
+  // The invoice list is organization-wide: only an org-wide grant
+  // with no branch deny may fetch or render it. A branch-scoped
+  // finance holder is refused this surface instead of seeing every
+  // branch's invoices.
+  const allowed = canAllWithoutDeny("finance.view");
   const state = useAsync(async () => {
-    if (!orgId) return null;
-    const [invoices, names] = await Promise.all([fetchInvoices(orgId), fetchStudentNames(orgId)]);
+    if (!orgId || !allowed) return null;
+    const invoices = await fetchInvoices(orgId);
+    const names = await fetchStudentNames(
+      orgId,
+      invoices.map((invoice) => invoice.student_id),
+    );
     return { invoices, names };
-  }, [orgId]);
+  }, [orgId, allowed, perms]);
 
-  if (!can("finance.view")) {
+  // Deep-linked while signed out: go to login, fetch nothing.
+  if (ready && !session) return <Redirect href="/login" />;
+  if (!allowed) {
     return (
       <Screen locale={locale} title={t(locale, "invoices")}>
         <StateView locale={locale} kind="denied" />

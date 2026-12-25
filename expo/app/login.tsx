@@ -14,7 +14,6 @@ import {
   useMadrastiColors,
   type MadrastiColors,
 } from "@/components/madrasti/ui";
-import { claimInvitations } from "@/lib/madrasti/api";
 import {
   CAPTCHA_REDIRECT,
   captchaOptions,
@@ -93,9 +92,8 @@ export default function LoginScreen() {
       setFailed(true);
       return;
     }
-    // Claim pending invitations only for a confirmed email (the server
-    // re-checks); failure must not block sign-in, mirroring the web login.
-    await claimInvitations(data.user);
+    // No automatic invitation claim (wave324 vuln 7): each organization
+    // invitation needs the invitee's explicit accept/reject.
     setBusy(false);
     router.replace("/(tabs)");
   }

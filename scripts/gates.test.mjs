@@ -1228,6 +1228,7 @@ describe("ci-rollback destination guard and rehearsal", () => {
   // state. The script's own accounting (order, markers, fingerprint,
   // ledger) is what is under test.
   const rollbackFiles = [
+    "22_wave324160000_rollback.sql",
     "21_advisors150000_rollback.sql",
     "20_reports_privacy_export140000_rollback.sql",
     "19_digit_scripts130000_rollback.sql",
@@ -1271,7 +1272,7 @@ case "$file" in
   *) echo "ERROR: ROLLBACK_NOT_CONFIRMED"; exit 1 ;;
   esac
   case "$file" in
-  *21_advisors150000*|*17_team150_sql_a*|*16_f345*|*18_be_sql_b120000*|*19_digit_scripts130000*|*20_reports_privacy_export140000*)
+  *22_wave324160000*|*21_advisors150000*|*17_team150_sql_a*|*16_f345*|*18_be_sql_b120000*|*19_digit_scripts130000*|*20_reports_privacy_export140000*)
     case "$args" in
     *rollback_allow_security_regression*) ;;
     *) echo "ERROR: ROLLBACK_REFUSED_SECURITY_REGRESSION"; exit 1 ;;
@@ -1315,6 +1316,7 @@ exit 0
       "supabase/tests/expected-counts.txt": "tenant_isolation 7\n",
     };
     const markers = {
+      "22_wave324160000_rollback.sql": "ROLLBACK_WAVE324160000_OK",
       "21_advisors150000_rollback.sql": "ROLLBACK_ADVISORS150000_OK",
       "20_reports_privacy_export140000_rollback.sql": "ROLLBACK_REPORTS140000_OK",
       "19_digit_scripts130000_rollback.sql": "ROLLBACK_DIGITSCRIPTS130000_OK",
@@ -1819,6 +1821,33 @@ describe("pre-commit hook and CI pins (secret-scan stage 1)", () => {
     const dependabot = readFileSync(join(here, "..", ".github", "dependabot.yml"), "utf8");
     assert.match(dependabot, /package-ecosystem: "github-actions"/);
     assert.match(dependabot, /interval: "weekly"/);
+    // Package updates cover both Bun lockfiles with a cooldown at
+    // least as strict as the 24h install guard.
+    assert.equal(dependabot.match(/package-ecosystem: "bun"/g)?.length, 2);
+    assert.match(dependabot, /directory: "\/expo"/);
+    assert.equal(dependabot.match(/default-days: 7/g)?.length, 3);
+    // The audit is a quality step, installs carry the 24h guard
+    // explicitly (root bunfig does not cover --cwd expo), web install
+    // scripts are off, dev tools are exact-pinned, and Nitro's beta
+    // is an exact pin, never a floating range.
+    const pkg = JSON.parse(readFileSync(join(here, "..", "package.json"), "utf8"));
+    assert.match(pkg.scripts.quality, /bun run audit$/);
+    assert.equal(pkg.scripts["test:expo"], "cd expo && bun test");
+    assert.deepEqual(pkg.trustedDependencies, []);
+    assert.equal(pkg.packageManager, "bun@1.4.4");
+    for (const [name, spec] of Object.entries(pkg.devDependencies))
+      assert.doesNotMatch(spec, /^[\^~>=<*]/, `${name} dev tool must be exact-pinned`);
+    assert.match(pkg.devDependencies.nitro, /^3\.0\.\d+-beta$/);
+    for (const spec of Object.values(pkg.overrides))
+      assert.doesNotMatch(spec, /^>=\S+$/, "overrides must be exact or bounded above");
+    assert.equal(
+      exec.match(/--minimum-release-age=86400/g)?.length,
+      2,
+      "both CI installs carry the 24h guard",
+    );
+    assert.match(exec, /bun install --frozen-lockfile --ignore-scripts/);
+    const bunfig = readFileSync(join(here, "..", "bunfig.toml"), "utf8");
+    assert.match(bunfig, /minimumReleaseAge = 86400/);
     const gitleaks = readFileSync(join(here, "..", ".github", "gitleaks.toml"), "utf8");
     const gitleaksExec = gitleaks
       .split("\n")

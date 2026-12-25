@@ -75,6 +75,7 @@ for (const step of quality.matchAll(/bun run ([\w:-]+)/g)) {
 // no pin file to check against fails closed (check:sql owns the pin file's
 // existence for the suites themselves).
 const pinsPath = "supabase/tests/expected-counts.txt";
+/** @type {[string, number][]} */
 const pins = [];
 if (existsSync(at(pinsPath))) {
   for (const line of readFileSync(at(pinsPath), "utf8").split("\n")) {
