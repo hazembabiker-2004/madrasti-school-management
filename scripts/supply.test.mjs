@@ -588,6 +588,7 @@ describe("pentest5-12 gate discovery", () => {
       "check-sql-source.mjs",
       "check-supply.mjs",
       "audit-deps.mjs",
+      "assemble-downloads.test.mjs",
       "gates.test.mjs",
       "supply.test.mjs",
     ];

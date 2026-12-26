@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "node scripts/generate-pwa-icons.mjs && vite dev",
-    "build": "node scripts/generate-pwa-icons.mjs && vite build",
+    "build": "node scripts/assemble-downloads.mjs && node scripts/generate-pwa-icons.mjs && vite build",
     "icons:pwa": "node scripts/generate-pwa-icons.mjs",
     "build:dev": "node scripts/generate-pwa-icons.mjs && vite build --mode development",
     "preview": "vite preview",
@@ -25,7 +25,7 @@
     "audit": "node scripts/audit-deps.mjs",
     "check:docs": "node scripts/check-docs.mjs",
     "check:build": "node scripts/check-build.mjs",
-    "test:scripts": "node --test scripts/gates.test.mjs scripts/supply.test.mjs",
+    "test:scripts": "node --test scripts/gates.test.mjs scripts/supply.test.mjs scripts/assemble-downloads.test.mjs",
     "quality:db": "bash scripts/ci-db.sh",
     "quality:all": "bun run quality && bun run quality:db && bun run quality:rollback",
     "test:expo": "cd expo && bun test",
@@ -33,7 +33,8 @@
     "test:rollback": "bash scripts/test-rollback.sh",
     "typecheck:scripts": "tsc --noEmit -p tsconfig.scripts.json",
     "check:supply": "node scripts/check-supply.mjs",
-    "check:apk": "node scripts/check-apk.mjs"
+    "check:apk": "node scripts/check-apk.mjs",
+    "assemble:downloads": "node scripts/assemble-downloads.mjs"
   },
   "overrides": {
     "rolldown": "1.5.0",

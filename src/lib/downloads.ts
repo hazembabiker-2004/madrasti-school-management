@@ -25,8 +25,10 @@
  * at an arbitrary host, however valid the rest of the shape is.
  * The values below are filled from the measured, release-signed
  * 1.0.0 build (wave340, from main 7312dd4) and may only ship in
- * the same change that places both APK files under
- * public/downloads/ — never ahead of the files themselves. The
+ * the same change that carries both APKs as fingerprint-pinned
+ * gzip+base64 parts under downloads-src/, assembled into
+ * public/downloads/ at build time by
+ * scripts/assemble-downloads.mjs — never ahead of the files. The
  * allowlist names the only hosts a fill may use, and widening it
  * is an owner decision in the same documented change.
  */
