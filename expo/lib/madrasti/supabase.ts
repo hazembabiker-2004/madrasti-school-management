@@ -7,7 +7,10 @@ import { AppState, Platform } from "react-native";
 
 import { assertSupabaseProject } from "../../integrations/supabase/project-guard";
 import type { Database } from "../../integrations/supabase/types";
+import { assertPublicSupabaseKey } from "./key-guard";
 import { createAtomicStorage } from "./secure-storage";
+
+export { assertPublicSupabaseKey };
 
 // Only the publishable/anon key ever ships in the app bundle. It is safe to
 // expose because Row Level Security and RPC guards are the authority; a
@@ -21,6 +24,7 @@ const publishableKey = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "";
 // instead of silently talking to the wrong backend.
 function checkConfigured(): boolean {
   if (!url && !publishableKey) return false;
+  if (publishableKey) assertPublicSupabaseKey(publishableKey);
   assertSupabaseProject({ url, key: publishableKey });
   return publishableKey.length > 10;
 }

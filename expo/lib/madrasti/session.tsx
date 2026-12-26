@@ -18,17 +18,26 @@ import { AppState, Platform } from "react-native";
 import { fetchContext, fetchPermissions, type Ctx, type Membership } from "./api";
 import { applyDocumentLocale } from "./document-locale";
 import { DirectionProvider } from "./direction";
-import { createEncryptedStore } from "./encrypted-store";
+import {
+  createEncryptedStore,
+  highWaterNameFor,
+  isOfflineDataKey,
+  keyringNameFor,
+  migrationMarkerNameFor,
+  OFFLINE_ENCRYPTION_KEY_NAME,
+  scopeUserSegment,
+} from "./encrypted-store";
 import {
   can as canPerm,
   canAll as canAllPerm,
   canAllWithoutDeny as canAllWithoutDenyPerm,
   canIn as canInPerm,
   pickActiveOrg,
+  signOutRevokingThenClearingLocal,
   type Locale,
   type PermRow,
 } from "./logic";
-import { NO_ORG, withTimeout } from "./offline-core";
+import { encodeSegment, NO_ORG, withTimeout } from "./offline-core";
 import {
   clearOfflineCacheForUser,
   flushOfflineQueue,
@@ -103,16 +112,17 @@ const durableStore: KeyValueStore =
     ? legacyStore
     : createSqliteStore(() => SQLite.openDatabaseAsync("madrasti-offline.db"), legacyStore);
 
-initOfflineStore(
-  // durableStore is SQLite on native (real getAllKeys enumeration, so
-  // sign-out clearing and device size caps see actual keys even if a
-  // bookkeeping index is corrupt) and the legacy backend on web.
-  // Encryption changes values only; keys pass through unchanged.
-  createEncryptedStore(durableStore, {
-    keyStore: encryptionKeyStore,
-    randomBytes: (byteCount) => Crypto.getRandomBytesAsync(byteCount),
-  }),
-);
+// durableStore is SQLite on native (real getAllKeys enumeration, so
+// sign-out clearing and device size caps see actual keys even if a
+// bookkeeping index is corrupt) and the legacy backend on web.
+// Encryption changes values only; keys pass through unchanged. The
+// store handle is kept so wipe-all can reset its memoized key
+// material after crypto-shredding (pentest3-7).
+const encryptedStore = createEncryptedStore(durableStore, {
+  keyStore: encryptionKeyStore,
+  randomBytes: (byteCount) => Crypto.getRandomBytesAsync(byteCount),
+});
+initOfflineStore(encryptedStore);
 
 // Queue replay triggers beyond the store's periodic timer: returning to
 // the foreground is the classic "connection is back" moment on a phone
@@ -334,10 +344,75 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         if (options?.wipeAll) {
           // Explicit wipe-all: every user's offline cache, queue and
           // quarantine on this device, the locale preference and
-          // non-sensitive seen-flags. Ciphertext is deleted above;
-          // the device encryption key stays in SecureStore (it also
-          // protects other users' sealed queues on this device).
-          await wipeAllOfflineData().catch(() => undefined);
+          // non-sensitive seen-flags. All key material is deleted too
+          // (pentest3-7 crypto-shredding, adapted to per-user
+          // keyrings): wipe-all has already removed every user's
+          // sealed queue, so no remnant ciphertext in a WAL frame
+          // stays decryptable. Key material is deleted ONLY when the
+          // wipe itself succeeded — deleting it after a failed wipe
+          // would orphan surviving ciphertext forever — and the
+          // memoized in-memory copies are reset with it, so later
+          // writes in this process seal under fresh keyrings that are
+          // actually persisted (pentest3-7 retest).
+          //
+          // Which keyrings exist is collected BEFORE the wipe, from
+          // the offline data keys themselves (each names its user
+          // segment) plus the current user, whose keyring/marker may
+          // exist with no data keys left. On web the key store is
+          // AsyncStorage and enumerates, so every keyring/marker/
+          // high-water entry is found directly. On native SecureStore
+          // cannot enumerate: a former user with a keyring but no
+          // remaining data keys is not discoverable here — their
+          // keyring alone decrypts nothing once the wipe removed
+          // every ciphertext, and it is overwritten if they return.
+          // Markers go with the keyrings: a marker without its
+          // keyring would refuse fresh keyring generation forever.
+          const keyMaterial = new Set<string>([OFFLINE_ENCRYPTION_KEY_NAME]);
+          const segments = new Set<string>();
+          if (userId) segments.add(encodeSegment(userId));
+          const dataKeys = encryptedStore.getAllKeys
+            ? await encryptedStore.getAllKeys().catch(() => [] as string[])
+            : [];
+          for (const key of dataKeys) {
+            if (!isOfflineDataKey(key)) continue;
+            const segment = scopeUserSegment(key);
+            if (segment) segments.add(segment);
+            keyMaterial.add(highWaterNameFor(key));
+          }
+          if (Platform.OS === "web") {
+            const stored = await AsyncStorage.getAllKeys().catch(() => [] as string[]);
+            for (const key of stored) {
+              if (
+                key.startsWith("madrasti.offline.kr.v2.") ||
+                key.startsWith("madrasti.offline.migrated.v2.") ||
+                key.startsWith("madrasti.offline.hw.v2.")
+              ) {
+                keyMaterial.add(key);
+              }
+            }
+          }
+          for (const segment of segments) {
+            keyMaterial.add(keyringNameFor(segment));
+            keyMaterial.add(migrationMarkerNameFor(segment));
+          }
+          // wipeAllOfflineData resolves false when it could not
+          // enumerate/delete (it does not throw for that), so its
+          // boolean is the success signal — never discard it.
+          const wiped = await wipeAllOfflineData().catch(() => false);
+          if (wiped) {
+            try {
+              for (const name of keyMaterial) {
+                await encryptionKeyStore.removeItem(name);
+              }
+            } catch {
+              // Unknown key-store state: resetting forces a reload, so
+              // the next write uses whatever key material is truly
+              // persisted (or creates and persists fresh keyrings if
+              // the deletions landed).
+            } finally {
+              encryptedStore.resetKey();
+            }
+          }
           await SecureStore.deleteItemAsync(LOCALE_KEY).catch(() => undefined);
           await AsyncStorage.multiRemove([
             LEGACY_ORG_KEY,
@@ -351,9 +426,31 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           await clearOfflineCacheForUser(userId).catch(() => undefined);
         }
         setOfflineScope(null);
-        // Bounded so signing out on a dead connection cannot hang the
-        // UI; supabase-js clears the local session either way.
-        await withTimeout(supabase.auth.signOut(), 8_000).catch(() => undefined);
+        // Server revocation first (normal sign-out unchanged), then the
+        // local session is cleared unconditionally: supabase-js removes
+        // the persisted session itself only when the global sign-out
+        // reaches the server, so an offline/failed sign-out could
+        // otherwise leave a restorable session in secure storage on a
+        // shared device. scope:"local" deletes it through the client's
+        // own atomic secure storage and emits SIGNED_OUT. Both steps
+        // are bounded so a dead connection cannot hang the UI, and
+        // neither touches other users' sealed queues (only the explicit
+        // wipe-all above deletes those).
+        await signOutRevokingThenClearingLocal({
+          revokeServerSession: () => withTimeout(supabase.auth.signOut(), 8_000),
+          clearLocalSession: () => withTimeout(supabase.auth.signOut({ scope: "local" }), 8_000),
+        });
+        // Belt and braces: even if both storage deletes somehow failed,
+        // the in-memory session/context end here and the UI leaves the
+        // signed-in screens. (A persisted remnant after a failed local
+        // delete would still need the storage layer to recover; the
+        // local clear above is what removes it.)
+        sessionUserId.current = null;
+        generation.current += 1;
+        setCtx(null);
+        setOrgState(null);
+        setPerms([]);
+        setSession(null);
       },
     }),
     [ready, session, ctx, org, perms, locale, error, loadContext],

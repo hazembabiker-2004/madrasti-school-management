@@ -18,6 +18,7 @@ import {
   isKnownOffline,
   noteNetworkFailure,
   noteNetworkSuccess,
+  purgeCachedEntries,
   purgeRemovedOrgCache,
   registerOfflineClearListener,
   registerOfflineExecutor,
@@ -941,6 +942,60 @@ export async function fetchTeachers(orgId: string): Promise<Teacher[]> {
         .sort((a, b) => a.name.localeCompare(b.name, "ar"));
     },
   });
+}
+
+export type RestrictedScreen = "invoices" | "results" | "timetable" | "attendance";
+
+/**
+ * Pentest3-5 follow-up: a restricted screen shown the denied state
+ * purges its own cached reads for the current user+organization, so
+ * data cached while the permission held does not outlive a revocation
+ * on the device. Only the screen-specific payloads go — shared
+ * reference entries (terms/sections/subjects/branches, also loaded by
+ * the unrestricted home screen) stay. The two shared sensitive
+ * entries are the caller's call, from the permissions it can see:
+ * `studentNames` only when no name-showing permission remains
+ * (finance.view / grades.view / attendance.view / attendance.record),
+ * `teachers` only when staff.view is gone too — purging either while
+ * another permitted screen still needs it offline would be pure loss.
+ * Queued writes are never touched (see purgeCachedEntries).
+ */
+export async function purgeRestrictedScreenCache(
+  orgId: string,
+  screen: RestrictedScreen,
+  shared: { studentNames: boolean; teachers?: boolean },
+): Promise<number> {
+  const exact: string[] = [];
+  const prefixes: string[] = [];
+  switch (screen) {
+    case "invoices":
+      exact.push("invoices");
+      break;
+    case "results":
+      prefixes.push("results:");
+      break;
+    case "timetable":
+      prefixes.push("timetable:");
+      if (shared.teachers) exact.push("teachers");
+      break;
+    case "attendance":
+      prefixes.push("register:");
+      // The in-memory register keys point at purged entries now; drop
+      // them so a later patch cannot even attempt the old register.
+      for (const [sessionId, key] of registerCacheKeys) {
+        if (key.scope.orgId === orgId && key.scope.userId === getOfflineScope()?.userId) {
+          registerCacheKeys.delete(sessionId);
+        }
+      }
+      break;
+  }
+  if (shared.studentNames) {
+    // Current names are cached per id-set as `student-names:<hash>`;
+    // the bare name is the pre-hash entry older builds may have left.
+    exact.push("student-names");
+    prefixes.push("student-names:");
+  }
+  return purgeCachedEntries(orgId, exact, prefixes);
 }
 
 // How a queued operation is actually sent when connectivity returns.

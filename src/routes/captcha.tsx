@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 
 import { Brand } from "@/components/app/Brand";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { renderCaptcha, webCaptchaState } from "@/lib/captcha";
+import { captchaRedirectUrl, renderCaptcha, webCaptchaState } from "@/lib/captcha";
 
 export const Route = createFileRoute("/captcha")({
   head: () => ({ meta: [{ title: "التحقق الأمني | مدرستي" }] }),
@@ -31,15 +31,15 @@ function CaptchaPage() {
     let destroy: (() => void) | undefined;
     renderCaptcha(containerRef.current, state.config, (token) => {
       if (!token) return;
-      setDone(true);
-      // Echo the app's one-time state (V-08) when it is well-formed,
-      // so the app can bind this token to the attempt that asked.
+      // Echo the app's one-time state (V-08, pentest3 #9) through the
+      // single redirect builder: no well-formed state (>= 32 chars) or
+      // a malformed token means no redirect at all, so the app never
+      // receives a token it cannot bind to the attempt that asked.
       const attempt = new URLSearchParams(window.location.search).get("state");
-      const suffix =
-        attempt && /^[A-Za-z0-9_-]{16,64}$/.test(attempt)
-          ? `&state=${encodeURIComponent(attempt)}`
-          : "";
-      window.location.href = `madrasti://captcha?token=${encodeURIComponent(token)}${suffix}`;
+      const redirect = captchaRedirectUrl(token, attempt);
+      if (!redirect) return;
+      setDone(true);
+      window.location.href = redirect;
     })
       .then((widget) => {
         if (cancelled) widget.destroy();

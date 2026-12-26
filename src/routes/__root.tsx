@@ -4,6 +4,7 @@ import {
   Link,
   createRootRouteWithContext,
   useRouter,
+  useRouterState,
   HeadContent,
   ScriptOnce,
   Scripts,
@@ -15,6 +16,7 @@ import { useTranslation } from "react-i18next";
 import appCss from "../styles.css?url";
 import { DaftarMascot } from "@/components/app/MosaicWelcome";
 import { Button } from "@/components/ui/button";
+import { scrubCredentialUrlAnyPath } from "@/lib/device-security";
 import "@/lib/i18n";
 import { usePrefs } from "@/lib/prefs";
 import { registerServiceWorker } from "@/lib/pwa";
@@ -130,11 +132,21 @@ function RootShell({ children }: { children: ReactNode }) {
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const hydrate = usePrefs((s) => s.hydrate);
+  const href = useRouterState({ select: (s) => s.location.href });
   useEffect(() => {
     hydrate();
     // Client-only and production/HTTPS-gated inside; SSR never sees it.
     registerServiceWorker();
   }, [hydrate]);
+  // Credential parameters belong on /set-password only, where that
+  // page parses and scrubs them itself. On every other route — on
+  // first load and after each navigation — strip them from the
+  // address bar and history before they can leak via Referer or a
+  // shared screenshot/link. detectSessionInUrl is off, so nothing
+  // legitimate consumes a credential from any other route's URL.
+  useEffect(() => {
+    scrubCredentialUrlAnyPath();
+  }, [href]);
   return (
     <QueryClientProvider client={queryClient}>
       <Outlet />

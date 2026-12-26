@@ -14,6 +14,7 @@ import {
   type Branding,
   type SchemeInput,
 } from "@/lib/phase5";
+import { reencodeLogoFile } from "@/lib/org-api";
 import { fetchAllRows } from "@/lib/pagination";
 import { likeTerm, PAGE_SIZE, unwrap } from "@/lib/session";
 
@@ -387,14 +388,28 @@ export async function uploadLogo(
   // JPEG segment walk reach the SOF marker wherever it sits.
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (sniffLogoType(bytes) !== file.type) throw new Error("LOGO_TYPE_INVALID");
-  // Pixel-bomb guard: declared dimensions are capped before storage,
-  // so a tiny compressed file cannot expand to gigapixels on decode.
+  // Pixel-bomb guard: declared dimensions are capped before decode
+  // or storage, so a tiny compressed file cannot expand to
+  // gigapixels in the re-encode below or on later display.
   if (validateLogoDimensions(logoDimensions(bytes, file.type)))
     throw new Error("LOGO_DIMENSIONS_INVALID");
-  const path = logoPath(orgId, file.type, Date.now());
+  // Defense in depth (pentest3 #11): re-encode at the write boundary
+  // too, so a caller that skipped the branding route's re-encode
+  // still cannot store the original bytes (polyglot/metadata payloads
+  // are dropped by the canvas round-trip). org-api does not import
+  // this module, so there is no import cycle.
+  const clean = await reencodeLogoFile(file);
+  const cleanInvalid = validateLogoFile(clean);
+  if (cleanInvalid)
+    throw new Error(cleanInvalid === "logoType" ? "LOGO_TYPE_INVALID" : "LOGO_SIZE_INVALID");
+  const cleanBytes = new Uint8Array(await clean.arrayBuffer());
+  if (sniffLogoType(cleanBytes) !== clean.type) throw new Error("LOGO_TYPE_INVALID");
+  if (validateLogoDimensions(logoDimensions(cleanBytes, clean.type)))
+    throw new Error("LOGO_DIMENSIONS_INVALID");
+  const path = logoPath(orgId, clean.type, Date.now());
   const uploaded = await supabase.storage
     .from(LOGO_BUCKET)
-    .upload(path, file, { contentType: file.type, upsert: false });
+    .upload(path, clean, { contentType: clean.type, upsert: false });
   if (uploaded.error) throw uploaded.error;
   try {
     const rows = unwrap(

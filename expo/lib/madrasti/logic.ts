@@ -422,6 +422,99 @@ export function authLinkNeedsConfirmation(): boolean {
   return true;
 }
 
+/**
+ * Held credential links are bounded, never an open-ended memory sink.
+ * The set-password screen queues links that arrive while a confirmation
+ * is on screen (and remembers URLs it has already seen); a flood of
+ * forged madrasti:// links must not grow either list without limit, and
+ * a link held past its TTL is stale credential material that is dropped
+ * instead of being offered for confirmation later. Oldest entries drop
+ * first; the link currently being confirmed is not part of this queue
+ * and is never evicted by it.
+ */
+export const MAX_HELD_AUTH_LINKS = 5;
+export const HELD_AUTH_LINK_TTL_MS = 10 * 60_000;
+export const MAX_SEEN_AUTH_LINKS = 20;
+
+export type HeldAuthLink = { url: string; receivedAt: number };
+
+/** Drop held links older than the TTL (age measured against `now`). */
+export function pruneHeldAuthLinks(
+  queue: readonly HeldAuthLink[],
+  now: number,
+  ttlMs: number = HELD_AUTH_LINK_TTL_MS,
+): HeldAuthLink[] {
+  return queue.filter((entry) => now - entry.receivedAt <= ttlMs);
+}
+
+/**
+ * Enqueue one held link: expired entries are pruned, a URL already held
+ * is not duplicated, and past the cap the oldest entries are dropped.
+ */
+export function enqueueHeldAuthLink(
+  queue: readonly HeldAuthLink[],
+  url: string,
+  now: number,
+  max: number = MAX_HELD_AUTH_LINKS,
+  ttlMs: number = HELD_AUTH_LINK_TTL_MS,
+): HeldAuthLink[] {
+  const live = pruneHeldAuthLinks(queue, now, ttlMs);
+  if (live.some((entry) => entry.url === url)) return live;
+  const next = [...live, { url, receivedAt: now }];
+  return next.length > max ? next.slice(next.length - max) : next;
+}
+
+/**
+ * Bounded seen-URL memory for credential links (dedupe of re-delivered
+ * deep links): past the cap the oldest remembered URL is forgotten, so
+ * the set cannot grow for the whole process lifetime.
+ */
+export function rememberSeenAuthLink(
+  seen: readonly string[],
+  url: string,
+  max: number = MAX_SEEN_AUTH_LINKS,
+): string[] {
+  if (seen.includes(url)) return [...seen];
+  const next = [...seen, url];
+  return next.length > max ? next.slice(next.length - max) : next;
+}
+
+// --- Sign-out (local session always cleared) ---
+
+export type SignOutOutcome = { error: unknown } | null | undefined;
+
+/**
+ * Sign-out that cannot leave a live local session behind: the server
+ * revocation is attempted first (normal online sign-out unchanged), and
+ * the local session is then cleared unconditionally — offline, on a
+ * server error, on a timeout, or on a throw. supabase-js only removes
+ * the persisted session itself when the global sign-out reaches the
+ * server, so without the unconditional local clear an offline sign-out
+ * could leave a restorable session in secure storage on a shared
+ * device. Neither step throws out of here: sign-out must always finish
+ * and let the UI leave the signed-in screens. This touches only the
+ * session; other users' sealed offline queues are not affected (only
+ * the explicit wipe-all deletes those).
+ */
+export async function signOutRevokingThenClearingLocal(deps: {
+  revokeServerSession: () => PromiseLike<SignOutOutcome>;
+  clearLocalSession: () => PromiseLike<SignOutOutcome>;
+}): Promise<{ serverRevoked: boolean; localCleared: boolean }> {
+  let serverRevoked = false;
+  try {
+    serverRevoked = !(await deps.revokeServerSession())?.error;
+  } catch {
+    serverRevoked = false;
+  }
+  let localCleared = false;
+  try {
+    localCleared = !(await deps.clearLocalSession())?.error;
+  } catch {
+    localCleared = false;
+  }
+  return { serverRevoked, localCleared };
+}
+
 // --- Teacher timetable ---
 
 export type TeacherLesson = {

@@ -18,6 +18,14 @@
  * The two variants publish together or not at all
  * (areDownloadsPublishable) unless the owner explicitly decides
  * otherwise in a documented change to that guard.
+ *
+ * The APK host is pinned by an allowlist (isAllowedApkUrl), checked
+ * in areDownloadsPublishable — the gate the download page renders
+ * from — so filling the URLs can never point the download buttons
+ * at an arbitrary host, however valid the rest of the shape is.
+ * No APK is published anywhere yet; the allowlist names the only
+ * hosts a future fill may use, and widening it is an owner decision
+ * in the same documented change that fills the URLs.
  */
 export interface AndroidDownload {
   variant: "lite" | "modern";
@@ -121,9 +129,56 @@ export function isPublishedDownload(download: AndroidDownload): boolean {
 }
 
 /**
+ * Exact hostnames an APK download URL may use. No wildcards and no
+ * subdomain inheritance: a lookalike or a tenant subdomain of a
+ * listed host is refused. Path rules per host live in
+ * isAllowedApkUrl.
+ */
+export const ALLOWED_APK_HOSTS = [
+  // The project's own deployment, serving the APKs as static files
+  // under /downloads/.
+  "madrasti-azure.vercel.app",
+  // The project repository's GitHub Releases (path-pinned below to
+  // this repository only — any other account/repo on github.com is
+  // refused). The signed-asset redirect host is deliberately not
+  // listed: its paths cannot be pinned to this repository, so a
+  // direct link there could serve any repository's APK (pentest3-20).
+  "github.com",
+] as const;
+
+const GITHUB_RELEASE_PATH_PREFIX =
+  "/hazembabiker-2004/madrasti-school-management/releases/download/";
+
+/**
+ * True only for an https .apk URL on an allowlisted host (exact
+ * hostname, no credentials, no whitespace, default port), with the
+ * per-host path pin: /downloads/ on the project deployment, this
+ * repository's release-download path on github.com.
+ */
+export function isAllowedApkUrl(url: string | null | undefined): boolean {
+  if (!url || !isHttpsUrl(url)) return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if (parsed.port !== "" || !/\.apk$/i.test(parsed.pathname)) return false;
+  switch (parsed.hostname) {
+    case "madrasti-azure.vercel.app":
+      return parsed.pathname.startsWith("/downloads/");
+    case "github.com":
+      return parsed.pathname.startsWith(GITHUB_RELEASE_PATH_PREFIX);
+    default:
+      return false;
+  }
+}
+
+/**
  * Simultaneous-publication guard: the set must be exactly the two
  * variants (one lite, one modern — no empty, single or duplicated
- * set), every variant valid, and either all published or none.
+ * set), every variant valid, every published URL on the APK host
+ * allowlist, and either all published or none.
  * One published variant beside an "in preparation" other is
  * refused (fail closed: the page shows preparation for both) unless
  * the owner explicitly approves partial publication and this guard
@@ -134,6 +189,8 @@ export function areDownloadsPublishable(downloads: readonly AndroidDownload[]): 
   const variants = new Set(downloads.map((download) => download.variant));
   if (!variants.has("lite") || !variants.has("modern")) return false;
   if (!downloads.every(isValidAndroidDownload)) return false;
+  if (!downloads.every((download) => download.url === null || isAllowedApkUrl(download.url)))
+    return false;
   const published = downloads.filter(isPublishedDownload).length;
   return published === 0 || published === downloads.length;
 }

@@ -56,3 +56,8 @@ team150_sql_a 59
 # revocation, expired renewal, declined revival, blocked/org-inactive,
 # e-mail sync, governance-grant removal/replacement) = 65.
 wave324_rbac 65
+# Pentest3 corrective (20261225170000, wave331): suite pentest3.sql,
+# 41 assertions (durable-authority helpers, department-move deny,
+# temporary-override escalation, log_activity flood, org-assets cap,
+# audit triggers + registration-code redaction).
+pentest3 41

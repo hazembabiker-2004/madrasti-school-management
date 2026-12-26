@@ -215,10 +215,8 @@ describe("app and eas config posture", () => {
     expect(app.ios.associatedDomains).toEqual(["applinks:madrasti-azure.vercel.app"]);
     expect(app.ios.infoPlist.NSAppTransportSecurity.NSAllowsArbitraryLoads).toBe(false);
     expect(app.android.allowBackup).toBe(false);
-    expect(app.android.permissions).toEqual([
-      "android.permission.INTERNET",
-      "android.permission.POST_NOTIFICATIONS",
-    ]);
+    expect(app.android.permissions).toEqual(["android.permission.INTERNET"]);
+    expect(app.android.blockedPermissions).toContain("android.permission.POST_NOTIFICATIONS");
     expect(app.android.blockedPermissions).toContain("android.permission.CAMERA");
     expect(app.android.blockedPermissions).toContain("android.permission.ACCESS_FINE_LOCATION");
     expect(app.android.intentFilters).toEqual([

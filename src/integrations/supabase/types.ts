@@ -1,11 +1,15 @@
-// Database types generated locally from this tree's DDL on 2026-12-24:
-// docs/sql/phase01_core.sql + supabase/migrations/20261223*..20261224*
-// (all 16 migrations through 20261224100000_f345_corrective:
-// 60 tables, 133 non-trigger functions).
-// No live project was contacted. The previous frozen file's 30 tables and
-// 24 functions match this output exactly, which validated the generator.
-// Regenerate from a local Postgres applying the same chain (supabase gen
-// types --db-url <local> --schema public) once the schema is frozen, and
+// Database types for this tree's canonical DDL: 23 migrations through
+// 20261225170000_pentest3_corrective (supabase/migrations/20261223*..
+// 20261225*), including the four durable-authority helper functions
+// added by 170000 (has_permission_durable,
+// has_permission_in_department_durable, permission_authority_expires_at,
+// role_within_durable_authority), hand-pinned to that migration's
+// signatures in the wave331 merge. Honest live state: the live project
+// has 21 migrations applied; 20261225170000 is NOT applied live yet, so
+// these types describe the canonical chain, not the live schema.
+// No live project was contacted. Regenerate from a local Postgres
+// applying the same chain (supabase gen types --db-url <local>
+// --schema public) once the schema is frozen, and
 // keep expo/integrations/supabase/types.ts an identical copy.
 export type Json =
   | string
@@ -4344,6 +4348,14 @@ export type Database = {
         }
         Returns: boolean
       }
+      has_permission_durable: {
+        Args: {
+          _branch?: string
+          _org: string
+          _perm: string
+        }
+        Returns: boolean
+      }
       has_permission_any: {
         Args: {
           _org: string
@@ -4375,6 +4387,14 @@ export type Database = {
         Returns: boolean
       }
       has_permission_in_department: {
+        Args: {
+          _dept: string
+          _org: string
+          _perm: string
+        }
+        Returns: boolean
+      }
+      has_permission_in_department_durable: {
         Args: {
           _dept: string
           _org: string
@@ -4602,6 +4622,14 @@ export type Database = {
         }
         Returns: boolean
       }
+      permission_authority_expires_at: {
+        Args: {
+          _branch?: string
+          _org: string
+          _perm: string
+        }
+        Returns: string
+      }
       permission_denied_for_caller: {
         Args: {
           _branch?: string
@@ -4812,6 +4840,14 @@ export type Database = {
         Returns: boolean
       }
       role_within_authority: {
+        Args: {
+          _branch?: string
+          _org: string
+          _role: string
+        }
+        Returns: boolean
+      }
+      role_within_durable_authority: {
         Args: {
           _branch?: string
           _org: string

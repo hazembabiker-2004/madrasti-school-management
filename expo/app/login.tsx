@@ -20,6 +20,7 @@ import {
   captchaTokenFromRedirect,
   captchaUrlWithState,
   expoCaptchaState,
+  isCaptchaAttemptFresh,
 } from "@/lib/madrasti/captcha";
 import { t } from "@/lib/madrasti/i18n";
 import { useSession } from "@/lib/madrasti/session";
@@ -56,12 +57,17 @@ export default function LoginScreen() {
     const WebBrowser = await import("expo-web-browser").catch(() => null);
     const Crypto = await import("expo-crypto").catch(() => null);
     const attempt = Crypto ? Crypto.randomUUID() : null;
+    const issuedAt = Date.now();
     const url = attempt ? captchaUrlWithState(captcha.url, attempt) : null;
     const result =
       WebBrowser && url
         ? await WebBrowser.openAuthSessionAsync(url, CAPTCHA_REDIRECT).catch(() => null)
         : null;
-    const token = result?.type === "success" ? captchaTokenFromRedirect(result.url, attempt) : null;
+    // A stale return is refused, exactly as on set-password (pentest3 #9).
+    const token =
+      result?.type === "success" && isCaptchaAttemptFresh(issuedAt, Date.now())
+        ? captchaTokenFromRedirect(result.url, attempt)
+        : null;
     setCaptchaToken(token);
     if (!token) setCaptchaNotice("required");
   }

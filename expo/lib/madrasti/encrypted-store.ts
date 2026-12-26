@@ -608,6 +608,24 @@ export type EncryptedStoreDeps = {
   rotationAgeMs?: number;
 };
 
+export type EncryptedStore = KeyValueStore & {
+  /**
+   * Forget every memoized piece of key material (pentest3-7, adapted
+   * to per-user keyrings): wipe-all deletes the stored keyrings,
+   * migration markers, high-water marks and the legacy device key
+   * for crypto-shredding, so the in-memory copies must go too —
+   * otherwise writes later in the same process seal under a keyring
+   * that no longer exists in the key store and become undecryptable
+   * after the next restart, and a memoized migration marker would
+   * refuse to generate a fresh keyring over the wiped device. The
+   * next operation reloads (or recreates and persists) keyrings and
+   * markers through the key store, and re-runs the migration gate
+   * from scratch. Per-key operation chains are kept: they carry no
+   * key material, and dropping them would break serialization.
+   */
+  resetKey: () => void;
+};
+
 /**
  * Wrap a key-value store (AsyncStorage in the app) so every value is
  * encrypted at rest under its user's keyring. Keys themselves are
@@ -617,7 +635,7 @@ export type EncryptedStoreDeps = {
 export function createEncryptedStore(
   inner: KeyValueStore,
   deps: EncryptedStoreDeps,
-): KeyValueStore {
+): EncryptedStore {
   const now = deps.now ?? Date.now;
   const keyrings = new Map<string, Promise<UserKeyring>>();
   const markers = new Map<string, Promise<boolean>>();
@@ -846,7 +864,14 @@ export function createEncryptedStore(
     );
   }
 
-  const store: KeyValueStore = {
+  const store: EncryptedStore = {
+    resetKey: () => {
+      keyrings.clear();
+      markers.clear();
+      legacyKeyPromise = null;
+      migrationPromise = null;
+      migrationFailed.clear();
+    },
     getItem: (storageKey) =>
       serialized(storageKey, async () => {
         await gate(storageKey);

@@ -16,6 +16,7 @@ import {
   fetchSections,
   fetchStudentNames,
   openRegister,
+  purgeRestrictedScreenCache,
   saveAndCloseRegister,
   SaveDoneCloseFailedError,
   saveRegister,
@@ -73,9 +74,14 @@ export default function AttendanceScreen() {
     setBusy(false);
   }, [orgId]);
 
-  // Gate before fetching, then branch-filter: a teacher who records
-  // attendance in one branch never lists (or opens) another branch's
-  // sections.
+  // Pentest3-5: permission gate BEFORE any fetch (see invoices.tsx).
+  // fetchSections / fetchStudentNames / openRegister write the
+  // encrypted offline cache, so a denied user must never trigger
+  // them; losing both permissions mid-session re-runs the loader
+  // (deps), clears the in-memory register below, and purges the
+  // cached registers. Then branch-filter: a teacher who records
+  // attendance in one branch never lists (or opens) another
+  // branch's sections.
   const allowed = can("attendance.view") || can("attendance.record");
   const sections = useAsync(async () => {
     if (!orgId || !allowed) return [];
@@ -87,7 +93,25 @@ export default function AttendanceScreen() {
     );
   }, [orgId, allowed, perms]);
 
-  if (!can("attendance.view") && !can("attendance.record")) {
+  // Student names are shared by invoices/results/attendance: they are
+  // purged only when no permission that may show them remains.
+  const namesOrphaned =
+    !can("finance.view") &&
+    !can("grades.view") &&
+    !can("attendance.view") &&
+    !can("attendance.record");
+  useEffect(() => {
+    if (allowed || !orgId) return;
+    setSectionId("");
+    setMarks([]);
+    setNames(new Map());
+    setSessionId(null);
+    setSessionStatus("");
+    setNotice(null);
+    void purgeRestrictedScreenCache(orgId, "attendance", { studentNames: namesOrphaned });
+  }, [allowed, orgId, namesOrphaned]);
+
+  if (!allowed) {
     return (
       <Screen locale={locale} title={t(locale, "attendance")}>
         <StateView locale={locale} kind="denied" />
@@ -96,7 +120,20 @@ export default function AttendanceScreen() {
   }
 
   async function open() {
-    if (!orgId || !sectionId || busy) return;
+    // Branch gate too: a section id left over from before a
+    // permission change must not open another branch's register.
+    const section = (sections.data ?? []).find((row) => row.id === sectionId);
+    if (
+      !allowed ||
+      !orgId ||
+      !sectionId ||
+      busy ||
+      !section ||
+      (!canIn("attendance.view", section.branch_id) &&
+        !canIn("attendance.record", section.branch_id))
+    ) {
+      return;
+    }
     const forOrg = orgId;
     const forSection = sectionId;
     setBusy(true);
@@ -136,7 +173,7 @@ export default function AttendanceScreen() {
   }
 
   async function save(close: boolean) {
-    if (!sessionId || !orgId || busy) return;
+    if (!allowed || !sessionId || !orgId || busy) return;
     const forOrg = orgId;
     const forSession = sessionId;
     setBusy(true);

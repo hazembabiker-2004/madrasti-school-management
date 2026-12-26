@@ -17,6 +17,7 @@ import {
   fetchTeachers,
   fetchTerms,
   fetchTimetable,
+  purgeRestrictedScreenCache,
 } from "@/lib/madrasti/api";
 import { t, type MessageKey } from "@/lib/madrasti/i18n";
 import { dayName, formatNumber, teacherLoadSummary, teacherWeek } from "@/lib/madrasti/logic";
@@ -63,8 +64,11 @@ export default function TimetableScreen() {
     setMode("section");
   }, [orgId]);
 
-  // Gate before fetching, then branch-filter sections, entries and
-  // teachers to the branches the user may actually view.
+  // Pentest3-5: permission gate BEFORE any fetch (see invoices.tsx).
+  // Without timetable.view nothing loads or is cached -- not even the
+  // teacher list a staff.view holder could otherwise pull in here.
+  // Then branch-filter sections, entries and teachers to the
+  // branches the user may actually view.
   const allowed = can("timetable.view");
   const state = useAsync(async () => {
     if (!orgId || !allowed) return null;
@@ -86,7 +90,18 @@ export default function TimetableScreen() {
     return { term: term ?? null, sections, subjects, teachers, branches, entries };
   }, [orgId, allowed, canViewTeachers, perms]);
 
-  if (!can("timetable.view")) {
+  // Denied: purge cached timetable entries (see invoices.tsx). The
+  // teacher list goes only when staff.view is gone too.
+  useEffect(() => {
+    if (!allowed && orgId) {
+      void purgeRestrictedScreenCache(orgId, "timetable", {
+        studentNames: false,
+        teachers: !canViewTeachers,
+      });
+    }
+  }, [allowed, orgId, canViewTeachers]);
+
+  if (!allowed) {
     return (
       <Screen locale={locale} title={t(locale, "timetable")}>
         <StateView locale={locale} kind="denied" />

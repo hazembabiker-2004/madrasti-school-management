@@ -560,10 +560,16 @@ begin
     begin perform correlation_id from public.audit_logs; ok := false;
     exception when insufficient_privilege then ok := true; end;
     if not ok then raise exception 'T14ak audit correlation_id readable through the API'; end if; passed := passed + 1;
-    -- activity_logs is RPC-only since the 070000 corrective (F11).
-    perform public.log_activity(org_a, 'test.sanitize',
-            jsonb_build_object('email', 'pii@test.madrasti', 'nested',
-                               jsonb_build_object('phone', '123', 'keep', 'yes')));
+    -- activity_logs is RPC-only since the 070000 corrective (F11);
+    -- pentest3 revoked client execute on log_activity entirely (no
+    -- client caller), so seed the sanitized row as owner instead.
+    execute 'reset role';
+    insert into public.activity_logs (organization_id, user_id, activity, metadata)
+    values (org_a, ua, 'test.sanitize',
+            public.sanitize_metadata(jsonb_build_object(
+              'email', 'pii@test.madrasti', 'nested',
+              jsonb_build_object('phone', '123', 'keep', 'yes'))));
+    execute 'set local role authenticated';
     select count(*) into n from public.activity_logs
      where organization_id = org_a and activity = 'test.sanitize'
        and (metadata ? 'email' or metadata #> '{nested}' ? 'phone');

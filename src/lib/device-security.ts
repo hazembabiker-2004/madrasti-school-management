@@ -12,6 +12,17 @@
  *   even when the network sign-out fails: the next person on this
  *   device must not inherit the previous person's org selection or a
  *   resurrectable session.
+ * - Toggling shared-device mode (either direction) likewise destroys
+ *   any auth bytes in BOTH storages, and the auth adapter sweeps the
+ *   non-selected ("dormant") store when it is created, written to, or
+ *   removed from. Without that, a session left in localStorage while
+ *   shared mode was on (or in sessionStorage while it was off) would
+ *   silently revive the moment the flag flipped back — the previous
+ *   person on a shared school-office machine signing back in as
+ *   themselves without a password.
+ * - Credential parameters are scrubbed from the URL on every route
+ *   except the one legitimate landing page (/set-password, which
+ *   parses and scrubs its own link): see scrubCredentialUrlAnyPath.
  */
 
 export const SHARED_DEVICE_KEY = "madrasti.sharedDevice";
@@ -39,14 +50,26 @@ export function isSharedDevice(): boolean {
 }
 
 export function setSharedDevice(shared: boolean): void {
+  // The toggle lives on the sign-in form, so any session already on
+  // this device belongs to whoever was here before. Flipping the
+  // flag in either direction must destroy auth bytes in BOTH stores:
+  // clearing only the newly selected store would leave the other
+  // store's session dormant, ready to revive on the next flip.
+  // Re-asserting the current value still sweeps the dormant store.
+  // (Trade-off: a PKCE verifier stored before the toggle dies with
+  // the session bytes, so a recovery link requested before toggling
+  // must be re-requested — never a reason to keep a prior session.)
+  if (shared !== isSharedDevice()) clearAuthStorage();
   try {
     const storage = safeStorage("localStorage");
-    if (!storage) return;
-    if (shared) storage.setItem(SHARED_DEVICE_KEY, "1");
-    else storage.removeItem(SHARED_DEVICE_KEY);
+    if (storage) {
+      if (shared) storage.setItem(SHARED_DEVICE_KEY, "1");
+      else storage.removeItem(SHARED_DEVICE_KEY);
+    }
   } catch {
     // Blocked storage: the choice applies nowhere, sign-in still works.
   }
+  clearDormantAuthStorage();
 }
 
 /**
@@ -62,6 +85,10 @@ export function createAuthStorage(): {
 } {
   const backing = () =>
     safeStorage(isSharedDevice() ? "sessionStorage" : "localStorage") ?? undefined;
+  // Client construction is the start of every page load's sign-in
+  // state: whatever auth bytes sit in the non-selected store are a
+  // previous mode's leftovers and must not outlive this load.
+  clearDormantAuthStorage();
   return {
     getItem: (key) => {
       try {
@@ -76,12 +103,23 @@ export function createAuthStorage(): {
       } catch {
         // Quota/blocked storage: Supabase keeps the session in memory.
       }
+      // A session/verifier about to be used from the selected store
+      // must be the only copy on the device: sweep the dormant
+      // store so its older session cannot revive on a later flip.
+      // The selected store is untouched, so a live PKCE verifier
+      // beside the session survives.
+      clearDormantAuthStorage();
     },
     removeItem: (key) => {
-      try {
-        backing()?.removeItem(key);
-      } catch {
-        // Best effort; clearAuthStorage below sweeps both stores.
+      // Removal (sign-out, session expiry) applies to both stores:
+      // deleting only the selected copy would strand the dormant
+      // one for the next flag flip.
+      for (const kind of ["localStorage", "sessionStorage"] as const) {
+        try {
+          safeStorage(kind)?.removeItem(key);
+        } catch {
+          // Best effort; clearAuthStorage below sweeps both stores.
+        }
       }
     },
   };
@@ -109,21 +147,122 @@ export function clearStoredOrganization(): void {
  * already removes the active store's copy; this catches the other
  * store after a shared-device toggle and any orphaned verifier.
  */
-export function clearAuthStorage(): void {
-  for (const kind of ["localStorage", "sessionStorage"] as const) {
-    const storage = safeStorage(kind);
-    if (!storage) continue;
-    try {
-      const doomed: string[] = [];
-      for (let i = 0; i < storage.length; i += 1) {
-        const key = storage.key(i);
-        if (key && /^sb-[a-z0-9]+-auth-token/.test(key)) doomed.push(key);
-      }
-      for (const key of doomed) storage.removeItem(key);
-    } catch {
-      // Blocked storage cannot hold a session to leak.
+function sweepAuthStorage(kind: "localStorage" | "sessionStorage"): void {
+  const storage = safeStorage(kind);
+  if (!storage) return;
+  try {
+    const doomed: string[] = [];
+    for (let i = 0; i < storage.length; i += 1) {
+      const key = storage.key(i);
+      if (key && /^sb-[a-z0-9]+-auth-token/.test(key)) doomed.push(key);
     }
+    for (const key of doomed) storage.removeItem(key);
+  } catch {
+    // Blocked storage cannot hold a session to leak.
   }
+}
+
+export function clearAuthStorage(): void {
+  sweepAuthStorage("localStorage");
+  sweepAuthStorage("sessionStorage");
+}
+
+/**
+ * Sweep auth bytes from the store the shared-device flag does NOT
+ * select. That store's session is dormant by definition — nothing
+ * legitimate reads it while the flag points elsewhere — so removing
+ * it can only destroy a previous person's leftovers, never the
+ * current session or its PKCE verifier (both live in the selected
+ * store). Residual, stated honestly: flipping the flag by writing
+ * localStorage directly, bypassing setSharedDevice, is same-origin
+ * storage access; whoever can do that can read the session bytes
+ * themselves, so no adapter rule can distinguish it from the user
+ * choosing the other mode.
+ */
+export function clearDormantAuthStorage(): void {
+  sweepAuthStorage(isSharedDevice() ? "localStorage" : "sessionStorage");
+}
+
+/**
+ * Credential-shaped URL parameters: the auth-flow scrub list plus
+ * the OAuth provider tokens Supabase can append to a fragment.
+ * Keep in sync with SCRUB_PARAMS in src/lib/auth-flow.ts.
+ */
+const CREDENTIAL_URL_PARAMS = [
+  "access_token",
+  "refresh_token",
+  "provider_token",
+  "provider_refresh_token",
+  "code",
+  "token_hash",
+  "token",
+  "otp",
+  "nonce",
+  "error",
+  "error_code",
+  "error_description",
+] as const;
+
+/**
+ * The one legitimate credential landing page. parseSetPasswordLink
+ * (src/lib/auth-flow.ts) accepts PKCE `code` / `token_hash` links
+ * only on exactly this pathname and the page replaceState-scrubs
+ * itself immediately after parsing, so the global scrub must not
+ * eat the credential before that page can consume it. Every other
+ * pathname — including a trailing-slash lookalike the parser would
+ * reject anyway — is scrubbed.
+ */
+const CREDENTIAL_LANDING_PATH = "/set-password";
+
+/**
+ * Returns the cleaned path+query+fragment to replaceState with when
+ * a URL carries credential parameters on any route other than
+ * /set-password, or null when there is nothing to scrub. A recovery
+ * or invite link pasted, misdirected, or redirected onto /, /org/…,
+ * /dashboard or any future route would otherwise sit in the address
+ * bar, browser history, and same-origin Referer headers. Benign
+ * parameters and plain fragment anchors survive; the link `type`
+ * goes with its credential. Note the honest limit: a credential in
+ * the query has already reached server/CDN logs before this runs —
+ * scrubbing protects the address bar, history and Referer, it
+ * cannot un-send the request. Fragment credentials never leave the
+ * browser, so for those the scrub is complete.
+ */
+export function credentialScrubbedUrlAnyPath(url: string | null | undefined): string | null {
+  if (!url) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  if (parsed.pathname === CREDENTIAL_LANDING_PATH) return null;
+  const fragment = new URLSearchParams(parsed.hash.replace(/^#/, ""));
+  const hadCredential = CREDENTIAL_URL_PARAMS.some(
+    (name) => parsed.searchParams.has(name) || fragment.has(name),
+  );
+  if (!hadCredential) return null;
+  for (const name of CREDENTIAL_URL_PARAMS) {
+    parsed.searchParams.delete(name);
+    fragment.delete(name);
+  }
+  parsed.searchParams.delete("type");
+  fragment.delete("type");
+  const query = parsed.searchParams.toString();
+  const hash = fragment.toString();
+  return `${parsed.pathname}${query ? `?${query}` : ""}${hash ? `#${hash}` : ""}`;
+}
+
+/**
+ * Scrub credential parameters from the current URL, whatever route
+ * it is. Wired in the root route on mount and on every navigation,
+ * so no page needs its own scrub call (the /login and /setup calls
+ * in auth-flow remain as defence in depth).
+ */
+export function scrubCredentialUrlAnyPath(): void {
+  if (typeof window === "undefined") return;
+  const cleaned = credentialScrubbedUrlAnyPath(window.location.href);
+  if (cleaned) window.history.replaceState(null, "", cleaned);
 }
 
 export type SignOutResult = { error: unknown } | null | undefined;

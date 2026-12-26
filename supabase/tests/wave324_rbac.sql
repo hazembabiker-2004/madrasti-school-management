@@ -313,12 +313,18 @@ begin
   perform set_config('request.jwt.claims',
     json_build_object('sub', vi, 'email', 'w324-viewer@test.madrasti')::text, true);
   execute 'set local role authenticated';
+  -- pentest3 revoked client execute entirely; either the reserved-name
+  -- guard or the grant denial proves impersonation is impossible.
   begin perform public.log_activity(org, 'payment.voided'); ok := false;
-  exception when others then ok := (sqlerrm = 'INVALID_ACTIVITY'); end;
+  exception when others then
+    ok := (sqlerrm = 'INVALID_ACTIVITY' or sqlerrm like 'permission denied%'); end;
   if not ok then raise exception 'T31aa client impersonated a system activity'; end if; passed := passed + 1;
-  if public.log_activity(org, 'client.page_view') is null then
-    raise exception 'T31ab legitimate client activity refused';
-  end if; passed := passed + 1;
+  -- pentest3-10: no client caller exists, so even a benign activity
+  -- name is refused at the grant (42501), closing the flood surface.
+  begin perform public.log_activity(org, 'client.page_view'); ok := false;
+  exception when others then ok := (sqlstate = '42501'); end;
+  if not ok then raise exception 'T31ab client log_activity not grant-denied'; end if;
+  passed := passed + 1;
   execute 'reset role';
   insert into public.activity_logs (organization_id, user_id, activity)
   select org, vi, 'client.flood' from generate_series(1, 120);
@@ -326,8 +332,9 @@ begin
     json_build_object('sub', vi, 'email', 'w324-viewer@test.madrasti')::text, true);
   execute 'set local role authenticated';
   begin perform public.log_activity(org, 'client.page_view'); ok := false;
-  exception when others then ok := (sqlerrm = 'ACTIVITY_RATE_LIMITED'); end;
-  if not ok then raise exception 'T31ac activity flood not capped'; end if; passed := passed + 1;
+  exception when others then ok := (sqlstate = '42501'); end;
+  if not ok then raise exception 'T31ac activity flood surface not closed'; end if;
+  passed := passed + 1;
   insert into public.devices (user_id, platform)
   select vi, 'web' from generate_series(1, 10);
   begin

@@ -15,7 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { errorKey } from "@/lib/errors";
 import { hasPermAll, ORG_PERMS } from "@/lib/org";
-import { orgProfileOptions } from "@/lib/org-api";
+import { orgProfileOptions, reencodeLogoFile } from "@/lib/org-api";
 import {
   DEFAULT_BRANDING,
   readBranding,
@@ -133,7 +133,7 @@ function Branding({ orgId }: { orgId: string }) {
 
   const shownColors = colors ?? readBranding(settings?.branding);
 
-  function onFile(file: File | undefined) {
+  async function onFile(file: File | undefined) {
     if (!file) return;
     const invalid = validateLogoFile(file);
     if (invalid) {
@@ -141,7 +141,21 @@ function Branding({ orgId }: { orgId: string }) {
       return;
     }
     setActionError(null);
-    uploadMutation.mutate(file);
+    try {
+      // Re-encode from pixels before upload (pentest3 #11): EXIF
+      // location/device metadata and any appended payload in the
+      // original file never reach storage. The original bytes are
+      // never uploaded as a fallback if decoding fails.
+      const clean = await reencodeLogoFile(file);
+      const invalidClean = validateLogoFile(clean);
+      if (invalidClean) {
+        setActionError(t(`branding.validation.${invalidClean}`));
+        return;
+      }
+      uploadMutation.mutate(clean);
+    } catch (error) {
+      setActionError(t(errorKey(error)));
+    }
   }
 
   function onSaveColors(event: FormEvent) {
@@ -220,7 +234,7 @@ function Branding({ orgId }: { orgId: string }) {
                   className="hidden"
                   aria-label={t("branding.uploadLogo")}
                   onChange={(e) => {
-                    onFile(e.target.files?.[0]);
+                    void onFile(e.target.files?.[0]);
                     e.target.value = "";
                   }}
                 />
