@@ -23,6 +23,12 @@
  * - Credential parameters are scrubbed from the URL on every route
  *   except the one legitimate landing page (/set-password, which
  *   parses and scrubs its own link): see scrubCredentialUrlAnyPath.
+ *   The scrub runs three times over (pentest5): a synchronous boot
+ *   script in the document head (before the bundle, so a failed or
+ *   offline load still cleans the address bar), the root route
+ *   effect on navigation, and the server/offline error pages. The
+ *   boot script stashes the set-password link and the captcha state
+ *   in page memory only, so scrubbing first never eats them.
  */
 
 export const SHARED_DEVICE_KEY = "madrasti.sharedDevice";
@@ -198,6 +204,7 @@ const CREDENTIAL_URL_PARAMS = [
   "token",
   "otp",
   "nonce",
+  "state",
   "error",
   "error_code",
   "error_description",
@@ -213,6 +220,17 @@ const CREDENTIAL_URL_PARAMS = [
  * reject anyway — is scrubbed.
  */
 const CREDENTIAL_LANDING_PATH = "/set-password";
+
+/**
+ * The captcha landing page legitimately carries the app's one-time
+ * `state` (pentest3 #9). The boot script below stashes it in page
+ * memory and scrubs the URL before the bundle loads; the root-effect
+ * scrub spares `state` here only as a fallback for a client-side
+ * navigation the boot script never saw, and the page scrubs it
+ * itself on mount. Every other credential parameter is scrubbed on
+ * /captcha like anywhere else.
+ */
+const CAPTCHA_LANDING_PATH = "/captcha";
 
 /**
  * Returns the cleaned path+query+fragment to replaceState with when
@@ -238,11 +256,13 @@ export function credentialScrubbedUrlAnyPath(url: string | null | undefined): st
   }
   if (parsed.pathname === CREDENTIAL_LANDING_PATH) return null;
   const fragment = new URLSearchParams(parsed.hash.replace(/^#/, ""));
-  const hadCredential = CREDENTIAL_URL_PARAMS.some(
-    (name) => parsed.searchParams.has(name) || fragment.has(name),
-  );
+  const params =
+    parsed.pathname === CAPTCHA_LANDING_PATH
+      ? CREDENTIAL_URL_PARAMS.filter((name) => name !== "state")
+      : CREDENTIAL_URL_PARAMS;
+  const hadCredential = params.some((name) => parsed.searchParams.has(name) || fragment.has(name));
   if (!hadCredential) return null;
-  for (const name of CREDENTIAL_URL_PARAMS) {
+  for (const name of params) {
     parsed.searchParams.delete(name);
     fragment.delete(name);
   }
@@ -263,6 +283,80 @@ export function scrubCredentialUrlAnyPath(): void {
   if (typeof window === "undefined") return;
   const cleaned = credentialScrubbedUrlAnyPath(window.location.href);
   if (cleaned) window.history.replaceState(null, "", cleaned);
+}
+
+/**
+ * Failure-path scrub (pentest5): the cleaned path+query+fragment for
+ * a URL that is about to be shown on a dead-end page (SSR 500,
+ * offline fallback), where no app code will run to consume a
+ * credential. Unlike credentialScrubbedUrlAnyPath there are no
+ * landing-page exceptions — a token_hash/code/state on an error page
+ * is only exposure (address bar, history, screenshot, shared link),
+ * so /set-password and /captcha are scrubbed here too. Returns null
+ * when the URL carries nothing credential-shaped.
+ */
+export function credentialScrubbedUrlForFailure(url: string | null | undefined): string | null {
+  if (!url) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  const fragment = new URLSearchParams(parsed.hash.replace(/^#/, ""));
+  const hadCredential = CREDENTIAL_URL_PARAMS.some(
+    (name) => parsed.searchParams.has(name) || fragment.has(name),
+  );
+  if (!hadCredential) return null;
+  for (const name of CREDENTIAL_URL_PARAMS) {
+    parsed.searchParams.delete(name);
+    fragment.delete(name);
+  }
+  parsed.searchParams.delete("type");
+  fragment.delete("type");
+  const query = parsed.searchParams.toString();
+  const hash = fragment.toString();
+  return `${parsed.pathname}${query ? `?${query}` : ""}${hash ? `#${hash}` : ""}`;
+}
+
+declare global {
+  interface Window {
+    /** Set-password link stashed by the boot script (page memory only). */
+    __madrastiCredentialLink?: string;
+    /** Captcha one-time state stashed by the boot script. */
+    __madrastiCaptchaState?: string;
+  }
+}
+
+/**
+ * Synchronous pre-bundle credential scrub, inlined in the document
+ * head (root shell, service-worker offline page). React effects run
+ * only after the bundle loads and hydrates, so a failed chunk, an
+ * offline navigation or an SSR error used to leave token_hash/code/
+ * state sitting in the address bar and history. This runs before
+ * first paint instead: on /set-password it stashes the link in page
+ * memory for that page to consume and scrubs the URL; on /captcha it
+ * stashes the one-time state likewise; everywhere else it deletes
+ * every credential parameter. Keep the parameter list in sync with
+ * CREDENTIAL_URL_PARAMS above (the list is interpolated from it)
+ * and with the copy in public/sw.js.
+ */
+export const CREDENTIAL_SCRUB_BOOT_SCRIPT = `(function(){try{var P=${JSON.stringify(CREDENTIAL_URL_PARAMS)};var u=new URL(window.location.href);var f=new URLSearchParams(u.hash.replace(/^#/,""));var has=function(n){return u.searchParams.has(n)||f.has(n)};if(u.pathname==="/set-password"){if(P.some(has)){window.__madrastiCredentialLink=u.href;history.replaceState(null,"","/set-password")}return}if(u.pathname==="/captcha"){var st=u.searchParams.get("state");if(st)window.__madrastiCaptchaState=st}if(!P.some(has))return;P.forEach(function(n){u.searchParams.delete(n);f.delete(n)});u.searchParams.delete("type");f.delete("type");var q=u.searchParams.toString();var h=f.toString();history.replaceState(null,"",u.pathname+(q?"?"+q:"")+(h?"#"+h:""))}catch(e){}})();`;
+
+/** Consume the boot-stashed set-password link, if any (read once). */
+export function takeCredentialLink(): string | null {
+  if (typeof window === "undefined") return null;
+  const link = window.__madrastiCredentialLink ?? null;
+  delete window.__madrastiCredentialLink;
+  return link;
+}
+
+/** Consume the boot-stashed captcha state, if any (read once). */
+export function takeCaptchaState(): string | null {
+  if (typeof window === "undefined") return null;
+  const state = window.__madrastiCaptchaState ?? null;
+  delete window.__madrastiCaptchaState;
+  return state;
 }
 
 export type SignOutResult = { error: unknown } | null | undefined;

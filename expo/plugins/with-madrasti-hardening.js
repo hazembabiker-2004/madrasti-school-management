@@ -66,10 +66,20 @@ const XML_RESOURCES = {
 
 // Tasks 7, 8: manifest attributes pointing at the XML resources above.
 function applyAndroidManifest(manifest) {
-  const application = manifest.manifest?.application?.[0];
-  if (!application)
-    throw new Error("with-madrasti-hardening: no main application in AndroidManifest");
+  const applications = manifest.manifest?.application ?? [];
+  if (applications.length !== 1)
+    throw new Error(
+      `with-madrasti-hardening: expected exactly one application in AndroidManifest, got ${applications.length}`,
+    );
+  const application = applications[0];
   application.$ = application.$ ?? {};
+  // A tools:replace naming a hardened attribute would let a library
+  // manifest merge win over the values set below; refuse the shape
+  // instead of silently shipping the weaker merge (pentest-5).
+  const replace = application.$["tools:replace"] ?? "";
+  for (const attr of ["android:allowBackup", "android:debuggable", "android:usesCleartextTraffic"])
+    if (replace.includes(attr))
+      throw new Error(`with-madrasti-hardening: tools:replace weakens ${attr}; refusing`);
   application.$["android:allowBackup"] = "false";
   application.$["android:fullBackupContent"] = "@xml/backup_rules";
   application.$["android:dataExtractionRules"] = "@xml/data_extraction_rules";
@@ -103,15 +113,21 @@ function applyGradleProperties(items) {
 // type, so the merged release manifest is never debuggable. The debug
 // build type is left alone so development debugging keeps working.
 function applyAppBuildGradle(contents) {
-  // Brace-matched parse (wave333 supply-9): a regex over the whole file
-  // is bypassed by "debuggable false" in a comment, the debug block, or
-  // a flavor, and never removes a later "debuggable true" in release.
-  // Strip line/block comments for structure detection, locate
-  // buildTypes { ... release { ... } }, delete every debuggable line
-  // inside release, then insert exactly one "debuggable false".
+  // Brace-matched parse (wave333 supply-9; wave337 pentest-5):
+  // comments AND string literals are blanked (length-preserving)
+  // for structure detection, so a "buildTypes {" inside a comment
+  // or string cannot anchor the transform, and braces inside
+  // strings cannot corrupt block matching. Inside release, every
+  // debuggable form is removed — line-anchored or inline
+  // (`release { debuggable true }`), Groovy (`debuggable true`) or
+  // Kotlin-DSL (`debuggable = true`, `isDebuggable = true`) — then
+  // exactly one `debuggable false` is inserted and the result is
+  // re-verified: any surviving debuggable assignment other than
+  // that one fails the build instead of shipping open.
   const stripped = contents
     .replace(/\/\*[\s\S]*?\*\//g, (m) => " ".repeat(m.length))
-    .replace(/\/\/[^\n]*/g, (m) => " ".repeat(m.length));
+    .replace(/\/\/[^\n]*/g, (m) => " ".repeat(m.length))
+    .replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, (m) => " ".repeat(m.length));
   const block = (text, name, from = 0) => {
     const match = new RegExp(`\\b${name}\\s*\\{`).exec(text.slice(from));
     if (!match) return null;
@@ -123,31 +139,69 @@ function applyAppBuildGradle(contents) {
     }
     return null;
   };
+  const buildTypesMatches = [...stripped.matchAll(/\bbuildTypes\s*\{/g)];
+  if (buildTypesMatches.length !== 1)
+    throw new Error(
+      `with-madrasti-hardening: expected exactly one buildTypes block, got ${buildTypesMatches.length}`,
+    );
   const buildTypes = block(stripped, "buildTypes");
   if (!buildTypes)
     throw new Error("with-madrasti-hardening: no buildTypes block in app/build.gradle");
   const release = block(stripped.slice(0, buildTypes.close), "release", buildTypes.open);
   if (!release)
     throw new Error("with-madrasti-hardening: no release build type in app/build.gradle");
-  const inner = contents
-    .slice(release.open + 1, release.close)
-    .replace(/^[ \t]*debuggable\s+(?:true|false)\b[^\n]*\n?/gm, "")
-    .replace(/^\n+/, "");
-  return (
+  const innerStripped = stripped.slice(release.open + 1, release.close);
+  const debuggableRe =
+    /\b(?:setIsDebuggable|setDebuggable)\s*\(\s*(?:true|false)\s*\)|\b(?:isDebuggable|debuggable)\s*(?:\.set\s*\(\s*(?:true|false)\s*\)|=?\s*(?:true|false)\b)/g;
+  // Remove assignments by offset from the original text (stripped
+  // and original share offsets), latest first.
+  let inner = contents.slice(release.open + 1, release.close);
+  const removals = [...innerStripped.matchAll(debuggableRe)].map((m) => [m.index, m[0].length]);
+  for (const [index, length] of removals.reverse())
+    inner = inner.slice(0, index) + inner.slice(index + length);
+  inner = inner.replace(/^(\s*\n)+/, "");
+  const out =
     contents.slice(0, release.open + 1) +
     "\n            debuggable false\n" +
     inner +
-    contents.slice(release.close)
+    contents.slice(release.close);
+  // Re-verify on the blanked form: exactly one debuggable
+  // assignment may survive in release, and it must be false.
+  const verifyStripped = out
+    .replace(/\/\*[\s\S]*?\*\//g, (m) => " ".repeat(m.length))
+    .replace(/\/\/[^\n]*/g, (m) => " ".repeat(m.length))
+    .replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, (m) => " ".repeat(m.length));
+  const verifyTypes = block(verifyStripped, "buildTypes");
+  const verifyRelease = block(
+    verifyStripped.slice(0, verifyTypes.close),
+    "release",
+    verifyTypes.open,
   );
+  const surviving = [
+    ...verifyStripped.slice(verifyRelease.open, verifyRelease.close).matchAll(debuggableRe),
+  ].map((m) => m[0].replace(/\s+/g, " "));
+  if (surviving.length !== 1 || !/debuggable false$/.test(surviving[0]))
+    throw new Error(
+      `with-madrasti-hardening: release debuggable verification failed (${surviving.join("; ")})`,
+    );
+  return out;
 }
 
 function applyInfoPlist(plist) {
+  const ats = { ...(plist.NSAppTransportSecurity ?? {}) };
+  // NSExceptionDomains is a per-domain cleartext/weak-TLS exception
+  // table: spreading the template would preserve it wholesale
+  // (pentest-5 fail-open). It is deleted, and every NSAllows* key
+  // present is forced false, not just the three named before.
+  delete ats.NSExceptionDomains;
+  for (const key of Object.keys(ats)) if (key.startsWith("NSAllows")) ats[key] = false;
   return {
     ...plist,
     NSAppTransportSecurity: {
-      ...(plist.NSAppTransportSecurity ?? {}),
+      ...ats,
       NSAllowsArbitraryLoads: false,
       NSAllowsArbitraryLoadsInWebContent: false,
+      NSAllowsArbitraryLoadsInMedia: false,
       // Explicit false (wave333 supply-9): spreading the template value
       // could keep NSAllowsLocalNetworking=true from a template change.
       NSAllowsLocalNetworking: false,
@@ -167,17 +221,103 @@ function applyInfoPlist(plist) {
 const FLAG_SECURE_SNIPPET =
   "window.setFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE, android.view.WindowManager.LayoutParams.FLAG_SECURE)";
 
+// Blank comments and string/char literals, preserving length and
+// newlines, so structural checks see only real code (pentest5): a
+// comment or string merely CONTAINING "FLAG_SECURE" (or a fake
+// super.onCreate anchor) must not satisfy the transform.
+function stripCommentsAndStrings(contents) {
+  return contents
+    .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "))
+    .replace(/\/\/[^\n]*/g, (m) => " ".repeat(m.length))
+    .replace(/"(?:\\.|[^"\\\n])*"/g, (m) => " ".repeat(m.length))
+    .replace(/'(?:\\.|[^'\\\n])*'/g, (m) => " ".repeat(m.length));
+}
+
+const FLAG_SECURE_CALL =
+  /\.setFlags\(\s*android\.view\.WindowManager\.LayoutParams\.FLAG_SECURE\s*,\s*android\.view\.WindowManager\.LayoutParams\.FLAG_SECURE\s*\)/;
+
+// Merged pentest5 (expo + supply, wave339 reconciliation): the flag
+// call must exist INSIDE the structurally located onCreate body
+// (expo), exactly one super.onCreate anchor may exist in the file
+// and it must be that body's anchor (supply), any later
+// clearFlags(FLAG_SECURE) in the body is removed (expo), and the
+// injected result is re-verified structurally before returning.
 function applyMainActivity(contents) {
-  if (contents.includes("FLAG_SECURE")) return contents;
-  const anchor = contents.match(/super\.onCreate\([^)]*\)/);
-  if (!anchor) {
+  const stripped = stripCommentsAndStrings(contents);
+  const anchors = [...stripped.matchAll(/super\.onCreate\s*\(/g)];
+  if (anchors.length !== 1) {
     throw new Error(
-      "with-madrasti-hardening: no super.onCreate anchor in MainActivity; FLAG_SECURE not applied",
+      `with-madrasti-hardening: expected exactly one super.onCreate anchor in MainActivity, got ${anchors.length}; FLAG_SECURE not applied`,
     );
   }
-  const isKotlin = /override\s+fun\s+onCreate/.test(contents);
+  const onCreate = /\bonCreate\s*\([^)]*\)\s*(?::\s*[^{]+)?\{/.exec(stripped);
+  if (!onCreate) {
+    throw new Error(
+      "with-madrasti-hardening: no onCreate body in MainActivity; FLAG_SECURE not applied",
+    );
+  }
+  const open = onCreate.index + onCreate[0].length - 1;
+  let depth = 0;
+  let close = -1;
+  for (let i = open; i < stripped.length; i += 1) {
+    if (stripped[i] === "{") depth += 1;
+    else if (stripped[i] === "}" && (depth -= 1) === 0) {
+      close = i;
+      break;
+    }
+  }
+  if (close < 0) {
+    throw new Error(
+      "with-madrasti-hardening: unbalanced onCreate body in MainActivity; FLAG_SECURE not applied",
+    );
+  }
+  const anchorStart = anchors[0].index;
+  if (anchorStart < open || anchorStart > close) {
+    throw new Error(
+      "with-madrasti-hardening: super.onCreate anchor is outside the onCreate body in MainActivity; FLAG_SECURE not applied",
+    );
+  }
+  const body = stripped.slice(open, close);
+  if (FLAG_SECURE_CALL.test(body)) {
+    // Later clearFlags(FLAG_SECURE) calls in onCreate would undo it;
+    // remove every one (offsets from the blanked copy map back).
+    let out = contents;
+    const clears = [...body.matchAll(/\.clearFlags\([^)]*FLAG_SECURE[^)]*\)/g)].reverse();
+    for (const clear of clears) {
+      const at = open + clear.index;
+      const end = out.indexOf(";", at);
+      const lineEnd = out.indexOf("\n", at);
+      const removeEnd = end >= 0 && (lineEnd < 0 || end < lineEnd) ? end + 1 : at + clear[0].length;
+      out = out.slice(0, at) + out.slice(removeEnd);
+    }
+    return out;
+  }
+  // Closing paren of the anchor call, paren-matched on blanked code.
+  let parenDepth = 0;
+  let anchorEnd = -1;
+  for (let i = stripped.indexOf("(", anchorStart); i < stripped.length; i += 1) {
+    if (stripped[i] === "(") parenDepth += 1;
+    else if (stripped[i] === ")" && (parenDepth -= 1) === 0) {
+      anchorEnd = i + 1;
+      break;
+    }
+  }
+  if (anchorEnd < 0)
+    throw new Error("with-madrasti-hardening: unbalanced super.onCreate call in MainActivity");
+  const isKotlin = /override\s+fun\s+onCreate/.test(stripped);
   const statement = isKotlin ? FLAG_SECURE_SNIPPET : `${FLAG_SECURE_SNIPPET};`;
-  return contents.replace(anchor[0], `${anchor[0]}\n    ${statement}`);
+  const next = `${contents.slice(0, anchorEnd)}\n    ${statement}${contents.slice(anchorEnd)}`;
+  // Structural verification of the result: never ship silently
+  // without the real call inside onCreate.
+  const verifyBody = stripCommentsAndStrings(next).slice(open, close + statement.length + 8);
+  if (!FLAG_SECURE_CALL.test(verifyBody)) {
+    throw new Error(
+      "with-madrasti-hardening: FLAG_SECURE injection could not be verified in MainActivity",
+    );
+  }
+  // A pre-existing clearFlags(FLAG_SECURE) later in onCreate would
+  // undo the injection; the recursive pass removes every one.
+  return applyMainActivity(next);
 }
 
 function withMadrastiHardening(config) {
@@ -212,25 +352,31 @@ function withMadrastiHardening(config) {
       }
       // FLAG_SECURE (Expo-10): patch the generated MainActivity.
       const javaRoot = path.join(mod.modRequest.platformProjectRoot, "app", "src", "main", "java");
+      // Exactly one real (non-symlink) MainActivity may exist:
+      // patching the first of several, or writing through a symlink,
+      // could leave the shipped activity unflagged (pentest-5).
       const stack = [javaRoot];
-      let patched = false;
-      while (stack.length > 0 && !patched) {
+      const candidates = [];
+      while (stack.length > 0) {
         const dir = stack.pop();
         const entries = await fs.promises.readdir(dir, { withFileTypes: true });
         for (const entry of entries) {
           const full = path.join(dir, entry.name);
+          if (entry.isSymbolicLink())
+            throw new Error(`with-madrasti-hardening: symlink in generated java tree: ${full}`);
           if (entry.isDirectory()) stack.push(full);
-          else if (entry.name === "MainActivity.kt" || entry.name === "MainActivity.java") {
-            const before = await fs.promises.readFile(full, "utf8");
-            const after = applyMainActivity(before);
-            if (after !== before) await fs.promises.writeFile(full, after);
-            patched = true;
-          }
+          else if (entry.name === "MainActivity.kt" || entry.name === "MainActivity.java")
+            candidates.push(full);
         }
       }
-      if (!patched) {
-        throw new Error("with-madrasti-hardening: MainActivity not found; FLAG_SECURE not applied");
+      if (candidates.length !== 1) {
+        throw new Error(
+          `with-madrasti-hardening: expected exactly one MainActivity, got ${candidates.length}; FLAG_SECURE not applied`,
+        );
       }
+      const before = await fs.promises.readFile(candidates[0], "utf8");
+      const after = applyMainActivity(before);
+      if (after !== before) await fs.promises.writeFile(candidates[0], after);
       return mod;
     },
   ]);

@@ -200,6 +200,41 @@ export function withTimeoutSignal<T>(
 
 export type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
+/** Deadline for one Auth HTTP call (sign-in, refresh, updateUser…). */
+export const AUTH_FETCH_TIMEOUT_MS = 20_000;
+
+/**
+ * Auth endpoints are excluded from the session-switch abort tracker
+ * (aborting sign-in/refresh mid-flight would break the session change
+ * itself), but they must not hang forever either (pentest5): this
+ * wrapper gives every `/auth/v1/` call a hard deadline with REAL
+ * cancellation — on expiry the socket aborts, so a late completion
+ * cannot land under whatever session is current then. Non-Auth
+ * requests pass through untouched (the tracker bounds those).
+ */
+export function createAuthTimeoutFetch(
+  fetchFn: FetchLike,
+  timeoutMs: number = AUTH_FETCH_TIMEOUT_MS,
+): FetchLike {
+  return (input, init) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (!url.includes("/auth/v1/")) return fetchFn(input, init);
+    const controller = new AbortController();
+    const callerSignal = init?.signal;
+    const onCallerAbort = () => controller.abort();
+    if (callerSignal) {
+      if (callerSignal.aborted) controller.abort();
+      else callerSignal.addEventListener("abort", onCallerAbort, { once: true });
+    }
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    (timer as unknown as { unref?: () => void }).unref?.();
+    return fetchFn(input, { ...init, signal: controller.signal }).finally(() => {
+      clearTimeout(timer);
+      callerSignal?.removeEventListener("abort", onCallerAbort);
+    });
+  };
+}
+
 /**
  * Tracks in-flight data requests so a session switch can abort them
  * all at once (wave335 Expo-2): an RPC loop started under user A must
@@ -270,6 +305,18 @@ export const DEFAULT_CACHE_LIMITS: CacheLimits = {
 export const MAX_CACHE_TTL_MS = 8 * 24 * 60 * 60 * 1000;
 /** Quarantined corrupt cache bytes are deleted after this, not kept forever. */
 export const CACHE_QUARANTINE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+/**
+ * Quarantine bounds (pentest5): one corrupt entry keeps at most this
+ * many bytes (a forged megabyte value must not be copied wholesale
+ * into quarantine), and the device keeps at most this many
+ * quarantined entries / total bytes across every scope — oldest
+ * evicted first, stamps (`.corrupt.at`) swept with their entries and
+ * orphan stamps removed. Before this, quarantine grew without bound
+ * and expiry only ran when that exact entry was read again.
+ */
+export const CACHE_QUARANTINE_MAX_ENTRY_BYTES = 128_000;
+export const CACHE_QUARANTINE_MAX_ENTRIES = 50;
+export const CACHE_QUARANTINE_MAX_BYTES = 1_000_000;
 const CLOCK_SKEW_MS = 5 * 60 * 1000;
 
 type CacheEnvelope = {
@@ -376,8 +423,77 @@ export function createOfflineCache(
    * quarantine without a stamp is stamped on first sight.
    */
   async function quarantineRaw(key: string, raw: string): Promise<void> {
-    await store.setItem(`${key}.corrupt`, raw).catch(() => undefined);
+    // Bounded copy: enough bytes to identify the corruption, never a
+    // wholesale duplicate of a forged oversize value.
+    const bounded =
+      utf8Bytes(raw) > CACHE_QUARANTINE_MAX_ENTRY_BYTES
+        ? `${raw.slice(0, CACHE_QUARANTINE_MAX_ENTRY_BYTES)}…[truncated ${utf8Bytes(raw)} bytes]`
+        : raw;
+    await store.setItem(`${key}.corrupt`, bounded).catch(() => undefined);
     await store.setItem(`${key}.corrupt.at`, String(now())).catch(() => undefined);
+    await sweepQuarantine();
+  }
+
+  /**
+   * Device-wide quarantine sweep (pentest5): expired entries and
+   * orphan stamps are deleted, then oldest entries are evicted
+   * until the count/byte caps hold. Enumeration-based; without key
+   * enumeration the per-entry TTL in pruneQuarantine still applies.
+   */
+  async function sweepQuarantine(): Promise<void> {
+    const keys = await allKeys();
+    if (!keys) return;
+    const corruptKeys = keys.filter(
+      (key) => key.startsWith(`${PREFIX}.cache.`) && key.endsWith(".corrupt"),
+    );
+    const stampKeys = new Set(
+      keys.filter((key) => key.startsWith(`${PREFIX}.cache.`) && key.endsWith(".corrupt.at")),
+    );
+    type Item = { key: string; at: number; bytes: number };
+    const items: Item[] = [];
+    for (const key of corruptKeys) {
+      const stampRaw = await store.getItem(`${key}.at`).catch(() => null);
+      const at = stampRaw === null ? Number.NaN : Number(stampRaw);
+      if (!Number.isFinite(at) || at <= now() - CACHE_QUARANTINE_TTL_MS) {
+        // Expired (or unstamped legacy past first sight is stamped by
+        // pruneQuarantine; a stamp-less entry here has no provable
+        // age, so it expires rather than living forever).
+        if (stampRaw !== null) {
+          await store.removeItem(key).catch(() => undefined);
+          await store.removeItem(`${key}.at`).catch(() => undefined);
+          stampKeys.delete(`${key}.at`);
+          continue;
+        }
+        await store.setItem(`${key}.at`, String(now())).catch(() => undefined);
+        items.push({
+          key,
+          at: now(),
+          bytes: utf8Bytes((await store.getItem(key).catch(() => null)) ?? ""),
+        });
+        continue;
+      }
+      stampKeys.delete(`${key}.at`);
+      items.push({
+        key,
+        at,
+        bytes: utf8Bytes((await store.getItem(key).catch(() => null)) ?? ""),
+      });
+    }
+    // Orphan stamps whose entry is gone.
+    for (const stampKey of stampKeys) {
+      if (!corruptKeys.includes(stampKey.slice(0, -".at".length))) {
+        await store.removeItem(stampKey).catch(() => undefined);
+      }
+    }
+    items.sort((a, b) => a.at - b.at);
+    let total = items.reduce((sum, item) => sum + item.bytes, 0);
+    while (items.length > CACHE_QUARANTINE_MAX_ENTRIES || total > CACHE_QUARANTINE_MAX_BYTES) {
+      const victim = items.shift();
+      if (!victim) break;
+      total -= victim.bytes;
+      await store.removeItem(victim.key).catch(() => undefined);
+      await store.removeItem(`${victim.key}.at`).catch(() => undefined);
+    }
   }
 
   async function pruneQuarantine(key: string): Promise<void> {
@@ -616,6 +732,9 @@ export function createOfflineCache(
         }
         await writeIndex(scope, index);
         await enforceGlobalCap(entryKey(scope, name));
+        // Quarantine expiry/caps also run on ordinary writes, not
+        // only when new corruption arrives (pentest5).
+        await sweepQuarantine();
         return true;
       });
     },

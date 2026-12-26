@@ -29,6 +29,8 @@ import {
   formatNumber,
   markError,
   markLetter,
+  shouldCommitRegister,
+  stripBidiControls,
   todayIso,
   type AttendanceStatus,
   type Mark,
@@ -54,6 +56,11 @@ export default function AttendanceScreen() {
   const [names, setNames] = useState<Map<string, string>>(new Map());
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [sessionStatus, setSessionStatus] = useState("");
+  // The section the open register belongs to (pentest5): marks/names
+  // are bound to it, so switching section never displays — or saves —
+  // the previous section's كشف under the new selection.
+  const [registerSectionId, setRegisterSectionId] = useState("");
+  const sectionRef = useRef("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const date = todayIso();
@@ -74,12 +81,31 @@ export default function AttendanceScreen() {
     setNames(new Map());
     setSessionId(null);
     setSessionStatus("");
+    setRegisterSectionId("");
     setNotice(null);
     setBusy(false);
   }
   useEffect(() => {
     orgRef.current = identityKey;
   }, [identityKey]);
+  useEffect(() => {
+    sectionRef.current = sectionId;
+  }, [sectionId]);
+
+  // Switching section clears the previous section's register in the
+  // same press (pentest5) — no frame shows it under the new section,
+  // and save can never target it while another section is selected.
+  function selectSection(nextSectionId: string) {
+    if (nextSectionId === sectionId) return;
+    setSectionId(nextSectionId);
+    sectionRef.current = nextSectionId;
+    setMarks([]);
+    setNames(new Map());
+    setSessionId(null);
+    setSessionStatus("");
+    setRegisterSectionId("");
+    setNotice(null);
+  }
 
   // Pentest3-5: permission gate BEFORE any fetch (see invoices.tsx).
   // fetchSections / fetchStudentNames / openRegister write the
@@ -114,6 +140,7 @@ export default function AttendanceScreen() {
     setNames(new Map());
     setSessionId(null);
     setSessionStatus("");
+    setRegisterSectionId("");
     setNotice(null);
     void purgeRestrictedScreenCache(orgId, "attendance", { studentNames: namesOrphaned });
   }, [allowed, orgId, namesOrphaned]);
@@ -158,8 +185,18 @@ export default function AttendanceScreen() {
         if (isNetworkError(err)) return new Map<string, string>();
         throw err;
       });
-      if (orgRef.current !== forIdentity) return;
+      if (
+        !shouldCommitRegister({
+          forSectionId: forSection,
+          currentSectionId: sectionRef.current,
+          forIdentity,
+          currentIdentity: orgRef.current,
+        })
+      ) {
+        return;
+      }
       setNames(studentNames);
+      setRegisterSectionId(forSection);
       if (register.stale) setNotice(t(locale, "connStale"));
       setSessionId(register.session?.id ?? null);
       setSessionStatus(register.session?.status ?? "open");
@@ -171,7 +208,16 @@ export default function AttendanceScreen() {
         })),
       );
     } catch (err) {
-      if (orgRef.current !== forIdentity) return;
+      if (
+        !shouldCommitRegister({
+          forSectionId: forSection,
+          currentSectionId: sectionRef.current,
+          forIdentity,
+          currentIdentity: orgRef.current,
+        })
+      ) {
+        return;
+      }
       // A register never opened online cannot be invented offline: its
       // session is the server's authority. Say exactly that.
       setNotice(t(locale, isNetworkError(err) ? "offlineOpenFailed" : "error"));
@@ -181,7 +227,8 @@ export default function AttendanceScreen() {
   }
 
   async function save(close: boolean) {
-    if (!allowed || !sessionId || !orgId || busy) return;
+    // Save only the register of the section still selected (pentest5).
+    if (!allowed || !sessionId || !orgId || busy || registerSectionId !== sectionId) return;
     const forOrg = orgId;
     const forIdentity = identityKey;
     const forSession = sessionId;
@@ -256,7 +303,7 @@ export default function AttendanceScreen() {
               key={section.id}
               label={section.name}
               selected={sectionId === section.id}
-              onPress={() => setSectionId(section.id)}
+              onPress={() => selectSection(section.id)}
             />
           ))}
         </View>
@@ -276,7 +323,7 @@ export default function AttendanceScreen() {
         </Text>
       ) : null}
 
-      {sessionId ? (
+      {sessionId && registerSectionId === sectionId ? (
         <Card>
           <Text style={[styles.strong, dir.align]}>
             {sessionStatus === "open" ? t(locale, "registerOpen") : t(locale, "registerClosed")} ·{" "}
@@ -290,7 +337,7 @@ export default function AttendanceScreen() {
           {marks.map((mark, index) => (
             <View key={mark.studentId} style={{ gap: 8 }}>
               <Text style={[styles.strong, dir.align]}>
-                {names.get(mark.studentId) ?? mark.studentId.slice(0, 8)}
+                {stripBidiControls(names.get(mark.studentId) ?? mark.studentId.slice(0, 8))}
               </Text>
               <View style={[dir.row, styles.rowWrap]}>
                 {ATTENDANCE_STATUSES.map((status) => (

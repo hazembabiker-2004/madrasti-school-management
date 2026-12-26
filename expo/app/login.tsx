@@ -24,6 +24,7 @@ import {
 } from "@/lib/madrasti/captcha";
 import { t } from "@/lib/madrasti/i18n";
 import { isValidEmailInput, MAX_EMAIL_LENGTH, MAX_PASSWORD_LENGTH } from "@/lib/madrasti/logic";
+import { withTimeout } from "@/lib/madrasti/offline-core";
 import { useSession } from "@/lib/madrasti/session";
 import { supabase } from "@/lib/madrasti/supabase";
 
@@ -90,11 +91,16 @@ export default function LoginScreen() {
     setFailed(false);
     setCaptchaNotice(null);
     const options = captchaOptions(captchaToken);
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email: email.trim(),
-      password,
-      ...(options ? { options } : {}),
-    });
+    // Deadline-bounded (pentest5): a hung sign-in fails visibly
+    // instead of spinning forever; the fetch layer aborts the socket.
+    const { data, error } = await withTimeout(
+      supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password,
+        ...(options ? { options } : {}),
+      }),
+      20_000,
+    ).catch(() => ({ data: { user: null, session: null }, error: new Error("timeout") }));
     // Captcha tokens are single-use; a retry needs a fresh check.
     setCaptchaToken(null);
     if (error) {

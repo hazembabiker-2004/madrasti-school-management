@@ -4,11 +4,21 @@
 // it carries the «دفتر المدرسة» identity by hand — paper ground, ink text,
 // ledger margin at the start edge, brass double rule, chalkboard-green
 // action — and speaks Arabic first, like the rest of the product.
-export function renderErrorPage(): string {
+//
+// Credential scrub (pentest5): when the failed request URL carried a
+// token_hash/code/state, the caller passes the scrubbed path and this
+// page meta-refreshes to it immediately (no script needed, CSP-safe),
+// so the credential leaves the address bar and history instead of
+// resting on a dead-end page. The refresh target is already clean,
+// so a still-failing page cannot refresh-loop. The retry anchor
+// points at the scrubbed path for the same reason.
+export function renderErrorPage(scrubbedPath?: string | null): string {
+  const target = scrubbedPath ? escapeAttribute(scrubbedPath) : null;
   return `<!doctype html>
 <html lang="ar" dir="rtl">
   <head>
     <meta charset="utf-8" />
+    ${target ? `<meta http-equiv="refresh" content="0;url=${target}" />` : ""}
     <title>مدرستي — لم تُحمَّل الصفحة</title>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <style>
@@ -27,10 +37,19 @@ export function renderErrorPage(): string {
       <h1>لم تُحمَّل الصفحة</h1>
       <p>حدث خلل من جهتنا. جرّب التحديث أو عد إلى الصفحة الرئيسية.</p>
       <div class="actions">
-        <a class="primary" href="">حاول مرة أخرى</a>
+        <a class="primary" href="${target ?? ""}">حاول مرة أخرى</a>
         <a class="secondary" href="/">العودة إلى الرئيسية</a>
       </div>
     </div>
   </body>
 </html>`;
+}
+
+/** Attribute-escape a server-computed path before embedding it. */
+function escapeAttribute(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
 }

@@ -7,7 +7,10 @@
  * or copied environment can never silently talk to the wrong backend
  * (g4-02/g4-10). Local development hosts (localhost / 127.0.0.1, e.g. a local
  * PostgREST stack) are allowed so local testing keeps working; any other
- * non-Supabase host is rejected.
+ * non-Supabase host is rejected. In a PRODUCTION build localhost is
+ * rejected too (pentest5): a release bundle accidentally configured
+ * with a local URL would send session traffic to whatever listens on
+ * the device/emulator loopback instead of failing fast.
  *
  * This is the Expo copy of src/integrations/supabase/project-guard.ts:
  * Metro cannot import from src/, so the guard is duplicated by design and the
@@ -34,6 +37,12 @@ export interface SupabaseClientConfig {
   key: string;
   /** True only for the server-side service-role client. */
   allowSecretKey?: boolean;
+  /**
+   * True for production builds: localhost/loopback URLs are refused
+   * and https is mandatory (pentest5). Development keeps the local
+   * stack allowance.
+   */
+  production?: boolean;
 }
 
 /**
@@ -44,6 +53,7 @@ export function assertSupabaseProject({
   url,
   key,
   allowSecretKey = false,
+  production = false,
 }: SupabaseClientConfig): void {
   let parsed: URL;
   try {
@@ -54,6 +64,12 @@ export function assertSupabaseProject({
     );
   }
   const host = parsed.hostname.toLowerCase();
+  if (production && LOCAL_HOSTS.has(host)) {
+    throw new Error(
+      "Supabase URL points at a local host in a production build. " +
+        "Refusing to start; fix the Supabase environment configuration.",
+    );
+  }
   if (!LOCAL_HOSTS.has(host)) {
     const ref = projectRefFromUrl(url);
     if (ref !== EXPECTED_PROJECT_REF) {

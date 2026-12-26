@@ -33,6 +33,23 @@
 // remnants left in AsyncStorage (a removal that failed, a copy made
 // before a crash) are counted by wipe/clear instead of resurrecting
 // after the wipe that missed them.
+//
+// Fallback reconciliation (pentest5): writes/deletes served by the
+// legacy store while SQLite is unavailable are NEWER than whatever
+// SQLite holds, but the old remnant sweep used INSERT OR IGNORE —
+// the stale SQLite row won and the newer fallback value was deleted
+// unread; a fallback delete likewise resurrected from SQLite. Every
+// fallback mutation is now journaled in the legacy store
+// (FALLBACK_JOURNAL_KEY: set/delete per key), and the next
+// successful open replays the journal over SQLite (REPLACE for
+// journaled sets, DELETE for journaled deletes) before clearing it.
+// Non-journaled remnants keep the old OR IGNORE rule: they are
+// pre-migration copies, and SQLite stays authoritative for them.
+// Operation-level SQLite failures (disk full, corrupt page) after a
+// successful open degrade the same way (pentest5): the operation is
+// served by legacy + journal, onDegraded fires, and the next open
+// attempt reconciles; a later successful open fires onRecovered so
+// the banner flag clears instead of sticking for the process.
 
 import type { KeyValueStore } from "./secure-storage";
 
@@ -46,6 +63,10 @@ export interface SqliteDb {
 
 const LEGACY_PREFIX = "madrasti.offline.";
 const MIGRATED_KEY = "__madrasti_sqlite_migrated_v1";
+/** Legacy-side journal of fallback mutations awaiting reconciliation. */
+const FALLBACK_JOURNAL_KEY = "__madrasti_sqlite_fallback_v1";
+
+type FallbackJournal = { set: Record<string, number>; del: Record<string, number> };
 
 const SCHEMA = `
 PRAGMA journal_mode = WAL;
@@ -67,6 +88,7 @@ export function createSqliteStore(
   legacy: KeyValueStore,
   now: () => number = Date.now,
   onDegraded?: () => void,
+  onRecovered?: () => void,
 ): KeyValueStore & { isDegraded: () => boolean } {
   let ready: Promise<SqliteDb | null> | null = null;
   let degraded = false;
@@ -112,6 +134,75 @@ export function createSqliteStore(
     }
   }
 
+  async function readJournal(): Promise<FallbackJournal> {
+    try {
+      const raw = await legacy.getItem(FALLBACK_JOURNAL_KEY);
+      if (!raw) return { set: {}, del: {} };
+      const parsed = JSON.parse(raw) as Partial<FallbackJournal>;
+      const clean = (value: unknown): Record<string, number> => {
+        if (typeof value !== "object" || value === null) return {};
+        const out: Record<string, number> = {};
+        for (const [key, at] of Object.entries(value)) {
+          if (key.startsWith(LEGACY_PREFIX) && typeof at === "number") out[key] = at;
+        }
+        return out;
+      };
+      return { set: clean(parsed.set), del: clean(parsed.del) };
+    } catch {
+      return { set: {}, del: {} };
+    }
+  }
+
+  async function writeJournal(journal: FallbackJournal): Promise<void> {
+    if (Object.keys(journal.set).length === 0 && Object.keys(journal.del).length === 0) {
+      await legacy.removeItem(FALLBACK_JOURNAL_KEY).catch(() => undefined);
+      return;
+    }
+    await legacy.setItem(FALLBACK_JOURNAL_KEY, JSON.stringify(journal));
+  }
+
+  /** Record one fallback mutation; best-effort beside the data write. */
+  async function journalFallback(kind: "set" | "del", key: string): Promise<void> {
+    if (!key.startsWith(LEGACY_PREFIX)) return;
+    try {
+      const journal = await readJournal();
+      journal[kind][key] = now();
+      delete journal[kind === "set" ? "del" : "set"][key];
+      await writeJournal(journal);
+    } catch {
+      // The data write itself already landed in legacy; a lost journal
+      // entry only weakens reconciliation for this key (documented).
+    }
+  }
+
+  /**
+   * Replay journaled fallback mutations over SQLite (pentest5): the
+   * fallback value is newer, so it REPLACEs; a journaled delete
+   * deletes the SQLite row instead of resurrecting it. Runs on every
+   * successful open, before ordinary reads/writes resume.
+   */
+  async function reconcileFallback(db: SqliteDb): Promise<void> {
+    const journal = await readJournal();
+    const sets = Object.keys(journal.set);
+    const dels = Object.keys(journal.del);
+    if (sets.length === 0 && dels.length === 0) return;
+    for (const key of dels) {
+      await db.runAsync("DELETE FROM madrasti_kv WHERE key = ?", [key]);
+      await legacy.removeItem(key).catch(() => undefined);
+    }
+    for (const key of sets) {
+      const value = await legacy.getItem(key).catch(() => null);
+      if (value !== null) {
+        await db.runAsync(
+          "INSERT OR REPLACE INTO madrasti_kv (key, value, updated_at) VALUES (?, ?, ?)",
+          [key, value, now()],
+        );
+      }
+      await legacy.removeItem(key).catch(() => undefined);
+    }
+    await legacy.removeItem(FALLBACK_JOURNAL_KEY).catch(() => undefined);
+  }
+
   async function migrate(db: SqliteDb): Promise<void> {
     const done = await db.getFirstAsync<{ value: string }>(
       "SELECT value FROM madrasti_kv WHERE key = ?",
@@ -125,10 +216,11 @@ export function createSqliteStore(
         key.startsWith(LEGACY_PREFIX),
       );
       for (const key of remnants) {
-        // Copy-then-delete: a remnant may be a fallback-era write that
-        // never reached SQLite; deleting it unread would lose queued
-        // work. INSERT OR IGNORE keeps the SQLite row authoritative
-        // when both exist.
+        // Copy-then-delete: deleting a remnant unread would lose
+        // queued work. Journaled fallback writes were already
+        // reconciled with REPLACE (pentest5); what remains here is a
+        // non-journaled pre-migration copy, so INSERT OR IGNORE keeps
+        // the SQLite row authoritative when both exist.
         const value = await legacy.getItem(key).catch(() => null);
         if (value !== null) {
           await db.runAsync(
@@ -184,8 +276,15 @@ export function createSqliteStore(
       try {
         const opened = await openDb();
         await opened.execAsync(SCHEMA);
+        // Journal first: the migration remnant sweep must never see
+        // (and OR-IGNORE-delete) a journaled fallback value before
+        // reconciliation has replayed it with REPLACE.
+        await reconcileFallback(opened);
         await migrate(opened);
-        degraded = false;
+        if (degraded) {
+          degraded = false;
+          onRecovered?.();
+        }
         return opened;
       } catch {
         ready = null;
@@ -198,28 +297,66 @@ export function createSqliteStore(
     return ready;
   }
 
+  /** SQLite failed mid-operation: degrade, report, serve from legacy. */
+  function degradeFromOperation(): void {
+    ready = null;
+    if (!degraded) {
+      degraded = true;
+      onDegraded?.();
+    }
+    lastOpenFailureAt = now();
+  }
+
   return {
     async getItem(key) {
       const opened = await db();
       if (!opened) return legacy.getItem(key);
-      const row = await opened.getFirstAsync<{ value: string }>(
-        "SELECT value FROM madrasti_kv WHERE key = ?",
-        [key],
-      );
-      return row?.value ?? null;
+      try {
+        const row = await opened.getFirstAsync<{ value: string }>(
+          "SELECT value FROM madrasti_kv WHERE key = ?",
+          [key],
+        );
+        return row?.value ?? null;
+      } catch {
+        degradeFromOperation();
+        return legacy.getItem(key);
+      }
     },
     async setItem(key, value) {
       const opened = await db();
-      if (!opened) return legacy.setItem(key, value);
-      await opened.runAsync(
-        "INSERT OR REPLACE INTO madrasti_kv (key, value, updated_at) VALUES (?, ?, ?)",
-        [key, value, now()],
-      );
+      if (!opened) {
+        await legacy.setItem(key, value);
+        await journalFallback("set", key);
+        return;
+      }
+      try {
+        await opened.runAsync(
+          "INSERT OR REPLACE INTO madrasti_kv (key, value, updated_at) VALUES (?, ?, ?)",
+          [key, value, now()],
+        );
+      } catch {
+        // Never lose the write to a SQLite hiccup: legacy + journal,
+        // reconciled over SQLite on the next successful open.
+        degradeFromOperation();
+        await legacy.setItem(key, value);
+        await journalFallback("set", key);
+      }
     },
     async removeItem(key) {
       const opened = await db();
-      if (!opened) return legacy.removeItem(key);
-      await opened.runAsync("DELETE FROM madrasti_kv WHERE key = ?", [key]);
+      if (!opened) {
+        await legacy.removeItem(key);
+        await journalFallback("del", key);
+        return;
+      }
+      try {
+        await opened.runAsync("DELETE FROM madrasti_kv WHERE key = ?", [key]);
+      } catch {
+        degradeFromOperation();
+        await legacy.removeItem(key).catch(() => undefined);
+        await journalFallback("del", key);
+        return;
+      }
       // Dual-store delete (Expo-9): a migration remnant of this key in
       // AsyncStorage must die with the SQLite row, or a later fallback
       // resurrects what wipe/clear believed deleted.

@@ -17,13 +17,24 @@ export const Route = createFileRoute("/privacy")({
   component: PrivacyPage,
 });
 
-const ITEMS = ["isolation", "roles", "invite", "audit", "sessions", "noSale", "students"] as const;
+const ITEMS = [
+  "isolation",
+  "roles",
+  "invite",
+  "audit",
+  "sessions",
+  "offline",
+  "captcha",
+  "noSale",
+  "students",
+] as const;
 
 /**
  * Public privacy page. Every statement mirrors how the system actually
  * behaves — RLS organization isolation, role/branch scopes, invite-only
- * accounts, the audit log — with no invented legal promises and no
- * claimed certifications.
+ * accounts, the audit log, the unencrypted 7-day web offline copies and
+ * the third-party captcha widget — with no invented legal promises and
+ * no claimed certifications.
  */
 function PrivacyPage() {
   const { t } = useTranslation();

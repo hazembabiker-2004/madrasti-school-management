@@ -170,6 +170,15 @@ export function noteStorageDegraded(): void {
   setState({ storageDegraded: true });
 }
 
+/**
+ * SQLite opened again and fallback writes were reconciled (pentest5):
+ * clear the degraded flag instead of warning for the whole process
+ * after a transient failure.
+ */
+export function noteStorageRecovered(): void {
+  setState({ storageDegraded: false });
+}
+
 function queueFor(scope: OfflineScope): OfflineQueue {
   const key = scopeKeyOf(scope);
   let queue = queues.get(key);

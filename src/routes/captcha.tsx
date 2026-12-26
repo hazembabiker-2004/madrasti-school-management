@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { Brand } from "@/components/app/Brand";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { captchaRedirectUrl, renderCaptcha, webCaptchaState } from "@/lib/captcha";
+import { takeCaptchaState } from "@/lib/device-security";
 
 export const Route = createFileRoute("/captcha")({
   head: () => ({ meta: [{ title: "التحقق الأمني | مدرستي" }] }),
@@ -22,6 +23,20 @@ export const Route = createFileRoute("/captcha")({
 function CaptchaPage() {
   const { t } = useTranslation();
   const [state] = useState(webCaptchaState);
+  // The boot script stashed the one-time state and scrubbed it from
+  // the URL before the bundle loaded; read it once here (falling
+  // back to the live URL for a client-side arrival) so it never
+  // rests in the address bar while the widget waits to be solved.
+  const [attemptState] = useState<string | null>(() =>
+    typeof window === "undefined"
+      ? null
+      : (takeCaptchaState() ?? new URLSearchParams(window.location.search).get("state")),
+  );
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).has("state")) {
+      window.history.replaceState(null, "", "/captcha");
+    }
+  }, []);
   const [done, setDone] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
@@ -35,8 +50,7 @@ function CaptchaPage() {
       // single redirect builder: no well-formed state (>= 32 chars) or
       // a malformed token means no redirect at all, so the app never
       // receives a token it cannot bind to the attempt that asked.
-      const attempt = new URLSearchParams(window.location.search).get("state");
-      const redirect = captchaRedirectUrl(token, attempt);
+      const redirect = captchaRedirectUrl(token, attemptState);
       if (!redirect) return;
       setDone(true);
       window.location.href = redirect;
@@ -50,7 +64,7 @@ function CaptchaPage() {
       cancelled = true;
       destroy?.();
     };
-  }, [state]);
+  }, [state, attemptState]);
 
   return (
     <main className="flex min-h-screen items-center justify-center px-4 py-10 sm:px-8">

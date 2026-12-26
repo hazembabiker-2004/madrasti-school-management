@@ -174,6 +174,12 @@ export function classifyBuildOutput(rawOutput) {
 // in the shell must never reach build plugins or be embedded by a
 // stray import.meta.env read. VITE_* is public-by-design (embedded in
 // the client bundle) and is the only prefix passed through.
+// NODE_OPTIONS is deliberately absent (wave337 pentest-5): it is a
+// code-execution channel (--require/--import preload arbitrary code
+// into the Vite process), so passing it through would hand the build
+// gate's verdict to whatever the shell environment named. The same
+// applies to NODE_PATH and BUN_OPTIONS: no loader/preload variable
+// is ever allowlisted here.
 const BUILD_ENV_ALLOWLIST = [
   "PATH",
   "HOME",
@@ -183,7 +189,6 @@ const BUILD_ENV_ALLOWLIST = [
   "TERM",
   "CI",
   "TZ",
-  "NODE_OPTIONS",
   "FORCE_COLOR",
   "NO_COLOR",
 ];

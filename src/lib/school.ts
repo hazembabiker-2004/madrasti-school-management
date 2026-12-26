@@ -1,4 +1,4 @@
-import { normalizeSearchText } from "@/lib/notifications";
+import { normalizeSearchText, stripBidiControls } from "@/lib/notifications";
 import {
   type AcademicYear,
   type ClassSection,
@@ -24,7 +24,9 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export type SchoolErrors = Partial<Record<string, string>>;
 
 function nameField(errors: SchoolErrors, key: string, value: string, min = 2, max = 80) {
-  const v = value.trim();
+  // Length is judged on the bidi-stripped name that will be stored
+  // (pentest5): controls alone are not a name.
+  const v = stripBidiControls(value).trim();
   if (v.length < min || v.length > max) errors[key] = "name";
 }
 
@@ -173,7 +175,7 @@ export type StudentInput = {
 export function validateStudent(input: StudentInput, today: string): SchoolErrors {
   const errors: SchoolErrors = {};
   nameField(errors, "fullName", input.fullName, 2, 160);
-  if (input.fullNameEn.trim().length > 160) errors["fullNameEn"] = "name";
+  if (stripBidiControls(input.fullNameEn).trim().length > 160) errors["fullNameEn"] = "name";
   if (!input.branchId) errors["branchId"] = "required";
   optionalGender(errors, input.gender);
   // Mirrors create_student: birth date within the last 100 years.
@@ -185,12 +187,18 @@ export function validateStudent(input: StudentInput, today: string): SchoolError
   if (input.previousSchool.trim().length > 160) errors["previousSchool"] = "tooLong";
   optionalEmail(errors, "guardianEmail", input.guardianEmail);
   optionalPhone(errors, "guardianPhone", input.guardianPhone);
-  if (input.guardianName.trim() && input.guardianName.trim().length < 2)
+  if (
+    stripBidiControls(input.guardianName).trim() &&
+    stripBidiControls(input.guardianName).trim().length < 2
+  )
     errors["guardianName"] = "name";
   // Guardian contact without a guardian name is silently dropped by
   // create_student (the guardian row is only created for a name), so
   // refuse it here instead of losing the phone/email without a word.
-  if (!input.guardianName.trim() && (input.guardianPhone.trim() || input.guardianEmail.trim()))
+  if (
+    !stripBidiControls(input.guardianName).trim() &&
+    (input.guardianPhone.trim() || input.guardianEmail.trim())
+  )
     errors["guardianName"] = "guardianNameRequired";
   if (!(RELATIONSHIPS as readonly string[]).includes(input.relationship))
     errors["relationship"] = "status";
@@ -218,7 +226,7 @@ export function validateStaff(
 ): SchoolErrors {
   const errors: SchoolErrors = {};
   nameField(errors, "fullName", input.fullName, 2, 160);
-  if (input.fullNameEn.trim().length > 160) errors["fullNameEn"] = "name";
+  if (stripBidiControls(input.fullNameEn).trim().length > 160) errors["fullNameEn"] = "name";
   optionalEmail(errors, "email", input.email);
   optionalPhone(errors, "phone", input.phone);
   optionalGender(errors, input.gender);

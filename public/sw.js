@@ -13,7 +13,7 @@
  * Bump CACHE_VERSION whenever this file's caching rules change; old
  * caches are deleted on activation.
  */
-const CACHE_VERSION = "v2"; // v2 purges any v1 entry cached without type/redirect checks
+const CACHE_VERSION = "v3"; // v3: offline page scrubs credential URLs (pentest5); v2 purged v1 entries cached without type/redirect checks
 const STATIC_CACHE = `madrasti-static-${CACHE_VERSION}`;
 
 const PRECACHE_URLS = [
@@ -24,12 +24,21 @@ const PRECACHE_URLS = [
   "/icons/apple-touch-icon.png",
 ];
 
+// The offline page carries the same pre-bundle credential scrub as
+// the app shell (src/lib/device-security.ts CREDENTIAL_SCRUB_BOOT_
+// SCRIPT; keep the parameter list in sync): an offline navigation to
+// a recovery/invite link must not leave token_hash/code/state in the
+// address bar and history just because no app code could load. The
+// set-password link is stashed in page memory only and dies with
+// this page — after reconnecting, the user requests a fresh link
+// rather than the credential resting in the URL meanwhile.
 const OFFLINE_PAGE = `<!doctype html>
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>مدرستي — لا اتصال</title>
+<script>(function(){try{var P=["access_token", "refresh_token", "provider_token", "provider_refresh_token", "code", "token_hash", "token", "otp", "nonce", "state", "error", "error_code", "error_description"];var u=new URL(window.location.href);var f=new URLSearchParams(u.hash.replace(/^#/,""));var has=function(n){return u.searchParams.has(n)||f.has(n)};if(u.pathname==="/set-password"){if(P.some(has)){window.__madrastiCredentialLink=u.href;history.replaceState(null,"","/set-password")}return}if(u.pathname==="/captcha"){var st=u.searchParams.get("state");if(st)window.__madrastiCaptchaState=st}if(!P.some(has))return;P.forEach(function(n){u.searchParams.delete(n);f.delete(n)});u.searchParams.delete("type");f.delete("type");var q=u.searchParams.toString();var h=f.toString();history.replaceState(null,"",u.pathname+(q?"?"+q:"")+(h?"#"+h:""))}catch(e){}})();</script>
 <style>
   body { margin: 0; min-height: 100vh; display: grid; place-items: center;
          background: #f6f1e7; color: #1e2b26;

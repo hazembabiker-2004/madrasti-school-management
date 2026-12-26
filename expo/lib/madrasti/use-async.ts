@@ -7,6 +7,10 @@ export type AsyncState<T> = {
   reload: () => void;
 };
 
+export function depsChanged(previous: readonly unknown[], next: readonly unknown[]): boolean {
+  return previous.length !== next.length || previous.some((dep, index) => dep !== next[index]);
+}
+
 /** Minimal loader with stale-response protection; screens render full states. */
 export function useAsync<T>(load: () => Promise<T>, deps: readonly unknown[]): AsyncState<T> {
   const [data, setData] = useState<T | null>(null);
@@ -15,18 +19,24 @@ export function useAsync<T>(load: () => Promise<T>, deps: readonly unknown[]): A
   const [tick, setTick] = useState(0);
   const loadRef = useRef(load);
   loadRef.current = load;
-  const depsRef = useRef(deps);
+  // The deps the current data/loading/error belong to. Compared
+  // during RENDER (pentest5): clearing in the effect left one painted
+  // frame showing the previous identity's data under the new one
+  // (org/user switch flash). Deriving the cleared view synchronously
+  // means no frame ever paints stale data; the effect below only
+  // starts the load and commits the bookkeeping.
+  const [committedDeps, setCommittedDeps] = useState<readonly unknown[]>(deps);
+  const staleIdentity = depsChanged(committedDeps, deps);
 
   useEffect(() => {
     let alive = true;
     // When the identity of the data changes (e.g. organization switch),
-    // the previous data is cleared immediately instead of being shown
-    // under the new identity while loading. A plain reload keeps it.
-    const depsChanged =
-      depsRef.current.length !== deps.length ||
-      depsRef.current.some((dep, index) => dep !== deps[index]);
-    depsRef.current = deps;
-    if (depsChanged) setData(null);
+    // the previous data is cleared instead of being shown under the
+    // new identity while loading. A plain reload keeps it.
+    if (depsChanged(committedDeps, deps)) {
+      setCommittedDeps(deps);
+      setData(null);
+    }
     setLoading(true);
     setError(false);
     loadRef
@@ -47,5 +57,6 @@ export function useAsync<T>(load: () => Promise<T>, deps: readonly unknown[]): A
   }, [...deps, tick]);
 
   const reload = useCallback(() => setTick((value) => value + 1), []);
+  if (staleIdentity) return { data: null, loading: true, error: false, reload };
   return { data, loading, error, reload };
 }

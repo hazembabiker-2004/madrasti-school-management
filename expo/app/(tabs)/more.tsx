@@ -9,6 +9,7 @@ import {
   armConfirmation,
   CONFIRMATION_TTL_MS,
   isConfirmationValid,
+  stripBidiControls,
   type ScopedConfirmation,
 } from "@/lib/madrasti/logic";
 import { useSession } from "@/lib/madrasti/session";
@@ -48,9 +49,11 @@ export default function MoreScreen() {
     <Screen locale={locale} title={t(locale, "more")}>
       <Card>
         <Text style={[styles.strong, dir.align]}>
-          {ctx?.account?.display_name ?? ctx?.account?.email ?? ""}
+          {stripBidiControls(ctx?.account?.display_name ?? ctx?.account?.email ?? "")}
         </Text>
-        <Text style={[styles.muted, dir.align]}>{ctx?.account?.email ?? ""}</Text>
+        <Text style={[styles.muted, dir.align]}>
+          {stripBidiControls(ctx?.account?.email ?? "")}
+        </Text>
       </Card>
 
       <Card>

@@ -56,7 +56,23 @@ export function OfflineBanner({ locale }: { locale: Locale }) {
   > | null>(null);
   const scope = offline.scope;
   const scopeKey = scope ? `${scope.userId}:${scope.orgId}` : "";
-  const armedDiscard = isConfirmationValid(confirmDiscard, scopeKey) ? confirmDiscard : null;
+  // Bound to the exact set armed against (pentest5): kind + count.
+  // If failures arrive or resolve while the confirmation is shown,
+  // it invalidates instead of discarding a different set than the
+  // one named in the confirmation text.
+  const setKeyFor = (kind: "rested" | "corrupt") =>
+    `${kind}:${kind === "rested" ? offline.failed : offline.corrupt}`;
+  const armedDiscard =
+    confirmDiscard &&
+    isConfirmationValid(
+      confirmDiscard,
+      scopeKey,
+      Date.now(),
+      CONFIRMATION_TTL_MS,
+      setKeyFor(confirmDiscard.kind),
+    )
+      ? confirmDiscard
+      : null;
   useEffect(() => {
     if (!confirmDiscard) return;
     const timer = setTimeout(() => setConfirmDiscard(null), CONFIRMATION_TTL_MS);
@@ -200,7 +216,11 @@ export function OfflineBanner({ locale }: { locale: Locale }) {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t(locale, "discardStuck")}
-            onPress={() => setConfirmDiscard(armConfirmation("rested", scopeKey))}
+            onPress={() =>
+              setConfirmDiscard(
+                armConfirmation("rested", scopeKey, Date.now(), setKeyFor("rested")),
+              )
+            }
             style={{ minHeight: 44, justifyContent: "center" }}
           >
             <Text
@@ -234,7 +254,11 @@ export function OfflineBanner({ locale }: { locale: Locale }) {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t(locale, "discardCorrupt")}
-            onPress={() => setConfirmDiscard(armConfirmation("corrupt", scopeKey))}
+            onPress={() =>
+              setConfirmDiscard(
+                armConfirmation("corrupt", scopeKey, Date.now(), setKeyFor("corrupt")),
+              )
+            }
             style={{ minHeight: 44, justifyContent: "center" }}
           >
             <Text
@@ -296,7 +320,17 @@ export function OfflineBanner({ locale }: { locale: Locale }) {
               accessibilityRole="button"
               accessibilityLabel={t(locale, "confirmDiscard")}
               onPress={() => {
-                if (!isConfirmationValid(confirmDiscard, scopeKey) || !scope) {
+                if (
+                  !confirmDiscard ||
+                  !isConfirmationValid(
+                    confirmDiscard,
+                    scopeKey,
+                    Date.now(),
+                    CONFIRMATION_TTL_MS,
+                    setKeyFor(confirmDiscard.kind),
+                  ) ||
+                  !scope
+                ) {
                   setConfirmDiscard(null);
                   return;
                 }

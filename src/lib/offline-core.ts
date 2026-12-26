@@ -30,6 +30,12 @@ export interface KeyValueStore {
   keys(): string[];
   /** Resolves once async hydration (IndexedDB) has merged in. */
   whenReady?: Promise<void>;
+  /**
+   * Resolves once in-flight deletions are durably confirmed (bounded
+   * wait). Sign-out awaits this so a purge is proven, not merely
+   * issued; stores with synchronous deletes omit it.
+   */
+  flushDeletes?: () => Promise<void>;
 }
 
 /** In-memory store for tests and for environments without localStorage. */

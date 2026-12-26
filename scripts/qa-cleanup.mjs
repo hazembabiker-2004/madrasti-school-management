@@ -77,6 +77,34 @@ export const MAX_AUTH_USERS = 32;
 export const MAX_STORAGE_OBJECTS = 1000;
 
 const BUCKET = "org-assets";
+
+// Storage path segment validation (wave337 pentest-5): a listing
+// entry name is server-supplied text. If it could contain "/" or
+// "..", the composed path `${orgId}/${name}` would still pass a
+// startsWith(orgId + "/") check while the delete prefix resolved
+// into another organization's folder. Every segment must therefore
+// be a single plain segment, and the full path is re-validated
+// segment by segment before any deletion.
+const STORAGE_SEGMENT_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+export function isValidStorageSegment(segment) {
+  return (
+    typeof segment === "string" &&
+    segment.length > 0 &&
+    segment.length <= 255 &&
+    segment !== "." &&
+    segment !== ".." &&
+    !segment.includes("/") &&
+    !segment.includes("\\") &&
+    STORAGE_SEGMENT_RE.test(segment)
+  );
+}
+export function validateStoragePath(path, orgIds) {
+  if (typeof path !== "string" || path.startsWith("/") || path.includes("\\")) return false;
+  const segments = path.split("/");
+  if (segments.length < 2 || segments.length > 10) return false;
+  if (!orgIds.includes(segments[0])) return false;
+  return segments.every(isValidStorageSegment);
+}
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 // Tables counted by organization_id before/after as cascade proof.
 // Every FK to organizations is ON DELETE CASCADE (50/50 references
@@ -647,6 +675,8 @@ async function main() {
         }),
       });
       for (const entry of entries) {
+        if (!isValidStorageSegment(entry.name))
+          throw new Error("storage listing returned an invalid path segment; refusing");
         const path = `${prefix}/${entry.name}`;
         if (entry.id === null || entry.id === undefined) {
           paths.push(...(await listStorage(path, depth + 1)));
@@ -667,8 +697,8 @@ async function main() {
     );
   }
   for (const path of storagePaths) {
-    if (!orgIds.some((orgId) => path.startsWith(`${orgId}/`))) {
-      deviate(`storage object outside QA organization folders: ${path}`);
+    if (!validateStoragePath(path, orgIds)) {
+      deviate("storage object outside QA organization folders or with an invalid segment");
     }
   }
 

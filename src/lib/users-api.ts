@@ -3,6 +3,7 @@ import { queryOptions } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database, Tables } from "@/integrations/supabase/types";
 import type { InviteDelivery } from "@/lib/invitations";
+import { stripBidiControls } from "@/lib/notifications";
 import { fetchAllRows } from "@/lib/pagination";
 import { unwrap } from "@/lib/session";
 import { buildRolePermissions, type InviteInput, type RoleInput } from "@/lib/users";
@@ -134,8 +135,11 @@ export function membersOptions(orgId: string) {
         const person = personById.get(m.person_id);
         return {
           ...m,
-          name: person?.full_name ?? m.invite_email,
-          name_en: person?.full_name_en ?? null,
+          // Strip at the read boundary too: rows stored before
+          // input-side stripping (pentest5) must not reorder the
+          // members list or anything printed from it.
+          name: stripBidiControls(person?.full_name ?? m.invite_email),
+          name_en: person?.full_name_en ? stripBidiControls(person.full_name_en) : null,
           phone: person?.phone ?? null,
           roles: roles.filter((r) => r.membership_id === m.id),
           branchAccess: branches.filter((a) => a.membership_id === m.id).map((a) => a.branch_id),
@@ -243,7 +247,7 @@ type InviteMemberArgs = Omit<InviteMemberGeneratedArgs, "_role_id" | "_branch_id
 export async function inviteMember(orgId: string, input: InviteInput): Promise<InviteDelivery> {
   const args: InviteMemberArgs = {
     _org: orgId,
-    _full_name: input.fullName.trim(),
+    _full_name: stripBidiControls(input.fullName).trim(),
     _email: input.email.trim().toLowerCase(),
     _role_id: input.roleId || null,
     _scope_type: input.scopeType,

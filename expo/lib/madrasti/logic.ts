@@ -274,8 +274,17 @@ export function resolveContextCommit<T extends MembershipLike>(
   memberships: readonly T[],
   accountActive: boolean,
   perms: readonly PermRow[] | null,
+  /**
+   * The organization the user already chose this session (pentest5):
+   * a context revalidation (foreground / 15-minute timer / reload)
+   * must keep that choice while it is still active instead of
+   * silently resetting the working org — and the offline scope with
+   * it — to the first active membership. In-memory only: the choice
+   * is still never persisted across sign-out (shared device).
+   */
+  preferredOrgId?: string | null,
 ): { org: T | null; perms: PermRow[]; error: boolean } {
-  const org = accountActive ? pickActiveOrg(memberships, null) : null;
+  const org = accountActive ? pickActiveOrg(memberships, preferredOrgId ?? null) : null;
   if (perms === null) return { org, perms: [], error: true };
   return { org, perms: [...perms], error: false };
 }
@@ -566,14 +575,24 @@ export type ScopedConfirmation<K extends string = string> = {
   /** `${userId}:${orgId}` of the arming scope. */
   scopeKey: string;
   armedAt: number;
+  /**
+   * Fingerprint of the exact set the confirmation was armed against
+   * (pentest5): e.g. `rested:3` for three stuck operations. If the
+   * set changes while the confirmation is on screen — new failures
+   * arrive, some resolve — confirming must not silently discard a
+   * different set than the one the user read about; the confirmation
+   * invalidates and must be re-armed against the new set.
+   */
+  setKey?: string;
 };
 
 export function armConfirmation<K extends string>(
   kind: K,
   scopeKey: string,
   now: number = Date.now(),
+  setKey?: string,
 ): ScopedConfirmation<K> {
-  return { kind, scopeKey, armedAt: now };
+  return { kind, scopeKey, armedAt: now, ...(setKey !== undefined ? { setKey } : {}) };
 }
 
 export function isConfirmationValid<K extends string>(
@@ -581,14 +600,96 @@ export function isConfirmationValid<K extends string>(
   scopeKey: string,
   now: number = Date.now(),
   ttlMs: number = CONFIRMATION_TTL_MS,
+  /** Current set fingerprint; when given it must match the armed one. */
+  setKey?: string,
 ): confirmation is ScopedConfirmation<K> {
   return (
     confirmation !== null &&
     confirmation !== undefined &&
     confirmation.scopeKey === scopeKey &&
     scopeKey.length > 0 &&
+    (setKey === undefined || confirmation.setKey === setKey) &&
     now - confirmation.armedAt >= 0 &&
     now - confirmation.armedAt <= ttlMs
+  );
+}
+
+// --- Pentest5 display/race guards ---
+
+/**
+ * Bidi control characters (pentest5): embeddings/overrides
+ * (U+202A–U+202E), isolates (U+2066–U+2069), directional marks
+ * (U+200E/U+200F) and the Arabic letter mark (U+061C) inside a
+ * user-controlled name/title can reorder or spoof the surrounding
+ * UI text (a student name flipping an amount, a section name
+ * masquerading as another row). They are stripped at DISPLAY time
+ * only — stored data is untouched, and ZWJ/ZWNJ (needed by real
+ * Arabic/Persian names) are kept.
+ */
+const BIDI_CONTROLS = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
+
+export function stripBidiControls(value: string): string {
+  return value.replace(BIDI_CONTROLS, "");
+}
+
+/**
+ * Set-password link mode (pentest5): consuming a single-use link is
+ * the reauthentication ONLY for the user that link signed in, and
+ * only briefly. A bare boolean outlived session switches (the next
+ * user inherited "no current password needed") and never expired.
+ */
+export const LINK_PASSWORD_TTL_MS = 15 * 60 * 1000;
+
+export type LinkPasswordState = { userId: string; consumedAt: number } | null;
+
+export function isLinkPasswordStateValid(
+  state: LinkPasswordState,
+  sessionUserId: string | null | undefined,
+  now: number = Date.now(),
+  ttlMs: number = LINK_PASSWORD_TTL_MS,
+): boolean {
+  return (
+    state !== null &&
+    sessionUserId !== null &&
+    sessionUserId !== undefined &&
+    state.userId === sessionUserId &&
+    now - state.consumedAt >= 0 &&
+    now - state.consumedAt <= ttlMs
+  );
+}
+
+/**
+ * Initial session restore (pentest5): the startup getSession() races
+ * the auth-state listener. If a deep-link sign-in (or sign-out)
+ * already delivered a DIFFERENT user through the listener, the stale
+ * restored session must not overwrite it — identity, offline scope
+ * and context would silently revert to the previous user.
+ */
+export function shouldApplyRestoredSession(
+  restoredUserId: string | null,
+  listenerUserId: string | null,
+  listenerFired: boolean,
+): boolean {
+  if (!listenerFired) return true;
+  return restoredUserId === listenerUserId;
+}
+
+/**
+ * Attendance register binding (pentest5): an opened كشف belongs to
+ * one section under one identity. Switching section (or user/org)
+ * while the open/save is in flight must not commit the previous
+ * section's marks under the newly selected section.
+ */
+export function shouldCommitRegister(args: {
+  forSectionId: string;
+  currentSectionId: string;
+  forIdentity: string;
+  currentIdentity: string;
+}): boolean {
+  return (
+    args.forSectionId.length > 0 &&
+    args.forSectionId === args.currentSectionId &&
+    args.forIdentity === args.currentIdentity
   );
 }
 

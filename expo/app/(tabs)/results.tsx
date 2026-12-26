@@ -11,7 +11,13 @@ import {
   purgeRestrictedScreenCache,
 } from "@/lib/madrasti/api";
 import { t } from "@/lib/madrasti/i18n";
-import { averagePercent, competitiveRanks, formatNumber, gradeBand } from "@/lib/madrasti/logic";
+import {
+  averagePercent,
+  competitiveRanks,
+  formatNumber,
+  gradeBand,
+  stripBidiControls,
+} from "@/lib/madrasti/logic";
 import { useSession } from "@/lib/madrasti/session";
 import { useAsync } from "@/lib/madrasti/use-async";
 
@@ -116,7 +122,7 @@ export default function ResultsScreen() {
         <Card>
           <Text style={[styles.strong, dir.align]}>
             {t(locale, "section")}
-            {term ? ` · ${term.name}` : ""}
+            {term ? ` · ${stripBidiControls(term.name)}` : ""}
           </Text>
           <View style={[dir.row, styles.rowWrap]}>
             {base.data.sections.map((section) => (
@@ -151,7 +157,9 @@ export default function ResultsScreen() {
           <Card key={student.studentId}>
             <View style={[dir.row, { justifyContent: "space-between" }]}>
               <Text style={[styles.strong, dir.align]}>
-                {results.data?.names.get(student.studentId) ?? student.studentId.slice(0, 8)}
+                {stripBidiControls(
+                  results.data?.names.get(student.studentId) ?? student.studentId.slice(0, 8),
+                )}
               </Text>
               <Text style={styles.muted}>
                 {t(locale, "rank")} {ranks[index] ? formatNumber(ranks[index], locale) : "—"}

@@ -23,60 +23,39 @@ if (process.env.METRO_CACHE_ROOT) {
   const fs = require("fs");
   const path = require("path");
   const { FileStore } = require("metro-cache");
-  const root = process.env.METRO_CACHE_ROOT;
-  // The platform invalidates Metro by deleting node_modules/.cache/metro; the
-  // marker there names the live generation, so that clear rotates the store.
+  // Confinement lives in scripts/metro-cache-guard.js (pentest-5):
+  // realpath-based, so a symlinked root or generation directory
+  // cannot aim creation/deletion outside the cache root, and the
+  // sweep only removes marker-stamped real directories inside it.
+  const guard = require("./scripts/metro-cache-guard");
   const marker = path.join(__dirname, "node_modules", ".cache", "metro", ".metro-cache-root");
-  const generationName = /^gen-[0-9a-f]{16}$/;
   try {
-    if (!path.isAbsolute(root)) {
-      throw new Error(`METRO_CACHE_ROOT must be an absolute path, got ${JSON.stringify(root)}`);
-    }
-    // Confinement (wave333 supply-6): the env var alone must never aim
-    // deletion at a sensitive tree. Refuse filesystem/home/project
-    // roots and any ancestor of the project; generation dirs below are
-    // removed only when they carry our own marker (see sweep).
-    const resolvedRoot = path.resolve(root);
-    const home = require("os").homedir();
-    if (
-      resolvedRoot === path.parse(resolvedRoot).root ||
-      resolvedRoot === home ||
-      resolvedRoot === __dirname ||
-      __dirname.startsWith(resolvedRoot + path.sep)
-    ) {
-      throw new Error(`METRO_CACHE_ROOT is too broad: ${JSON.stringify(root)}`);
-    }
-    let generation = "";
-    try {
-      generation = fs.readFileSync(marker, "utf8").trim();
-    } catch {}
-    if (!generationName.test(generation)) {
+    const realRoot = guard.resolveCacheRoot(process.env.METRO_CACHE_ROOT, __dirname);
+    let generation = guard.readGenerationMarker(marker);
+    if (!generation) {
       generation = `gen-${crypto.randomBytes(8).toString("hex")}`;
+      // Refuse symlinked marker ancestors: writing through one
+      // would stamp a file outside the project tree.
+      for (const part of ["node_modules", ".cache", "metro"]) {
+        const candidate = path.join(
+          __dirname,
+          ...["node_modules", ".cache", "metro"].slice(
+            0,
+            ["node_modules", ".cache", "metro"].indexOf(part) + 1,
+          ),
+        );
+        try {
+          if (fs.lstatSync(candidate).isSymbolicLink())
+            throw new Error(`metro marker ancestor is a symlink: ${candidate}`);
+        } catch (error) {
+          if (error.code !== "ENOENT") throw error;
+        }
+      }
       fs.mkdirSync(path.dirname(marker), { recursive: true });
       fs.writeFileSync(marker, generation);
     }
-    const store = path.join(root, generation);
-    fs.mkdirSync(store, { recursive: true });
-    // Stamp the live generation so a later sweep can prove a directory
-    // is ours before deleting it.
-    fs.writeFileSync(path.join(store, ".madrasti-metro-gen"), generation);
-    // Any project secret can set METRO_CACHE_ROOT, so only directories
-    // this block created are ever removed: a gen-* name alone proves
-    // nothing (it could pre-exist with user data, or be a symlink to
-    // elsewhere). Require a real directory (not a symlink) whose
-    // marker file names itself; the root itself is never deleted.
-    for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
-      if (!generationName.test(entry.name) || entry.name === generation) continue;
-      const candidate = path.join(root, entry.name);
-      try {
-        if (fs.lstatSync(candidate).isSymbolicLink() || !entry.isDirectory()) continue;
-        const stamp = fs.readFileSync(path.join(candidate, ".madrasti-metro-gen"), "utf8").trim();
-        if (stamp !== entry.name) continue;
-      } catch {
-        continue;
-      }
-      fs.rmSync(candidate, { recursive: true, force: true });
-    }
+    const store = guard.ensureGenerationStore(realRoot, generation);
+    guard.sweepGenerations(realRoot, generation);
     config.cacheStores = [new FileStore({ root: store })];
   } catch (error) {
     // Fall back to Metro's default store, which the platform's clears handle.

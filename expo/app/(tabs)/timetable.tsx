@@ -20,7 +20,13 @@ import {
   purgeRestrictedScreenCache,
 } from "@/lib/madrasti/api";
 import { t, type MessageKey } from "@/lib/madrasti/i18n";
-import { dayName, formatNumber, teacherLoadSummary, teacherWeek } from "@/lib/madrasti/logic";
+import {
+  dayName,
+  formatNumber,
+  stripBidiControls,
+  teacherLoadSummary,
+  teacherWeek,
+} from "@/lib/madrasti/logic";
 import { useSession } from "@/lib/madrasti/session";
 import { useAsync } from "@/lib/madrasti/use-async";
 
@@ -121,11 +127,15 @@ export default function TimetableScreen() {
     today,
     now.getHours() * 60 + now.getMinutes(),
   );
+  // User-controlled names are Bidi-stripped at display (pentest5).
   const subjectName = (id: string) =>
-    state.data?.subjects.find((s) => s.id === id)?.name ?? id.slice(0, 6);
-  const sectionName = (id: string) => state.data?.sections.find((s) => s.id === id)?.name ?? "";
+    stripBidiControls(state.data?.subjects.find((s) => s.id === id)?.name ?? id.slice(0, 6));
+  const sectionName = (id: string) =>
+    stripBidiControls(state.data?.sections.find((s) => s.id === id)?.name ?? "");
   const branchName = (id: string | null) =>
-    id ? (state.data?.branches.find((b) => b.id === id)?.name ?? "") : t(locale, "orgWide");
+    id
+      ? stripBidiControls(state.data?.branches.find((b) => b.id === id)?.name ?? "")
+      : t(locale, "orgWide");
   // Friday/Saturday chips only when the term actually teaches then
   // (or today is one of them), mirroring the web weekend toggle.
   const weekendTaught = entries.some((entry) => entry.day_of_week >= 5);
@@ -148,7 +158,7 @@ export default function TimetableScreen() {
     );
   const teacherLabel = (teacher: (typeof visibleTeachers)[number]) =>
     [
-      teacher.name,
+      stripBidiControls(teacher.name),
       t(locale, STAFF_TYPE_KEYS[teacher.staffType] ?? "staffTypeOther"),
       branchName(teacher.branchId),
     ]
@@ -171,7 +181,7 @@ export default function TimetableScreen() {
       {state.data?.term ? (
         <>
           <Text style={[styles.muted, dir.align]}>
-            {t(locale, "term")}: {state.data.term.name}
+            {t(locale, "term")}: {stripBidiControls(state.data.term.name)}
           </Text>
           <Card>
             <View style={[dir.row, styles.rowWrap]}>
@@ -208,8 +218,8 @@ export default function TimetableScreen() {
                       key={section.id}
                       label={
                         section.branch_id
-                          ? `${section.name} · ${branchName(section.branch_id)}`
-                          : section.name
+                          ? `${stripBidiControls(section.name)} · ${branchName(section.branch_id)}`
+                          : stripBidiControls(section.name)
                       }
                       selected={sectionId === section.id}
                       onPress={() => setSectionId(section.id)}

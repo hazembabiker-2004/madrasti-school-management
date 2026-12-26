@@ -12,7 +12,13 @@ import {
 } from "@/components/madrasti/ui";
 import { fetchInvoices, fetchStudentNames, purgeRestrictedScreenCache } from "@/lib/madrasti/api";
 import { t, type MessageKey } from "@/lib/madrasti/i18n";
-import { formatMoney, invoiceTotals, isOverdue, todayIso } from "@/lib/madrasti/logic";
+import {
+  formatMoney,
+  invoiceTotals,
+  isOverdue,
+  stripBidiControls,
+  todayIso,
+} from "@/lib/madrasti/logic";
 import { useSession } from "@/lib/madrasti/session";
 import { useAsync } from "@/lib/madrasti/use-async";
 
@@ -139,7 +145,9 @@ export default function InvoicesScreen() {
               <Card key={invoice.id}>
                 <View style={[dir.row, { justifyContent: "space-between" }]}>
                   <Text style={[styles.strong, dir.align]}>
-                    {state.data?.names.get(invoice.student_id) ?? invoice.student_id.slice(0, 8)}
+                    {stripBidiControls(
+                      state.data?.names.get(invoice.student_id) ?? invoice.student_id.slice(0, 8),
+                    )}
                   </Text>
                   <Text
                     style={[

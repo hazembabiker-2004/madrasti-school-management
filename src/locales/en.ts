@@ -2057,6 +2057,12 @@ export const en = {
       sessionsTitle: "Secure sessions",
       sessionsBody:
         "Sign-in uses authenticated sessions that end on sign-out or expiry, and passwords are not stored in their original form.",
+      offlineTitle: "Local copies for working offline",
+      offlineBody:
+        "So work can continue when the internet is gone for days, the web browser keeps local copies of your institution's data (such as the dashboard, attendance, grades and timetable) for up to 7 days, and entries not yet synced until they are sent or deleted by signing out. These copies on the web are not encrypted on the device, so whoever can reach your browser profile could read them; sign out on shared computers, or turn on shared-device mode, which shortens the copies' life to minutes. The phone app, by contrast, encrypts its local store. Signing out deletes all local copies from this device.",
+      captchaTitle: "Security check (Captcha) and a third party",
+      captchaBody:
+        "When the security check is enabled on sign-in and password recovery, the check widget is loaded from an external provider (hCaptcha or Cloudflare Turnstile, depending on the deployment's configuration), so that provider receives your device's IP address and the browser signals it needs to tell a person from automated programs, under its own privacy policy. The widget is not loaded on the rest of the system's pages, and if the check is not enabled in the deployment, your browser does not contact any captcha provider.",
       noSaleTitle: "No data selling, no advertising",
       noSaleBody: "Institution and student data is not sold, and is not used for advertising.",
       studentsTitle: "Student data stays within their institution",

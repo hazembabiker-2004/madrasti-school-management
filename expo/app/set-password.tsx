@@ -23,6 +23,8 @@ import {
 import { t } from "@/lib/madrasti/i18n";
 import {
   enqueueHeldAuthLink,
+  isLinkPasswordStateValid,
+  LINK_PASSWORD_TTL_MS,
   looksLikeAuthLink,
   parseAuthLink,
   pruneHeldAuthLinks,
@@ -34,7 +36,9 @@ import {
   validateNewPassword,
   type AuthLink,
   type HeldAuthLink,
+  type LinkPasswordState,
 } from "@/lib/madrasti/logic";
+import { withTimeout } from "@/lib/madrasti/offline-core";
 import { changePassword } from "@/lib/madrasti/password-change";
 import { useSession } from "@/lib/madrasti/session";
 import { supabase } from "@/lib/madrasti/supabase";
@@ -80,9 +84,12 @@ export default function SetPasswordScreen() {
   const [confirmation, setConfirmation] = useState("");
   const [currentPassword, setCurrentPassword] = useState("");
   const [failureKind, setFailureKind] = useState<"reauth" | "update" | "revoke" | null>(null);
-  // True only when this screen's session came from a just-consumed
-  // single-use link (the link itself is the reauthentication).
-  const [linkConsumed, setLinkConsumed] = useState(false);
+  // Set only when this screen's session came from a just-consumed
+  // single-use link (the link itself is the reauthentication), and
+  // bound to THAT user + consumption time (pentest5): a bare boolean
+  // outlived session switches — the next user inherited "no current
+  // password needed" — and never expired.
+  const [linkPassword, setLinkPassword] = useState<LinkPasswordState>(null);
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -109,10 +116,14 @@ export default function SetPasswordScreen() {
   }
 
   async function consumeLink(link: NonNullable<AuthLink>) {
-    const result =
+    // Deadline-bounded (pentest5): a hung exchange must fail visibly,
+    // not spin forever. The fetch layer aborts the socket too.
+    const result = await withTimeout(
       link.kind === "code"
-        ? await supabase.auth.exchangeCodeForSession(link.code)
-        : await supabase.auth.verifyOtp({ token_hash: link.tokenHash, type: link.type });
+        ? supabase.auth.exchangeCodeForSession(link.code)
+        : supabase.auth.verifyOtp({ token_hash: link.tokenHash, type: link.type }),
+      20_000,
+    ).catch(() => ({ data: { user: null, session: null }, error: new Error("timeout") }));
     const user = result.data?.user ?? result.data?.session?.user ?? null;
     if (result.error || !user) {
       if (!result.error && user) await supabase.auth.signOut({ scope: "local" });
@@ -120,7 +131,7 @@ export default function SetPasswordScreen() {
       setLinkState("failed");
       return;
     }
-    setLinkConsumed(true);
+    setLinkPassword({ userId: user.id, consumedAt: Date.now() });
     updatePending(null);
     setLinkState("none");
   }
@@ -133,7 +144,9 @@ export default function SetPasswordScreen() {
       else setLinkState((state) => (state === "checking" ? "none" : state));
       return;
     }
-    const { data } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
+    const { data } = await withTimeout(supabase.auth.getSession(), 10_000).catch(() => ({
+      data: { session: null },
+    }));
     if (!aliveRef.current) return;
     const existing = data.session?.user ?? null;
     // Always confirm: with fragment tokens refused, the account
@@ -218,6 +231,35 @@ export default function SetPasswordScreen() {
   const showPasswordError = password.length > 0 || confirmation.length > 0;
   const emailValid = isValidEmailInput(email);
   const hasSession = Boolean(session);
+  // Link mode only for the exact user who consumed the link, briefly
+  // (pentest5). Any other session must reauthenticate with the
+  // current password.
+  const linkConsumed = isLinkPasswordStateValid(linkPassword, session?.user.id);
+  // Identity change clears every typed secret and the link state in
+  // the same render (adjust-state pattern): nothing typed for one
+  // account is submitted for another.
+  const [stateIdentity, setStateIdentity] = useState(session?.user.id ?? null);
+  if (stateIdentity !== (session?.user.id ?? null)) {
+    setStateIdentity(session?.user.id ?? null);
+    setPassword("");
+    setConfirmation("");
+    setCurrentPassword("");
+    setLinkPassword(null);
+    setFailureKind(null);
+    setFailed(false);
+    setCaptchaToken(null);
+  }
+  // Link mode expires on screen too, not only at submit.
+  useEffect(() => {
+    if (!linkPassword) return;
+    const remaining = LINK_PASSWORD_TTL_MS - (Date.now() - linkPassword.consumedAt);
+    if (remaining <= 0) {
+      setLinkPassword(null);
+      return;
+    }
+    const timer = setTimeout(() => setLinkPassword(null), remaining);
+    return () => clearTimeout(timer);
+  }, [linkPassword]);
 
   async function submit() {
     if (busy || passwordError || !hasSession || !session) return;
@@ -299,15 +341,16 @@ export default function SetPasswordScreen() {
     setCaptchaNotice(null);
     // Generic outcome either way: never reveal whether the email exists,
     // and never claim delivery — SMTP is an operator configuration step.
-    await supabase.auth
-      .resetPasswordForEmail(email.trim(), {
+    await withTimeout(
+      supabase.auth.resetPasswordForEmail(email.trim(), {
         redirectTo: SET_PASSWORD_REDIRECT,
         ...(captchaOptions(captchaToken) ?? {}),
-      })
-      .then(
-        () => undefined,
-        () => undefined,
-      );
+      }),
+      20_000,
+    ).then(
+      () => undefined,
+      () => undefined,
+    );
     // Captcha tokens are single-use; a retry needs a fresh check.
     setCaptchaToken(null);
     setBusy(false);

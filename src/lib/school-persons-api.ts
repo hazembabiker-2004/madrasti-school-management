@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 
+import { stripBidiControls } from "@/lib/notifications";
 import { offlineRead, READ_TTL_MS } from "@/lib/offline";
 import { db } from "@/lib/phase-db";
 import { fetchAllRows } from "@/lib/pagination";
@@ -19,15 +20,25 @@ export function schoolPersonsOptions(orgId: string) {
         orgId,
         "school:persons",
         READ_TTL_MS.attendance,
-        () =>
-          fetchAllRows<SchoolPerson>((from, to) =>
+        async () => {
+          const rows = await fetchAllRows<SchoolPerson>((from, to) =>
             db
               .from("persons")
               .select("id,organization_id,full_name,full_name_en,phone,status")
               .eq("organization_id", orgId)
               .order("id", { ascending: true })
               .range(from, to),
-          ),
+          );
+          // Read-boundary bidi stripping (pentest5): every list,
+          // report and printed sheet downstream renders these names,
+          // including rows stored before input-side stripping — and
+          // the offline cache copy inherits the cleaned names.
+          return rows.map((row) => ({
+            ...row,
+            full_name: stripBidiControls(row.full_name),
+            full_name_en: row.full_name_en ? stripBidiControls(row.full_name_en) : null,
+          }));
+        },
         (rows) => rows.map((row) => ({ ...row, phone: null })),
       ),
     staleTime: 30_000,

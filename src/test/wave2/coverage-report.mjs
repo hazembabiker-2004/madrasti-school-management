@@ -53,154 +53,187 @@ const root = join(fileURLToPath(new URL(".", import.meta.url)), "..", "..", ".."
 const rawDir = join(root, "coverage", "v8-raw");
 const outDir = join(root, "coverage");
 
-rmSync(rawDir, { recursive: true, force: true });
-mkdirSync(rawDir, { recursive: true });
-
-const vitestBin = join(root, "node_modules", ".bin", "vitest");
-const run = spawnSync(vitestBin, ["run", "--pool=threads"], {
-  cwd: root,
-  stdio: "inherit",
-  env: { ...process.env, NODE_V8_COVERAGE: rawDir },
-});
-
-// Denominator: every product source file the web suite could execute.
-function walk(dir) {
-  return readdirSync(dir).flatMap((name) => {
-    const path = join(dir, name);
-    if (statSync(path).isDirectory()) return name === "test" ? [] : walk(path);
-    return /\.tsx?$/.test(name) ? [path] : [];
-  });
-}
-const generated = new Set(["src/routeTree.gen.ts", "src/integrations/supabase/types.ts"]);
-const productFiles = walk(join(root, "src"))
-  .map((path) => relative(root, path))
-  .filter((path) => !generated.has(path))
-  .sort();
-
-// Merge V8 entries across worker processes.
-const byFile = new Map(); // relPath -> Map(fnKey -> {hit, ranges: Map})
-for (const name of existsSync(rawDir) ? readdirSync(rawDir) : []) {
-  if (!name.endsWith(".json")) continue;
-  const data = JSON.parse(readFileSync(join(rawDir, name), "utf8"));
-  for (const entry of data.result ?? []) {
-    if (!entry.url.startsWith("file://")) continue;
-    const rel = relative(root, fileURLToPath(entry.url));
-    if (!rel.startsWith("src/") || rel.startsWith("src/test/") || generated.has(rel)) continue;
-    const fns = byFile.get(rel) ?? new Map();
-    for (const fn of entry.functions ?? []) {
-      const first = fn.ranges?.[0];
-      if (!first) continue;
-      const key = `${fn.functionName}@${first.startOffset}-${first.endOffset}`;
-      const merged = fns.get(key) ?? { hit: false, ranges: new Map() };
-      if (first.count > 0) merged.hit = true;
-      for (const range of fn.ranges) {
-        const rangeKey = `${range.startOffset}-${range.endOffset}`;
-        merged.ranges.set(rangeKey, (merged.ranges.get(rangeKey) ?? false) || range.count > 0);
-      }
-      fns.set(key, merged);
-    }
-    byFile.set(rel, fns);
-  }
-}
-
-function groupOf(rel) {
-  const parts = rel.split("/");
-  return parts.length > 2 ? `${parts[0]}/${parts[1]}` : parts[0];
-}
-
-const perFile = productFiles.map((rel) => {
-  const fns = byFile.get(rel);
-  let functions = 0;
-  let functionsHit = 0;
-  let blocks = 0;
-  let blocksHit = 0;
-  if (fns) {
-    for (const fn of fns.values()) {
-      functions += 1;
-      if (fn.hit) functionsHit += 1;
-      for (const hit of fn.ranges.values()) {
-        blocks += 1;
-        if (hit) blocksHit += 1;
-      }
-    }
-  }
-  return {
-    file: rel,
-    group: groupOf(rel),
-    executed: Boolean(fns),
-    functions,
-    functionsHit,
-    blocks,
-    blocksHit,
-  };
-});
-
-function summarize(rows) {
-  const sum = (key) => rows.reduce((total, row) => total + row[key], 0);
-  const pct = (hit, total) => (total === 0 ? null : Math.round((hit / total) * 1000) / 10);
-  return {
-    files: rows.length,
-    filesExecuted: rows.filter((row) => row.executed).length,
-    filePct: pct(rows.filter((row) => row.executed).length, rows.length),
-    functions: sum("functions"),
-    functionsHit: sum("functionsHit"),
-    functionPct: pct(sum("functionsHit"), sum("functions")),
-    blocks: sum("blocks"),
-    blocksHit: sum("blocksHit"),
-    blockPct: pct(sum("blocksHit"), sum("blocks")),
-  };
-}
-
-const groups = [...new Set(perFile.map((row) => row.group))].sort();
-const summary = {
-  generatedAt: new Date().toISOString(),
-  method: "Node V8 coverage (NODE_V8_COVERAGE) over `vitest run --pool=threads`",
-  note: "Function/block counts over Vite-transformed modules; not Istanbul line coverage. Standard path needs @vitest/coverage-v8 (not installed; no network in this run).",
-  testExitCode: run.status,
-  total: summarize(perFile),
-  byGroup: Object.fromEntries(
-    groups.map((g) => [g, summarize(perFile.filter((r) => r.group === g))]),
-  ),
-  untouchedFiles: perFile.filter((row) => !row.executed).map((row) => row.file),
-  perFile,
-};
-
-const FLOORS = [
-  ["total files", summary.total.filePct, 98],
-  ["total functions", summary.total.functionPct, 66],
-  ["total blocks", summary.total.blockPct, 56],
-  ["src/routes functions", summary.byGroup["src/routes"]?.functionPct, 35],
+// Environment sanitation (wave337 pentest-5): the coverage gate used
+// to inherit the whole operator environment, so NODE_OPTIONS
+// (--require/--import preloads), BUN_OPTIONS, NODE_PATH or a stray
+// secret reached the test process and could change its verdict.
+// Only the same allowlist class as scripts/check-build.mjs passes,
+// plus VITE_* (public by design); NODE_V8_COVERAGE is set by this
+// script itself, never inherited.
+const COVERAGE_ENV_ALLOWLIST = [
+  "PATH",
+  "HOME",
+  "TMPDIR",
+  "LANG",
+  "LC_ALL",
+  "TERM",
+  "CI",
+  "TZ",
+  "FORCE_COLOR",
+  "NO_COLOR",
 ];
-const floorFailures = FLOORS.filter(
-  ([, actual, floor]) => actual === null || actual === undefined || actual < floor,
-).map(([label, actual, floor]) => `${label}: ${actual ?? "—"}% < floor ${floor}%`);
-summary.floors = Object.fromEntries(FLOORS.map(([label, , floor]) => [label, floor]));
-summary.floorFailures = floorFailures;
+export function sanitizedCoverageEnv(env = process.env, coverageDir = rawDir) {
+  /** @type {Record<string, string>} */
+  const clean = {};
+  for (const key of COVERAGE_ENV_ALLOWLIST) if (env[key] !== undefined) clean[key] = env[key];
+  for (const [key, value] of Object.entries(env))
+    if (key.startsWith("VITE_") && value !== undefined) clean[key] = value;
+  clean.NODE_V8_COVERAGE = coverageDir;
+  return clean;
+}
 
-mkdirSync(outDir, { recursive: true });
-writeFileSync(join(outDir, "summary.json"), `${JSON.stringify(summary, null, 2)}\n`);
+function main() {
+  rmSync(rawDir, { recursive: true, force: true });
+  mkdirSync(rawDir, { recursive: true });
 
-const line = (label, s) =>
-  `| ${label} | ${s.filesExecuted}/${s.files} (${s.filePct ?? "—"}%) | ${s.functionsHit}/${s.functions} (${s.functionPct ?? "—"}%) | ${s.blocksHit}/${s.blocks} (${s.blockPct ?? "—"}%) |`;
-const md = [
-  "# Coverage summary (wave-2, offline V8 measurement)",
-  "",
-  `Generated: ${summary.generatedAt} · test exit code: ${run.status}`,
-  "",
-  summary.note,
-  "",
-  "| Area | Files executed | Functions hit | Blocks hit |",
-  "| --- | --- | --- | --- |",
-  line("**Total src/**", summary.total),
-  ...groups.map((g) => line(g, summary.byGroup[g])),
-  "",
-  `Untouched product files: ${summary.untouchedFiles.length} (listed in summary.json).`,
-  floorFailures.length === 0
-    ? "Coverage floors: all met."
-    : `Coverage floors MISSED: ${floorFailures.join("; ")}`,
-  "",
-].join("\n");
-writeFileSync(join(outDir, "summary.md"), md);
-console.log(`\n${md}`);
+  const vitestBin = join(root, "node_modules", ".bin", "vitest");
+  const run = spawnSync(vitestBin, ["run", "--pool=threads"], {
+    cwd: root,
+    stdio: "inherit",
+    env: sanitizedCoverageEnv(),
+  });
 
-process.exit(run.status !== 0 ? (run.status ?? 1) : floorFailures.length > 0 ? 1 : 0);
+  // Denominator: every product source file the web suite could execute.
+  function walk(dir) {
+    return readdirSync(dir).flatMap((name) => {
+      const path = join(dir, name);
+      if (statSync(path).isDirectory()) return name === "test" ? [] : walk(path);
+      return /\.tsx?$/.test(name) ? [path] : [];
+    });
+  }
+  const generated = new Set(["src/routeTree.gen.ts", "src/integrations/supabase/types.ts"]);
+  const productFiles = walk(join(root, "src"))
+    .map((path) => relative(root, path))
+    .filter((path) => !generated.has(path))
+    .sort();
+
+  // Merge V8 entries across worker processes.
+  const byFile = new Map(); // relPath -> Map(fnKey -> {hit, ranges: Map})
+  for (const name of existsSync(rawDir) ? readdirSync(rawDir) : []) {
+    if (!name.endsWith(".json")) continue;
+    const data = JSON.parse(readFileSync(join(rawDir, name), "utf8"));
+    for (const entry of data.result ?? []) {
+      if (!entry.url.startsWith("file://")) continue;
+      const rel = relative(root, fileURLToPath(entry.url));
+      if (!rel.startsWith("src/") || rel.startsWith("src/test/") || generated.has(rel)) continue;
+      const fns = byFile.get(rel) ?? new Map();
+      for (const fn of entry.functions ?? []) {
+        const first = fn.ranges?.[0];
+        if (!first) continue;
+        const key = `${fn.functionName}@${first.startOffset}-${first.endOffset}`;
+        const merged = fns.get(key) ?? { hit: false, ranges: new Map() };
+        if (first.count > 0) merged.hit = true;
+        for (const range of fn.ranges) {
+          const rangeKey = `${range.startOffset}-${range.endOffset}`;
+          merged.ranges.set(rangeKey, (merged.ranges.get(rangeKey) ?? false) || range.count > 0);
+        }
+        fns.set(key, merged);
+      }
+      byFile.set(rel, fns);
+    }
+  }
+
+  function groupOf(rel) {
+    const parts = rel.split("/");
+    return parts.length > 2 ? `${parts[0]}/${parts[1]}` : parts[0];
+  }
+
+  const perFile = productFiles.map((rel) => {
+    const fns = byFile.get(rel);
+    let functions = 0;
+    let functionsHit = 0;
+    let blocks = 0;
+    let blocksHit = 0;
+    if (fns) {
+      for (const fn of fns.values()) {
+        functions += 1;
+        if (fn.hit) functionsHit += 1;
+        for (const hit of fn.ranges.values()) {
+          blocks += 1;
+          if (hit) blocksHit += 1;
+        }
+      }
+    }
+    return {
+      file: rel,
+      group: groupOf(rel),
+      executed: Boolean(fns),
+      functions,
+      functionsHit,
+      blocks,
+      blocksHit,
+    };
+  });
+
+  function summarize(rows) {
+    const sum = (key) => rows.reduce((total, row) => total + row[key], 0);
+    const pct = (hit, total) => (total === 0 ? null : Math.round((hit / total) * 1000) / 10);
+    return {
+      files: rows.length,
+      filesExecuted: rows.filter((row) => row.executed).length,
+      filePct: pct(rows.filter((row) => row.executed).length, rows.length),
+      functions: sum("functions"),
+      functionsHit: sum("functionsHit"),
+      functionPct: pct(sum("functionsHit"), sum("functions")),
+      blocks: sum("blocks"),
+      blocksHit: sum("blocksHit"),
+      blockPct: pct(sum("blocksHit"), sum("blocks")),
+    };
+  }
+
+  const groups = [...new Set(perFile.map((row) => row.group))].sort();
+  const summary = {
+    generatedAt: new Date().toISOString(),
+    method: "Node V8 coverage (NODE_V8_COVERAGE) over `vitest run --pool=threads`",
+    note: "Function/block counts over Vite-transformed modules; not Istanbul line coverage. Standard path needs @vitest/coverage-v8 (not installed; no network in this run).",
+    testExitCode: run.status,
+    total: summarize(perFile),
+    byGroup: Object.fromEntries(
+      groups.map((g) => [g, summarize(perFile.filter((r) => r.group === g))]),
+    ),
+    untouchedFiles: perFile.filter((row) => !row.executed).map((row) => row.file),
+    perFile,
+  };
+
+  const FLOORS = [
+    ["total files", summary.total.filePct, 98],
+    ["total functions", summary.total.functionPct, 66],
+    ["total blocks", summary.total.blockPct, 56],
+    ["src/routes functions", summary.byGroup["src/routes"]?.functionPct, 35],
+  ];
+  const floorFailures = FLOORS.filter(
+    ([, actual, floor]) => actual === null || actual === undefined || actual < floor,
+  ).map(([label, actual, floor]) => `${label}: ${actual ?? "—"}% < floor ${floor}%`);
+  summary.floors = Object.fromEntries(FLOORS.map(([label, , floor]) => [label, floor]));
+  summary.floorFailures = floorFailures;
+
+  mkdirSync(outDir, { recursive: true });
+  writeFileSync(join(outDir, "summary.json"), `${JSON.stringify(summary, null, 2)}\n`);
+
+  const line = (label, s) =>
+    `| ${label} | ${s.filesExecuted}/${s.files} (${s.filePct ?? "—"}%) | ${s.functionsHit}/${s.functions} (${s.functionPct ?? "—"}%) | ${s.blocksHit}/${s.blocks} (${s.blockPct ?? "—"}%) |`;
+  const md = [
+    "# Coverage summary (wave-2, offline V8 measurement)",
+    "",
+    `Generated: ${summary.generatedAt} · test exit code: ${run.status}`,
+    "",
+    summary.note,
+    "",
+    "| Area | Files executed | Functions hit | Blocks hit |",
+    "| --- | --- | --- | --- |",
+    line("**Total src/**", summary.total),
+    ...groups.map((g) => line(g, summary.byGroup[g])),
+    "",
+    `Untouched product files: ${summary.untouchedFiles.length} (listed in summary.json).`,
+    floorFailures.length === 0
+      ? "Coverage floors: all met."
+      : `Coverage floors MISSED: ${floorFailures.join("; ")}`,
+    "",
+  ].join("\n");
+  writeFileSync(join(outDir, "summary.md"), md);
+  console.log(`\n${md}`);
+
+  process.exit(run.status !== 0 ? (run.status ?? 1) : floorFailures.length > 0 ? 1 : 0);
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main();

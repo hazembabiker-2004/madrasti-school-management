@@ -209,6 +209,7 @@ const SCRUB_PARAMS = [
   "token",
   "otp",
   "nonce",
+  "state",
   "error",
   "error_code",
   "error_description",
