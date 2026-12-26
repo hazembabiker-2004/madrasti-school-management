@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   app:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       # Actions are pinned to full commit SHAs; bump via Dependabot PRs.
@@ -35,8 +35,8 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.4.4"
-      - run: bun install --frozen-lockfile
-      - run: bun install --frozen-lockfile --cwd expo
+      - run: bun install --frozen-lockfile --ignore-scripts --minimum-release-age=86400
+      - run: bun install --frozen-lockfile --ignore-scripts --minimum-release-age=86400 --cwd expo
       - run: bun run audit
       - run: bun run check:sql
       - run: bun run lint
@@ -48,7 +48,7 @@ jobs:
       - run: bun run typecheck:expo
 
   database:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     services:
       postgres:

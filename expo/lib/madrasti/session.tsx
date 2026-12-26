@@ -32,7 +32,7 @@ import {
   canAll as canAllPerm,
   canAllWithoutDeny as canAllWithoutDenyPerm,
   canIn as canInPerm,
-  pickActiveOrg,
+  resolveContextCommit,
   signOutRevokingThenClearingLocal,
   type Locale,
   type PermRow,
@@ -43,13 +43,14 @@ import {
   flushOfflineQueue,
   initOfflineStore,
   noteNetworkFailure,
+  noteStorageDegraded,
   noteNetworkSuccess,
   setOfflineScope,
   wipeAllOfflineData,
 } from "./offline-store";
 import type { KeyValueStore } from "./secure-storage";
 import { createSqliteStore } from "./sqlite-store";
-import { isConfigured, supabase } from "./supabase";
+import { abortInFlightRequests, isConfigured, supabase } from "./supabase";
 
 const LOCALE_KEY = "madrasti.locale";
 // The chosen organization is no longer persisted (the old
@@ -110,7 +111,14 @@ const legacyStore: KeyValueStore = {
 const durableStore: KeyValueStore =
   Platform.OS === "web"
     ? legacyStore
-    : createSqliteStore(() => SQLite.openDatabaseAsync("madrasti-offline.db"), legacyStore);
+    : createSqliteStore(
+        () => SQLite.openDatabaseAsync("madrasti-offline.db"),
+        legacyStore,
+        Date.now,
+        // SQLite fallback is surfaced in the banner, never silent
+        // (wave335 Expo-9).
+        () => noteStorageDegraded(),
+      );
 
 // durableStore is SQLite on native (real getAllKeys enumeration, so
 // sign-out clearing and device size caps see actual keys even if a
@@ -160,8 +168,25 @@ async function writePref(key: string, value: string): Promise<void> {
   }
 }
 
+export type SignOutReport = {
+  /** Wipe-all completeness; null when wipe-all was not requested. */
+  wiped: boolean | null;
+  /** Cached reads of the signing-out user were cleared. */
+  cacheCleared: boolean;
+  serverRevoked: boolean;
+  localCleared: boolean;
+  /** True when every requested local erasure actually completed. */
+  complete: boolean;
+};
+
 type SessionState = {
   ready: boolean;
+  /**
+   * `${userId}:${orgId}` — screen-local state is bound to this, not to
+   * the organization alone (wave335 Expo-1): a session switch inside
+   * the same organization must reset every screen's local state.
+   */
+  identityKey: string;
   configured: boolean;
   session: Session | null;
   ctx: Ctx | null;
@@ -180,7 +205,7 @@ type SessionState = {
   setOrg: (org: Membership) => void;
   toggleLocale: () => void;
   reload: () => Promise<void>;
-  signOut: (options?: { wipeAll?: boolean }) => Promise<void>;
+  signOut: (options?: { wipeAll?: boolean }) => Promise<SignOutReport>;
 };
 
 const SessionContext = createContext<SessionState | null>(null);
@@ -206,27 +231,46 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const loadContext = useCallback(async () => {
     const gen = ++generation.current;
     setError(false);
+    let next: Ctx;
     try {
-      const next = await fetchContext();
-      // Only an active organization of an active account is ever the
-      // working org. A suspended/removed membership stays listed for
-      // explanation but never receives the offline scope, permissions,
-      // or queue flushes. The org choice is not persisted (shared
-      // device, see LEGACY_ORG_KEY), so no saved id is consulted.
-      const accountActive = !next.account || next.account.status === "active";
-      const chosen = accountActive ? pickActiveOrg(next.memberships, null) : null;
-      const nextPerms = chosen ? await fetchPermissions(chosen.organization_id) : [];
-      if (generation.current !== gen) return;
-      // Point the offline layer at this user+org: its queue flushes and
-      // its cached reads serve; other scopes stay sealed under their keys.
-      setOfflineScope({ userId: next.user_id, orgId: chosen?.organization_id ?? NO_ORG });
-      lastContextLoad.current = Date.now();
-      setCtx(next);
-      setOrgState(chosen);
-      setPerms(nextPerms);
+      next = await fetchContext();
     } catch {
+      // Total failure: offline cache already had its chance inside
+      // fetchContext. Keep the current same-user context (bounded by
+      // the identity TTL) and flag the error; a user change clears
+      // ctx/org/perms in the auth listener before this can run.
       if (generation.current === gen) setError(true);
+      return;
     }
+    if (generation.current !== gen) return;
+    // Only an active organization of an active account is ever the
+    // working org. A suspended/removed membership stays listed for
+    // explanation but never receives the offline scope, permissions,
+    // or queue flushes. The org choice is not persisted (shared
+    // device, see LEGACY_ORG_KEY), so no saved id is consulted.
+    const accountActive = !next.account || next.account.status === "active";
+    const chosen = resolveContextCommit(next.memberships, accountActive, []).org;
+    let nextPerms: PermRow[] | null = [];
+    if (chosen) {
+      try {
+        nextPerms = await fetchPermissions(chosen.organization_id);
+      } catch {
+        // Partial failure (wave335 Expo-5): fresh context, failed
+        // permissions. Commit fail-closed below with NO permissions —
+        // never keep the previous org's/user's stale grants.
+        nextPerms = null;
+      }
+    }
+    if (generation.current !== gen) return;
+    const commit = resolveContextCommit(next.memberships, accountActive, nextPerms);
+    // Point the offline layer at this user+org: its queue flushes and
+    // its cached reads serve; other scopes stay sealed under their keys.
+    setOfflineScope({ userId: next.user_id, orgId: commit.org?.organization_id ?? NO_ORG });
+    lastContextLoad.current = Date.now();
+    setCtx(next);
+    setOrgState(commit.org);
+    setPerms(commit.perms);
+    setError(commit.error);
   }, []);
 
   useEffect(() => {
@@ -256,6 +300,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       // the same commit as the session change; a token refresh for the
       // same user keeps it, so the UI does not flicker every hour.
       if (sessionUserId.current !== (next?.user.id ?? null)) {
+        // Kill every data request started under the previous user
+        // (wave335 Expo-2) before anything loads for the new one.
+        abortInFlightRequests();
         const previousUserId = sessionUserId.current;
         sessionUserId.current = next?.user.id ?? null;
         generation.current += 1;
@@ -302,6 +349,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const value = useMemo<SessionState>(
     () => ({
       ready,
+      identityKey: `${session?.user.id ?? ""}:${org?.organization_id ?? ""}`,
       configured: isConfigured,
       session,
       ctx,
@@ -341,6 +389,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       reload: loadContext,
       signOut: async (options) => {
         const userId = sessionUserId.current;
+        let wiped: boolean | null = null;
+        let cacheCleared = true;
         if (options?.wipeAll) {
           // Explicit wipe-all: every user's offline cache, queue and
           // quarantine on this device, the locale preference and
@@ -398,7 +448,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           // wipeAllOfflineData resolves false when it could not
           // enumerate/delete (it does not throw for that), so its
           // boolean is the success signal — never discard it.
-          const wiped = await wipeAllOfflineData().catch(() => false);
+          wiped = await wipeAllOfflineData().catch(() => false);
           if (wiped) {
             try {
               for (const name of keyMaterial) {
@@ -422,8 +472,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         } else if (userId) {
           // Cached reads are wiped on sign-out; queued writes remain
           // sealed (encrypted) under this user's scope and resume
-          // only if the same user signs back in.
-          await clearOfflineCacheForUser(userId).catch(() => undefined);
+          // only if the same user signs back in. The result is
+          // reported to the caller, never swallowed (Expo-6).
+          cacheCleared = await clearOfflineCacheForUser(userId).catch(() => false);
         }
         setOfflineScope(null);
         // Server revocation first (normal sign-out unchanged), then the
@@ -436,21 +487,40 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         // are bounded so a dead connection cannot hang the UI, and
         // neither touches other users' sealed queues (only the explicit
         // wipe-all above deletes those).
-        await signOutRevokingThenClearingLocal({
+        const outcome = await signOutRevokingThenClearingLocal({
           revokeServerSession: () => withTimeout(supabase.auth.signOut(), 8_000),
           clearLocalSession: () => withTimeout(supabase.auth.signOut({ scope: "local" }), 8_000),
+          // A deep-link sign-in as another user during the revocation
+          // wait must not lose its session to this late local clear
+          // (wave335 Expo-2).
+          shouldClearLocal: () => sessionUserId.current === userId,
         });
         // Belt and braces: even if both storage deletes somehow failed,
         // the in-memory session/context end here and the UI leaves the
         // signed-in screens. (A persisted remnant after a failed local
         // delete would still need the storage layer to recover; the
         // local clear above is what removes it.)
-        sessionUserId.current = null;
-        generation.current += 1;
-        setCtx(null);
-        setOrgState(null);
-        setPerms([]);
-        setSession(null);
+        if (!outcome.skippedLocalClear) {
+          sessionUserId.current = null;
+          generation.current += 1;
+          setCtx(null);
+          setOrgState(null);
+          setPerms([]);
+          setSession(null);
+        }
+        // Reported, not swallowed (wave335 Expo-6): the UI tells the
+        // user plainly when wipe/local-clear did not complete instead
+        // of navigating away as if the device were clean.
+        return {
+          wiped,
+          cacheCleared,
+          serverRevoked: outcome.serverRevoked,
+          localCleared: outcome.localCleared,
+          complete:
+            (wiped === null || wiped) &&
+            cacheCleared &&
+            (outcome.localCleared || outcome.skippedLocalClear),
+        };
       },
     }),
     [ready, session, ctx, org, perms, locale, error, loadContext],

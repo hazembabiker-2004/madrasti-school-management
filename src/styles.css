@@ -78,7 +78,9 @@
   --color-warning-foreground: var(--warning-foreground);
   --color-stamp: var(--stamp);
   --color-brass: var(--brass);
-  --font-sans: "IBM Plex Sans Arabic", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-sans:
+    "IBM Plex Sans Arabic", "Noto Kufi Arabic", "Segoe UI", Tahoma, "Inter", ui-sans-serif,
+    system-ui, sans-serif;
 }
 
 /*

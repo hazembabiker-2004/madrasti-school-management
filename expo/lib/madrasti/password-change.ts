@@ -12,6 +12,14 @@
 //   the change. A stolen unlocked session alone cannot rotate the
 //   password and lock the owner out.
 //
+// Captcha (pentest4, wave333 مفتاح العتمة #4): the "current" mode
+// reauthentication is a real sign-in, so when Captcha is enabled on
+// the Supabase server it is rejected without a solved token -- the
+// change would fail permanently. The caller passes the one-time
+// token exactly like login/reset; absent token (Captcha off) keeps
+// the call byte-for-byte the pre-Captcha shape. "link" mode performs
+// no sign-in (updateUser is not Captcha-gated), so no token is used.
+//
 // In both modes a successful change revokes every OTHER session
 // (signOut scope "others"): recovery/change is exactly the moment a
 // possibly-compromised session elsewhere must die, while this
@@ -20,7 +28,11 @@
 // still be alive and the UI must not claim otherwise.
 
 export type PasswordAuth = {
-  signInWithPassword(args: { email: string; password: string }): Promise<{
+  signInWithPassword(args: {
+    email: string;
+    password: string;
+    options?: { captchaToken: string };
+  }): Promise<{
     data: { user: { id: string } | null };
     error: unknown;
   }>;
@@ -44,12 +56,18 @@ export async function changePassword(args: {
   email: string | null;
   currentPassword?: string;
   newPassword: string;
+  /** One-time solved Captcha token for the reauthentication sign-in. */
+  captchaToken?: string | null;
 }): Promise<PasswordChangeResult> {
-  const { auth, mode, userId, email, currentPassword, newPassword } = args;
+  const { auth, mode, userId, email, currentPassword, newPassword, captchaToken } = args;
   if (mode === "current") {
     if (!email || !currentPassword) return { ok: false, stage: "reauth" };
     const reauth = await auth
-      .signInWithPassword({ email, password: currentPassword })
+      .signInWithPassword({
+        email,
+        password: currentPassword,
+        ...(captchaToken ? { options: { captchaToken } } : {}),
+      })
       .catch(() => null);
     if (!reauth || reauth.error || reauth.data.user?.id !== userId) {
       return { ok: false, stage: "reauth" };

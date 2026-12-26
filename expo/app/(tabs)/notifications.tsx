@@ -22,7 +22,7 @@ import { useSession } from "@/lib/madrasti/session";
 import { useAsync } from "@/lib/madrasti/use-async";
 
 export default function NotificationsScreen() {
-  const { org, locale } = useSession();
+  const { org, locale, identityKey } = useSession();
   const dir = rtl(locale);
   const colors = useMadrastiColors();
   const styles = useMadrastiStyles();
@@ -35,17 +35,25 @@ export default function NotificationsScreen() {
   const [overrides, setOverrides] = useState<
     Record<string, { read?: boolean; archived?: boolean }>
   >({});
-  const state = useAsync(async () => (orgId ? fetchNotifications(orgId) : []), [orgId]);
-  // Local overrides belong to one organization; never carry them (or a
-  // notice) across an organization switch.
-  const orgRef = useRef(orgId);
+  const state = useAsync(
+    async () => (orgId ? fetchNotifications(orgId) : []),
+    [orgId, identityKey],
+  );
+  // Local overrides belong to one user+organization (wave335 Expo-1);
+  // never carry them (or a notice) across a session switch in the same
+  // organization. Reset during render: no frame paints the previous
+  // user's overrides under the new session.
+  const [stateIdentity, setStateIdentity] = useState(identityKey);
+  const identityRef = useRef(identityKey);
   useEffect(() => {
-    if (orgRef.current === orgId) return;
-    orgRef.current = orgId;
+    identityRef.current = identityKey;
+  }, [identityKey]);
+  if (stateIdentity !== identityKey) {
+    setStateIdentity(identityKey);
     setOverrides({});
     setNotice(null);
     setBusy(false);
-  }, [orgId]);
+  }
   const rows = (state.data ?? [])
     .map((row) => {
       const override = overrides[row.id];
@@ -65,10 +73,14 @@ export default function NotificationsScreen() {
     override?: Record<string, { read?: boolean; archived?: boolean }>,
   ) {
     if (busy) return;
+    const forIdentity = identityKey;
     setBusy(true);
     setNotice(null);
     try {
       const outcome = await action();
+      // A session switch mid-action: never apply the previous user's
+      // override/notice under the new session (Expo-1).
+      if (identityRef.current !== forIdentity) return;
       if (outcome.queued) {
         if (override) setOverrides((prev) => ({ ...prev, ...override }));
         setNotice(t(locale, "savedLocally"));
@@ -76,6 +88,7 @@ export default function NotificationsScreen() {
         state.reload();
       }
     } catch (err) {
+      if (identityRef.current !== forIdentity) return;
       setNotice(
         t(
           locale,
@@ -87,7 +100,7 @@ export default function NotificationsScreen() {
         ),
       );
     } finally {
-      setBusy(false);
+      if (identityRef.current === forIdentity) setBusy(false);
     }
   }
 

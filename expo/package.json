@@ -10,7 +10,7 @@
     "ios": "expo start --ios",
     "lint": "oxlint",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.web.json",
-    "test": "bun test lib/madrasti/logic.test.ts lib/madrasti/offline.test.ts lib/madrasti/secure-storage.test.ts lib/madrasti/encrypted-store.test.ts lib/madrasti/integrity.test.ts lib/madrasti/hardening.test.ts lib/madrasti/sqlite-store.test.ts lib/madrasti/security.test.ts lib/madrasti/screens.test.tsx lib/madrasti/pentest3-session.test.ts lib/madrasti/pentest3-screens.test.ts lib/madrasti/pentest3-captcha.test.ts lib/variant.test.ts",
+    "test": "bun test",
     "icon": "node scripts/generate-icon.mjs",
     "eas-build-pre-install": "node scripts/generate-icon.mjs"
   },
@@ -28,7 +28,6 @@
     "expo-blur": "~58.0.7",
     "expo-constants": "~58.0.16",
     "expo-crypto": "~58.0.7",
-    "expo-dev-client": "~58.0.23",
     "expo-device": "^58.0.5",
     "expo-file-system": "~58.0.18",
     "expo-font": "~58.0.12",
@@ -82,5 +81,6 @@
       ]
     }
   },
-  "private": true
+  "private": true,
+  "trustedDependencies": []
 }

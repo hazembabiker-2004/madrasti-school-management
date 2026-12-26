@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Text, View } from "react-native";
 
 import { Card, Chip, rtl, Screen, StateView, useMadrastiStyles } from "@/components/madrasti/ui";
@@ -16,18 +16,18 @@ import { useSession } from "@/lib/madrasti/session";
 import { useAsync } from "@/lib/madrasti/use-async";
 
 export default function ResultsScreen() {
-  const { org, locale, can, canIn, perms } = useSession();
+  const { org, locale, can, canIn, perms, identityKey } = useSession();
   const dir = rtl(locale);
   const styles = useMadrastiStyles();
   const orgId = org?.organization_id ?? "";
   const [sectionId, setSectionId] = useState("");
-  // A section chosen in another organization must never carry over.
-  const orgRef = useRef(orgId);
-  useEffect(() => {
-    if (orgRef.current === orgId) return;
-    orgRef.current = orgId;
+  // A section chosen by another user/organization must never carry
+  // over (wave335 Expo-1). Reset during render, before any paint.
+  const [stateIdentity, setStateIdentity] = useState(identityKey);
+  if (stateIdentity !== identityKey) {
+    setStateIdentity(identityKey);
     setSectionId("");
-  }, [orgId]);
+  }
 
   // Pentest3-5: permission gate BEFORE any fetch (see invoices.tsx):
   // every fetch writes the offline cache, so nothing may load until
@@ -47,7 +47,7 @@ export default function ResultsScreen() {
       sections: sections.filter((section) => canIn("grades.view", section.branch_id)),
       subjects,
     };
-  }, [orgId, allowed, perms]);
+  }, [orgId, allowed, perms, identityKey]);
 
   const term = base.data?.terms.find((row) => row.status === "active") ?? base.data?.terms[0];
   const sectionAllowed = (base.data?.sections ?? []).some((section) => section.id === sectionId);
@@ -62,7 +62,7 @@ export default function ResultsScreen() {
       rows.map((row) => row.student_id),
     );
     return { rows, names };
-  }, [allowed, orgId, sectionId, term?.id ?? "", sectionAllowed]);
+  }, [allowed, orgId, sectionId, term?.id ?? "", sectionAllowed, identityKey]);
 
   // Student names are shared by invoices/results/attendance: they are
   // purged only when no permission that may show them remains.

@@ -28,6 +28,9 @@ import {
   pruneHeldAuthLinks,
   rememberSeenAuthLink,
   SET_PASSWORD_REDIRECT,
+  isValidEmailInput,
+  MAX_EMAIL_LENGTH,
+  MAX_PASSWORD_LENGTH,
   validateNewPassword,
   type AuthLink,
   type HeldAuthLink,
@@ -213,15 +216,30 @@ export default function SetPasswordScreen() {
 
   const passwordError = validateNewPassword(password, confirmation);
   const showPasswordError = password.length > 0 || confirmation.length > 0;
-  const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+  const emailValid = isValidEmailInput(email);
   const hasSession = Boolean(session);
 
   async function submit() {
     if (busy || passwordError || !hasSession || !session) return;
     if (!linkConsumed && !currentPassword) return;
+    // Pentest4 (wave333 مفتاح العتمة #4): changing the password with
+    // the current one reauthenticates through a real sign-in, which
+    // the server rejects without a Captcha token when Captcha is
+    // enabled. Mirror requestReset: refuse locally with the same
+    // notices instead of failing at the server every time. Link mode
+    // performs no sign-in and needs no token.
+    if (!linkConsumed && captcha.kind === "invalid") {
+      setCaptchaNotice("config");
+      return;
+    }
+    if (!linkConsumed && captcha.kind === "on" && !captchaToken) {
+      setCaptchaNotice("required");
+      return;
+    }
     setBusy(true);
     setFailed(false);
     setFailureKind(null);
+    setCaptchaNotice(null);
     const result = await changePassword({
       auth: supabase.auth,
       mode: linkConsumed ? "link" : "current",
@@ -229,7 +247,10 @@ export default function SetPasswordScreen() {
       email: session.user.email ?? null,
       currentPassword: linkConsumed ? undefined : currentPassword,
       newPassword: password,
+      captchaToken: linkConsumed ? null : captchaToken,
     });
+    // Captcha tokens are single-use; a retry needs a fresh check.
+    if (!linkConsumed) setCaptchaToken(null);
     setBusy(false);
     if (!result.ok) {
       setFailed(true);
@@ -391,7 +412,8 @@ export default function SetPasswordScreen() {
                 <Field
                   label={t(locale, "currentPassword")}
                   value={currentPassword}
-                  onChangeText={setCurrentPassword}
+                  onChangeText={(value) => setCurrentPassword(value.slice(0, MAX_PASSWORD_LENGTH))}
+                  maxLength={MAX_PASSWORD_LENGTH}
                   secure
                   autoComplete="password"
                   textContentType="password"
@@ -403,7 +425,8 @@ export default function SetPasswordScreen() {
             <Field
               label={t(locale, "newPassword")}
               value={password}
-              onChangeText={setPassword}
+              onChangeText={(value) => setPassword(value.slice(0, MAX_PASSWORD_LENGTH))}
+              maxLength={MAX_PASSWORD_LENGTH}
               secure
               autoComplete="new-password"
               textContentType="newPassword"
@@ -411,14 +434,17 @@ export default function SetPasswordScreen() {
               error={
                 showPasswordError && passwordError === "shortPassword"
                   ? t(locale, "passwordTooShort")
-                  : null
+                  : showPasswordError && passwordError === "longPassword"
+                    ? t(locale, "passwordTooLong")
+                    : null
               }
               locale={locale}
             />
             <Field
               label={t(locale, "confirmPassword")}
               value={confirmation}
-              onChangeText={setConfirmation}
+              onChangeText={(value) => setConfirmation(value.slice(0, MAX_PASSWORD_LENGTH))}
+              maxLength={MAX_PASSWORD_LENGTH}
               secure
               autoComplete="new-password"
               textContentType="newPassword"
@@ -443,6 +469,23 @@ export default function SetPasswordScreen() {
                 )}
               </Text>
             ) : null}
+            {!linkConsumed && captcha.kind === "invalid" ? (
+              <Text accessibilityRole="alert" style={[styles.warn, dir.align]}>
+                {t(locale, "captchaConfigError")}
+              </Text>
+            ) : !linkConsumed && captchaNotice === "required" ? (
+              <Text accessibilityRole="alert" style={[styles.warn, dir.align]}>
+                {t(locale, "captchaRequired")}
+              </Text>
+            ) : null}
+            {!linkConsumed && captcha.kind === "on" ? (
+              <Btn
+                label={t(locale, captchaToken ? "captchaDone" : "captchaVerify")}
+                onPress={() => void verifyCaptcha()}
+                disabled={busy || !configured || Boolean(captchaToken)}
+                tone="ghost"
+              />
+            ) : null}
             <Btn
               label={busy ? t(locale, "loading") : t(locale, "setPassword")}
               onPress={() => void submit()}
@@ -465,7 +508,8 @@ export default function SetPasswordScreen() {
             <Field
               label={t(locale, "email")}
               value={email}
-              onChangeText={setEmail}
+              onChangeText={(value) => setEmail(value.slice(0, MAX_EMAIL_LENGTH))}
+              maxLength={MAX_EMAIL_LENGTH}
               keyboard="email-address"
               autoComplete="email"
               textContentType="emailAddress"

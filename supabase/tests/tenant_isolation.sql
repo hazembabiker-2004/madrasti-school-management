@@ -941,6 +941,7 @@ begin
   if public.can_attendance(org_a, br_a1, section_a, 'attendance.record') then
     raise exception 'T16t2 branch deny does not stop homeroom path'; end if; passed := passed + 1;
   execute 'reset role';
+  perform set_config('request.jwt.claims', '{}', true);
   delete from public.user_permission_overrides where membership_id = mem_d;
   update public.staff_members set branch_id = br_a2 where id = staff_a;
   perform set_config('request.jwt.claims', json_build_object('sub', ud, 'email', 'teacher-d@test.madrasti')::text, true);
@@ -1021,6 +1022,7 @@ begin
   if n <> 1 then raise exception 'T16x6 open draft counted in summary (%)', n; end if; passed := passed + 1;
   execute 'reset role';
   -- A6: disabling the feature stops writes and reads alike.
+  perform set_config('request.jwt.claims', '{}', true); -- trusted cleanup (pentest4 guard)
   update public.organization_features set enabled = false
    where organization_id = org_a and feature_key = 'attendance';
   perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
@@ -1490,6 +1492,7 @@ begin
   if public.can_grades(org_a, br_a1, assess_a, 'grades.record') then
     raise exception 'T17z5 branch deny did not stop teacher record path'; end if; passed := passed + 1;
   execute 'reset role';
+  perform set_config('request.jwt.claims', '{}', true); -- trusted cleanup (pentest4 guard)
   delete from public.user_permission_overrides
    where membership_id = mem_d and permission_key = 'grades.record';
   update public.staff_members set branch_id = br_a2 where id = staff_a;
@@ -1509,6 +1512,7 @@ begin
 
   -- G6: disabling the grades feature stops reads and writes; turning
   -- it back on restores them.
+  perform set_config('request.jwt.claims', '{}', true); -- trusted cleanup (pentest4 guard)
   update public.organization_features set enabled = false
    where organization_id = org_a and feature_key = 'grades';
   perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
@@ -1619,6 +1623,7 @@ begin
   select count(*) into n from public.timetable_entries where id = entry_a;
   if n <> 0 then raise exception 'T18o denied teacher still reads lesson'; end if; passed := passed + 1;
   execute 'reset role';
+  perform set_config('request.jwt.claims', '{}', true); -- trusted cleanup (pentest4 guard)
   delete from public.user_permission_overrides
    where membership_id = mem_d and permission_key = 'timetable.view';
 
@@ -1666,6 +1671,7 @@ begin
   perform set_config('session_replication_role', 'origin', true);
 
   -- feature gate: disabling timetable stops reads and writes
+  perform set_config('request.jwt.claims', '{}', true); -- trusted cleanup (pentest4 guard)
   update public.organization_features set enabled = false
    where organization_id = org_a and feature_key = 'timetable';
   perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
@@ -1981,9 +1987,11 @@ begin
   exception when others then ok := (sqlerrm = 'FORBIDDEN'); end;
   if not ok then raise exception 'T21d branch manager hijacked other-branch fee item'; end if; passed := passed + 1;
   execute 'reset role';
+  perform set_config('request.jwt.claims', '{}', true); -- trusted cleanup (pentest4 guard)
   delete from public.user_permission_overrides
    where membership_id = mem_c and permission_key = 'finance.correct';
 
+  perform set_config('request.jwt.claims', '{}', true); -- trusted cleanup (pentest4 guard)
   update public.organization_features set enabled = false
    where organization_id = org_a and feature_key = 'finance';
   perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
@@ -2120,6 +2128,7 @@ begin
   execute 'reset role';
 
   -- ===== 23. Phase 12 feature gates (int11 pattern)
+  perform set_config('request.jwt.claims', '{}', true); -- trusted cleanup (pentest4 guard)
   update public.organization_features set enabled = false
    where organization_id = org_a and feature_key in ('notifications','reports');
   perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
@@ -2274,6 +2283,7 @@ begin
 
     -- Plan sync: downgrade disables out-of-plan modules, owner-off stays off,
     -- and editing plan features re-syncs subscribers.
+    perform set_config('request.jwt.claims', '{}', true); -- trusted cleanup (pentest4 guard)
     update public.organization_features set enabled = false
      where organization_id = org_b and feature_key = 'grades';
     insert into public.subscription_plans (code, name_ar, name_en, features)
@@ -2461,6 +2471,7 @@ begin
     if amt <> 0 then raise exception 'T27g cross-branch discount applied (%)', amt; end if; passed := passed + 1;
     -- Source feature off: finance numbers leave through no report/alert.
     execute 'reset role';
+    perform set_config('request.jwt.claims', '{}', true); -- trusted cleanup (pentest4 guard)
     update public.organization_features set enabled = false
      where organization_id = org_a and feature_key = 'finance';
     perform set_config('request.jwt.claims', json_build_object('sub', ua, 'email', 'owner-a@test.madrasti')::text, true);
@@ -2716,6 +2727,7 @@ begin
     if n <> 1 then raise exception 'T29e finance snapshot hidden with finance on'; end if;
     passed := passed + 1;
     execute 'reset role';
+    perform set_config('request.jwt.claims', '{}', true); -- trusted cleanup (pentest4 guard)
     update public.organization_features set enabled = false
      where organization_id = org_a and feature_key = 'finance';
     perform set_config('request.jwt.claims',

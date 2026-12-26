@@ -32,6 +32,20 @@ if (process.env.METRO_CACHE_ROOT) {
     if (!path.isAbsolute(root)) {
       throw new Error(`METRO_CACHE_ROOT must be an absolute path, got ${JSON.stringify(root)}`);
     }
+    // Confinement (wave333 supply-6): the env var alone must never aim
+    // deletion at a sensitive tree. Refuse filesystem/home/project
+    // roots and any ancestor of the project; generation dirs below are
+    // removed only when they carry our own marker (see sweep).
+    const resolvedRoot = path.resolve(root);
+    const home = require("os").homedir();
+    if (
+      resolvedRoot === path.parse(resolvedRoot).root ||
+      resolvedRoot === home ||
+      resolvedRoot === __dirname ||
+      __dirname.startsWith(resolvedRoot + path.sep)
+    ) {
+      throw new Error(`METRO_CACHE_ROOT is too broad: ${JSON.stringify(root)}`);
+    }
     let generation = "";
     try {
       generation = fs.readFileSync(marker, "utf8").trim();
@@ -43,12 +57,25 @@ if (process.env.METRO_CACHE_ROOT) {
     }
     const store = path.join(root, generation);
     fs.mkdirSync(store, { recursive: true });
-    // Any project secret can set METRO_CACHE_ROOT, so only directories this
-    // block named are ever removed; the root itself is never deleted.
+    // Stamp the live generation so a later sweep can prove a directory
+    // is ours before deleting it.
+    fs.writeFileSync(path.join(store, ".madrasti-metro-gen"), generation);
+    // Any project secret can set METRO_CACHE_ROOT, so only directories
+    // this block created are ever removed: a gen-* name alone proves
+    // nothing (it could pre-exist with user data, or be a symlink to
+    // elsewhere). Require a real directory (not a symlink) whose
+    // marker file names itself; the root itself is never deleted.
     for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
-      if (entry.isDirectory() && generationName.test(entry.name) && entry.name !== generation) {
-        fs.rmSync(path.join(root, entry.name), { recursive: true, force: true });
+      if (!generationName.test(entry.name) || entry.name === generation) continue;
+      const candidate = path.join(root, entry.name);
+      try {
+        if (fs.lstatSync(candidate).isSymbolicLink() || !entry.isDirectory()) continue;
+        const stamp = fs.readFileSync(path.join(candidate, ".madrasti-metro-gen"), "utf8").trim();
+        if (stamp !== entry.name) continue;
+      } catch {
+        continue;
       }
+      fs.rmSync(candidate, { recursive: true, force: true });
     }
     config.cacheStores = [new FileStore({ root: store })];
   } catch (error) {

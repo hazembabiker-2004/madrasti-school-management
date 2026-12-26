@@ -23,9 +23,24 @@ export function lockedPackages(lockText) {
     if (version.includes("workspace:") || version.includes("file:")) continue;
     found.set(`${name}@${version}`, { name, version });
   }
-  return [...found.values()].sort((a, b) =>
+  const packages = [...found.values()].sort((a, b) =>
     `${a.name}@${a.version}`.localeCompare(`${b.name}@${b.version}`),
   );
+  // Count confirmation (wave333 supply-8): every package entry key in
+  // the packages section must have produced exactly one regex match
+  // (duplicates included; uniqueness is applied only above). If a
+  // lockfile format change makes the entry regex silently skip
+  // entries, the counts diverge and the audit fails closed instead of
+  // querying a subset and reporting clean.
+  const section = lockText.slice(start);
+  const entryKeys = section.match(/^\s+"[^"]+": \[/gm)?.length ?? 0;
+  const entryMatches = section.match(/"[^"]+": \[\s*"(?:@[^"/]+\/)?[^"@]+@[^"]+"/g)?.length ?? 0;
+  if (entryKeys === 0 || entryKeys !== entryMatches)
+    throw new Error(
+      `lockfile parse count mismatch: ${entryMatches} entries parsed vs ${entryKeys} package keys`,
+    );
+  if (packages.length === 0) throw new Error("lockfile parsed to zero packages");
+  return packages;
 }
 
 async function queryBatch(packages) {

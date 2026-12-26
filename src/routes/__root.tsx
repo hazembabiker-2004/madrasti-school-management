@@ -85,18 +85,18 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { property: "og:description", content: "منصة عربية لإدارة المدارس والمؤسسات التعليمية." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
+      // Defense in depth with the Referrer-Policy header: credential
+      // URLs must not reach any subresource request as Referer.
+      { name: "referrer", content: "no-referrer" },
     ],
     links: [
       { rel: "stylesheet", href: appCss },
       { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
       { rel: "manifest", href: "/manifest.webmanifest" },
       { rel: "apple-touch-icon", href: "/icons/apple-touch-icon.png" },
-      { rel: "preconnect", href: "https://fonts.googleapis.com" },
-      { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
-      {
-        rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap",
-      },
+      // No third-party fonts: Google Fonts disclosed visitor IPs on
+      // sign-in/recovery pages. Local/system stack in styles.css
+      // until self-hosted woff2 files land with pinned hashes.
     ],
   }),
   shellComponent: RootShell,

@@ -169,18 +169,47 @@ export function classifyBuildOutput(rawOutput) {
   return { notices, problems };
 }
 
+// The Vite build inherits only an allowlist of the operator
+// environment (wave333 supply-10): a service-role key or other secret
+// in the shell must never reach build plugins or be embedded by a
+// stray import.meta.env read. VITE_* is public-by-design (embedded in
+// the client bundle) and is the only prefix passed through.
+const BUILD_ENV_ALLOWLIST = [
+  "PATH",
+  "HOME",
+  "TMPDIR",
+  "LANG",
+  "LC_ALL",
+  "TERM",
+  "CI",
+  "TZ",
+  "NODE_OPTIONS",
+  "FORCE_COLOR",
+  "NO_COLOR",
+];
+export function sanitizedBuildEnv(env = process.env) {
+  /** @type {Record<string, string>} */
+  const clean = {};
+  for (const key of BUILD_ENV_ALLOWLIST) if (env[key] !== undefined) clean[key] = env[key];
+  for (const [key, value] of Object.entries(env))
+    if (key.startsWith("VITE_") && value !== undefined) clean[key] = value;
+  clean.NODE_ENV = "production";
+  clean.MADRASTI_BUILD_TIMINGS = "1";
+  return clean;
+}
+
 function main() {
   const root = join(dirname(fileURLToPath(import.meta.url)), "..");
   const child = spawn(join(root, "node_modules", ".bin", "vite"), ["build"], {
     cwd: root,
-    env: { ...process.env, MADRASTI_BUILD_TIMINGS: "1" },
+    env: sanitizedBuildEnv(),
   });
   let captured = "";
-  child.stdout.on("data", (chunk) => {
+  child.stdout?.on("data", (chunk) => {
     captured += chunk;
     process.stdout.write(chunk);
   });
-  child.stderr.on("data", (chunk) => {
+  child.stderr?.on("data", (chunk) => {
     captured += chunk;
     process.stderr.write(chunk);
   });

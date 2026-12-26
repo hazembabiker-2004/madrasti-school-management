@@ -21,7 +21,7 @@ describe("security headers (phase 14)", () => {
     expect(csp).toContain("upgrade-insecure-requests");
   });
 
-  it("allows exactly the Supabase and Google Fonts origins the app uses", () => {
+  it("allows exactly the Supabase origin the app uses, no Google Fonts (pentest4)", () => {
     const csp = contentSecurityPolicy(new URL("https://madrasti.example/"), {
       captcha: { kind: "off" },
     });
@@ -31,8 +31,10 @@ describe("security headers (phase 14)", () => {
     );
     expect(csp).toContain(`img-src 'self' data: blob: https://${EXPECTED_PROJECT_REF}.supabase.co`);
     expect(csp).not.toContain("*.supabase.co");
-    expect(csp).toContain("style-src 'self' 'unsafe-inline' https://fonts.googleapis.com");
-    expect(csp).toContain("font-src 'self' https://fonts.gstatic.com data:");
+    expect(csp).toContain("style-src 'self' 'unsafe-inline';");
+    expect(csp).toContain("font-src 'self';");
+    expect(csp).not.toContain("fonts.googleapis.com");
+    expect(csp).not.toContain("fonts.gstatic.com");
     // No Captcha configured: no provider origin, no frames at all.
     expect(csp).toContain("frame-src 'none'");
     expect(csp).not.toContain("hcaptcha");
@@ -111,9 +113,9 @@ describe("security headers (phase 14)", () => {
     const response = withSecurityHeaders(request, html());
     expect(response.headers.get("x-content-type-options")).toBe("nosniff");
     expect(response.headers.get("x-frame-options")).toBe("DENY");
-    expect(response.headers.get("referrer-policy")).toBe("same-origin");
+    expect(response.headers.get("referrer-policy")).toBe("no-referrer");
     expect(response.headers.get("permissions-policy")).toContain("camera=()");
-    expect(response.headers.get("cross-origin-opener-policy")).toBe("same-origin-allow-popups");
+    expect(response.headers.get("cross-origin-opener-policy")).toBe("same-origin");
     expect(response.headers.get("cross-origin-resource-policy")).toBe("same-origin");
     expect(response.headers.get("strict-transport-security")).toContain("max-age=31536000");
     // Per-user HTML is never stored by a shared cache.

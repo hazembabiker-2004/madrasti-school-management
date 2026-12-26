@@ -23,6 +23,7 @@
     "20261224140000_reports_privacy_export_corrective.sql": "84259eea1049f17cf8aae4a1b492bac308c9814b55798908943bdd1bd8263364",
     "20261224150000_advisors_fk_indexes.sql": "de62c09d3a1c2596b6c772919ea171d326590a86c8da8cf66f392948003a685f",
     "20261225160000_wave324_rbac_vuln2_corrective.sql": "bc600ef2ddf266361a288d41f3cb5550a73501c6a9ccb2d464c7e5aec93b4192",
-    "20261225170000_pentest3_corrective.sql": "ee2b8912b0643365caaaf0054a112e31aab85af4b7ffcede814f33d1eac38a4e"
+    "20261225170000_pentest3_corrective.sql": "ee2b8912b0643365caaaf0054a112e31aab85af4b7ffcede814f33d1eac38a4e",
+    "20261226180000_pentest4_sql_corrective.sql": "6c293f3cb240012011314cdb9b5ab7b02896175bb11c6c14484eda8bbd2be3c4"
   }
 }

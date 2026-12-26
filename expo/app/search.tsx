@@ -1,10 +1,11 @@
 import { Redirect } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Text, View } from "react-native";
 
 import { Card, Field, rtl, Screen, StateView, useMadrastiStyles } from "@/components/madrasti/ui";
 import { globalSearch, type SearchHit } from "@/lib/madrasti/api";
 import { t, type MessageKey } from "@/lib/madrasti/i18n";
+import { MAX_SEARCH_QUERY_LENGTH } from "@/lib/madrasti/logic";
 import { useSession } from "@/lib/madrasti/session";
 
 const KIND_KEYS: Record<string, MessageKey> = {
@@ -17,7 +18,7 @@ const KIND_KEYS: Record<string, MessageKey> = {
 };
 
 export default function SearchScreen() {
-  const { ready, session, org, locale } = useSession();
+  const { ready, session, org, locale, identityKey } = useSession();
   const dir = rtl(locale);
   const styles = useMadrastiStyles();
   const orgId = org?.organization_id ?? "";
@@ -25,17 +26,18 @@ export default function SearchScreen() {
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
-  // Query and hits belong to one organization: clear both on switch so
-  // the previous organization's results never render under the new one.
-  const orgRef = useRef(orgId);
-  useEffect(() => {
-    if (orgRef.current === orgId) return;
-    orgRef.current = orgId;
+  // Query and hits belong to one user+organization (wave335 Expo-1):
+  // clear both on any identity change, during render, so the previous
+  // user's results never paint under the new session — including a
+  // switch inside the same organization.
+  const [stateIdentity, setStateIdentity] = useState(identityKey);
+  if (stateIdentity !== identityKey) {
+    setStateIdentity(identityKey);
     setQuery("");
     setHits([]);
     setError(false);
     setLoading(false);
-  }, [orgId]);
+  }
 
   useEffect(() => {
     if (!orgId || query.trim().length < 2) {
@@ -61,7 +63,7 @@ export default function SearchScreen() {
       alive = false;
       clearTimeout(timer);
     };
-  }, [orgId, query]);
+  }, [orgId, query, identityKey]);
 
   // Deep-linked while signed out: go to login, search nothing. Search
   // hits are display-only here; their link_path is never navigated to,
@@ -72,7 +74,8 @@ export default function SearchScreen() {
       <Field
         label={t(locale, "searchHint")}
         value={query}
-        onChangeText={setQuery}
+        onChangeText={(value) => setQuery(value.slice(0, MAX_SEARCH_QUERY_LENGTH))}
+        maxLength={MAX_SEARCH_QUERY_LENGTH}
         locale={locale}
       />
       {query.trim().length < 2 ? (

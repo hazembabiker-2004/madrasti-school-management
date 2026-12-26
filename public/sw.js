@@ -13,7 +13,7 @@
  * Bump CACHE_VERSION whenever this file's caching rules change; old
  * caches are deleted on activation.
  */
-const CACHE_VERSION = "v1";
+const CACHE_VERSION = "v2"; // v2 purges any v1 entry cached without type/redirect checks
 const STATIC_CACHE = `madrasti-static-${CACHE_VERSION}`;
 
 const PRECACHE_URLS = [
@@ -56,7 +56,15 @@ self.addEventListener("install", (event) => {
       .open(STATIC_CACHE)
       // Precache best-effort, one by one: a missing icon must not stop
       // the worker (and the offline page) from installing.
-      .then((cache) => Promise.allSettled(PRECACHE_URLS.map((url) => cache.add(url))))
+      .then((cache) =>
+        Promise.allSettled(
+          PRECACHE_URLS.map(async (url) => {
+            const response = await fetch(url);
+            if (isCacheableAsset(new URL(url, self.location.origin), response))
+              await cache.put(url, response);
+          }),
+        ),
+      )
       .then(() => self.skipWaiting()),
   );
 });
@@ -75,6 +83,35 @@ self.addEventListener("activate", (event) => {
       .then(() => self.clients.claim()),
   );
 });
+
+// A 200 is not enough: an SPA/edge fallback or a redirect can answer an
+// asset URL with HTML, and cache-first would then pin that HTML under a
+// fingerprinted JS/CSS name forever. Only an unredirected, same-origin,
+// exact-200 response whose Content-Type matches the asset kind may enter
+// (or replace an entry in) the static cache.
+const ASSET_CONTENT_TYPES = [
+  [/\.m?js$/, ["text/javascript", "application/javascript"]],
+  [/\.css$/, ["text/css"]],
+  [/\.json$|\.webmanifest$/, ["application/json", "application/manifest+json"]],
+  [/\.svg$/, ["image/svg+xml"]],
+  [/\.png$/, ["image/png"]],
+  [/\.(?:woff2?|ttf|otf)$/, ["font/", "application/font", "application/x-font"]],
+  [/\.(?:webp|avif|jpe?g|gif|ico)$/, ["image/"]],
+];
+function isCacheableAsset(url, response) {
+  if (!response || response.status !== 200 || response.redirected) return false;
+  if (response.type !== "basic" && response.type !== "default") return false;
+  try {
+    const finalUrl = new URL(response.url);
+    if (finalUrl.origin !== url.origin || finalUrl.pathname !== url.pathname) return false;
+  } catch {
+    return false;
+  }
+  const contentType = (response.headers.get("content-type") ?? "").toLowerCase();
+  if (!contentType || contentType.includes("text/html")) return false;
+  const rule = ASSET_CONTENT_TYPES.find(([re]) => re.test(url.pathname));
+  return rule ? rule[1].some((t) => contentType.startsWith(t)) : false;
+}
 
 function isStaticAsset(url) {
   return (
@@ -116,8 +153,7 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(
     caches.match(request).then((cached) => {
       const network = fetch(request).then((response) => {
-        // 206 partial responses must never enter the cache.
-        if (response.ok && response.status !== 206) {
+        if (isCacheableAsset(url, response)) {
           const copy = response.clone();
           void caches.open(STATIC_CACHE).then((cache) => cache.put(request, copy));
         }

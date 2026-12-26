@@ -153,9 +153,10 @@ export function describeError(err: unknown): string {
  * Race a request against a deadline. On a weak connection a request that
  * hangs for a minute is worse than one that fails in seconds and falls
  * back to cache/queue, so expiry rejects as a network failure. The
- * underlying request is not cancelled (supabase-js owns it); for writes
- * the queued replay is idempotent per operation kind, which the queue
- * design relies on — see offline-queue.ts.
+ * Prefer withTimeoutSignal where the request accepts an AbortSignal
+ * (wave335 Expo-2); this bare race remains for promises that cannot
+ * be cancelled (auth calls), whose late completion is guarded by the
+ * caller instead.
  */
 export function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -163,6 +164,82 @@ export function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
     timer = setTimeout(() => reject(new NetworkTimeoutError(ms)), ms);
   });
   return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * Deadline with REAL cancellation (wave335 Expo-2): the factory
+ * receives an AbortSignal (supabase-js builders accept it via
+ * .abortSignal(signal)); on expiry the signal aborts so the socket
+ * actually closes instead of the request completing later under
+ * whatever session is current then. The rejection is still
+ * NetworkTimeoutError, so offline classification is unchanged.
+ */
+export function withTimeoutSignal<T>(
+  start: (signal: AbortSignal) => Promise<T>,
+  ms: number,
+): Promise<T> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      // Reject first: aborting synchronously rejects the work with
+      // AbortError, and the caller must see the timeout classification.
+      reject(new NetworkTimeoutError(ms));
+      controller.abort();
+    }, ms);
+  });
+  let work: Promise<T>;
+  try {
+    work = start(controller.signal);
+  } catch (err) {
+    clearTimeout(timer);
+    return Promise.reject(err);
+  }
+  return Promise.race([work, deadline]).finally(() => clearTimeout(timer));
+}
+
+export type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+
+/**
+ * Tracks in-flight data requests so a session switch can abort them
+ * all at once (wave335 Expo-2): an RPC loop started under user A must
+ * not keep paging — or land its writes — under user B's token after a
+ * deep-link sign-in. Auth endpoints are excluded by the caller via
+ * `shouldTrack` (aborting a token refresh/sign-in mid-flight would
+ * break the very session change being processed). Each tracked
+ * request gets its own controller linked to the caller's signal.
+ */
+export function createRequestTracker(
+  fetchFn: FetchLike,
+  shouldTrack: (url: string) => boolean = () => true,
+): { fetch: FetchLike; abortAll: () => number; pending: () => number } {
+  const controllers = new Set<AbortController>();
+  const trackedFetch: FetchLike = (input, init) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (!shouldTrack(url)) return fetchFn(input, init);
+    const controller = new AbortController();
+    controllers.add(controller);
+    const callerSignal = init?.signal;
+    const onCallerAbort = () => controller.abort();
+    if (callerSignal) {
+      if (callerSignal.aborted) controller.abort();
+      else callerSignal.addEventListener("abort", onCallerAbort, { once: true });
+    }
+    return fetchFn(input, { ...init, signal: controller.signal }).finally(() => {
+      controllers.delete(controller);
+      callerSignal?.removeEventListener("abort", onCallerAbort);
+    });
+  };
+  return {
+    fetch: trackedFetch,
+    abortAll: () => {
+      const count = controllers.size;
+      for (const controller of controllers) controller.abort();
+      controllers.clear();
+      return count;
+    },
+    pending: () => controllers.size,
+  };
 }
 
 // ----------------------------------------------------------------- cache

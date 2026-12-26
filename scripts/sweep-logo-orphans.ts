@@ -72,6 +72,7 @@ try {
   const parsed = new URL(baseUrl);
   if (
     parsed.protocol !== "https:" ||
+    parsed.port !== "" ||
     parsed.username ||
     parsed.password ||
     parsed.search ||
@@ -97,6 +98,9 @@ const headers = {
 async function fetchJson<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(`${baseUrl}${path}`, {
     ...init,
+    // Never follow a redirect with the service-role apikey attached:
+    // a 3xx to another origin would leak it (wave333 supply-2).
+    redirect: "error",
     signal: AbortSignal.timeout(30_000),
     headers: { ...headers, ...(init.headers as Record<string, string> | undefined) },
   });

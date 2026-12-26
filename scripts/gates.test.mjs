@@ -1228,6 +1228,7 @@ describe("ci-rollback destination guard and rehearsal", () => {
   // state. The script's own accounting (order, markers, fingerprint,
   // ledger) is what is under test.
   const rollbackFiles = [
+    "24_pentest4_180000_rollback.sql",
     "23_pentest3_170000_rollback.sql",
     "22_wave324160000_rollback.sql",
     "21_advisors150000_rollback.sql",
@@ -1273,7 +1274,7 @@ case "$file" in
   *) echo "ERROR: ROLLBACK_NOT_CONFIRMED"; exit 1 ;;
   esac
   case "$file" in
-  *23_pentest3_170000*|*22_wave324160000*|*21_advisors150000*|*17_team150_sql_a*|*16_f345*|*18_be_sql_b120000*|*19_digit_scripts130000*|*20_reports_privacy_export140000*)
+  *24_pentest4_180000*|*23_pentest3_170000*|*22_wave324160000*|*21_advisors150000*|*17_team150_sql_a*|*16_f345*|*18_be_sql_b120000*|*19_digit_scripts130000*|*20_reports_privacy_export140000*)
     case "$args" in
     *rollback_allow_security_regression*) ;;
     *) echo "ERROR: ROLLBACK_REFUSED_SECURITY_REGRESSION"; exit 1 ;;
@@ -1317,6 +1318,7 @@ exit 0
       "supabase/tests/expected-counts.txt": "tenant_isolation 7\n",
     };
     const markers = {
+      "24_pentest4_180000_rollback.sql": "ROLLBACK_PENTEST4_180000_OK",
       "23_pentest3_170000_rollback.sql": "ROLLBACK_PENTEST3_170000_OK",
       "22_wave324160000_rollback.sql": "ROLLBACK_WAVE324160000_OK",
       "21_advisors150000_rollback.sql": "ROLLBACK_ADVISORS150000_OK",

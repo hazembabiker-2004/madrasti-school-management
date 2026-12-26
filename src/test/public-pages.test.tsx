@@ -241,8 +241,9 @@ describe("PWA assets", () => {
     expect(sw).toContain('request.mode === "navigate"');
     expect(sw).toContain("caches.delete");
     // Navigations are answered from the network/offline page, never put
-    // into a cache; the only cache.put is the static-asset branch.
-    expect(sw.match(/cache\.put/g)).toHaveLength(1);
+    // into a cache; both cache.put sites (precache + runtime) are
+    // behind the static-asset integrity guard (pentest4 SW-1).
+    expect(sw.match(/cache\.put/g)).toHaveLength(2);
   });
 
   // Spawns a Node subprocess that renders PNGs; under parallel-team CPU
