@@ -40,6 +40,17 @@ const readPageSource = (path: string): string => {
 };
 const read = readPageSource;
 
+// pentest3 #12: letterhead values are wrapped in FSI/PDI bidi isolates
+// (safePrintValue) so a stored name cannot reorder its neighbours on
+// paper. Match on the content with the isolates stripped -- the exact
+// same text assertion as before -- and separately pin that the raw
+// rendered text really carries the isolates around each value.
+const stripIsolates = (text: string): string => text.replace(/[\u2066-\u2069]/g, "");
+const byIsolatedText =
+  (expected: string) =>
+  (content: string): boolean =>
+    stripIsolates(content) === expected;
+
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
@@ -90,14 +101,21 @@ describe("blocker 2: every official document is attributed, no blank sheets", ()
         <PrintFooter issuedBy="سارة المحاسبة" />
       </>,
     );
-    expect(
-      screen.getByText(
+    const meta = screen.getByText(
+      byIsolatedText(
         `${ar.states.organization}: مدرسة النور · ${ar.states.branch}: الفرع الرئيسي · ${ar.states.scope}: أحمد محمد · 2026/2027`,
       ),
-    ).toBeInTheDocument();
-    expect(
-      screen.getAllByText(ar.states.issuedBy.replace("{{name}}", "سارة المحاسبة")),
-    ).not.toHaveLength(0);
+    );
+    expect(meta).toBeInTheDocument();
+    // Each stored value is isolate-wrapped in the raw letterhead text.
+    expect(meta.textContent).toContain("\u2068مدرسة النور\u2069");
+    expect(meta.textContent).toContain("\u2068الفرع الرئيسي\u2069");
+    expect(meta.textContent).toContain("\u2068أحمد محمد · 2026/2027\u2069");
+    const issuedBy = screen.getAllByText(
+      byIsolatedText(ar.states.issuedBy.replace("{{name}}", "سارة المحاسبة")),
+    );
+    expect(issuedBy).not.toHaveLength(0);
+    expect(issuedBy[0]?.textContent).toContain("\u2068سارة المحاسبة\u2069");
     expect(screen.getByText(ar.common.tagline)).toBeInTheDocument();
   });
 

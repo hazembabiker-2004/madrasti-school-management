@@ -2,10 +2,18 @@
  * Security headers for every response the worker returns (phase 14).
  *
  * Applied in src/server.ts around the TanStack Start handler, including
- * the normalized 500 page, so no route can forget them. Static assets
- * served by the hosting edge before the worker runs are out of scope
- * here and must carry the same headers at the edge (see
- * docs/launch-runbook.md).
+ * the normalized 500 page, so no route can forget them.
+ *
+ * Honest edge limit: on Vercel, files in public/ (sw.js, manifest,
+ * icons, favicon, robots.txt) and fingerprinted /assets/ are served
+ * by the static edge BEFORE this worker runs, so the headers below
+ * only reach them if the request is routed through the worker. The
+ * cache/noindex rules here are therefore necessary but not
+ * sufficient for static files: the same headers must be configured
+ * at the edge (vercel.json `headers`) and verified live with a real
+ * request to /sw.js and an asset URL before anyone claims static
+ * assets carry them. Until that live check exists, treat static
+ * header coverage as unproven, not done.
  *
  * CSP notes, deliberately explicit rather than aspirational:
  * - Production `script-src` has no `'unsafe-inline'`: src/server.ts
@@ -121,9 +129,44 @@ export function securityHeaders(
   // Auth and password-reset links carry codes in the URL; never leak the
   // full URL to another origin through the Referer header.
   headers.set("referrer-policy", "same-origin");
+  // Deny every powerful feature the app does not use (no camera,
+  // microphone, geolocation, payment, USB/serial/HID/Bluetooth,
+  // sensors, XR, display capture or wake lock anywhere in src/);
+  // the few same-origin-only allowances are features a same-origin
+  // page may legitimately need (fullscreen preview, clipboard copy,
+  // passkey sign-in). Unknown feature names are ignored by browsers
+  // that do not know them, so listing ahead is safe.
   headers.set(
     "permissions-policy",
-    "camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()",
+    [
+      "accelerometer=()",
+      "autoplay=()",
+      "bluetooth=()",
+      "browsing-topics=()",
+      "camera=()",
+      "clipboard-read=()",
+      "clipboard-write=(self)",
+      "display-capture=()",
+      "document-domain=()",
+      "encrypted-media=()",
+      "fullscreen=(self)",
+      "geolocation=()",
+      "gyroscope=()",
+      "hid=()",
+      "idle-detection=()",
+      "interest-cohort=()",
+      "local-fonts=()",
+      "magnetometer=()",
+      "microphone=()",
+      "midi=()",
+      "payment=()",
+      "publickey-credentials-get=(self)",
+      "screen-wake-lock=()",
+      "serial=()",
+      "sync-xhr=()",
+      "usb=()",
+      "xr-spatial-tracking=()",
+    ].join(", "),
   );
   // allow-popups keeps OAuth popup flows working while isolating the
   // browsing context group from cross-origin openers.
@@ -134,23 +177,89 @@ export function securityHeaders(
     headers.set("strict-transport-security", "max-age=31536000; includeSubDomains");
   }
 
-  // Cache posture: hashed build assets are immutable only on success.
-  // An error under /assets/ (stale chunk 404 during a deploy, a 500)
-  // must never be pinned immutable for a year, even if an upstream
-  // handler already set a cache decision, so errors override it.
-  // HTML and API responses carry per-user data and must never be
-  // stored by a shared cache.
+  const contentType = headers.get("content-type") ?? "";
+  const isHtml = contentType.includes("text/html");
+
+  // Indexing posture, fail closed: only the public marketing/legal
+  // pages may be indexed. Sign-in, setup, set-password, dashboard,
+  // org/platform screens, API responses and any future route are
+  // noindex by default, so a sensitive page cannot become
+  // search-visible by forgetting a meta tag. (robots.txt allows
+  // crawling; this header is what keeps the pages out of indexes,
+  // and it also covers responses a crawler reaches directly.)
+  if ((isHtml || url.pathname.startsWith("/api/")) && !isPublicIndexablePath(url.pathname)) {
+    headers.set("x-robots-tag", "noindex, nofollow");
+  }
+
+  // Sidebar-state cookie upgrade. The client writes `sidebar_state`
+  // from document.cookie without Secure/SameSite (src/components/ui/
+  // sidebar.tsx, outside this module's reach), and nothing reads it
+  // server-side yet. Echoing the exact true/false value back on
+  // HTML responses re-issues the same cookie with Secure (HTTPS)
+  // and SameSite=Lax, so the stored cookie gains those attributes
+  // at the next page load; a client toggle between loads rewrites
+  // it without them until then — the one-line root fix is adding
+  // the attributes at the document.cookie write. HTML only: a
+  // Set-Cookie on a publicly cacheable asset would poison shared
+  // caches, and only the two boolean values are ever echoed, so no
+  // attacker-chosen cookie value is reflected.
+  if (isHtml) {
+    const sidebarState = /(?:^|;\s*)sidebar_state=(true|false)(?:;|$)/.exec(
+      request.headers.get("cookie") ?? "",
+    )?.[1];
+    if (sidebarState) {
+      headers.append(
+        "set-cookie",
+        `sidebar_state=${sidebarState}; Path=/; Max-Age=604800; SameSite=Lax${
+          https && !dev ? "; Secure" : ""
+        }`,
+      );
+    }
+  }
+
+  // Cache posture, strictest first. An error (stale chunk 404 during
+  // a deploy, a 500) must never be pinned by any cache decision,
+  // even one an upstream handler already set, so errors override
+  // everything with no-store. The service worker is forced to
+  // revalidate on every load, overriding any handler decision: a
+  // cached sw.js would pin clients to a stale worker (and its
+  // caching rules) long after a fix ships. Everything else respects
+  // an explicit handler decision; otherwise hashed build assets are
+  // immutable only on success, un-fingerprinted static files get a
+  // day with revalidation, and HTML/API responses carry per-user
+  // data and must never be stored by a shared cache.
   if (response.status >= 400) {
     headers.set("cache-control", "no-store");
+  } else if (url.pathname === "/sw.js") {
+    headers.set("cache-control", "no-cache");
   } else if (!headers.has("cache-control")) {
-    const contentType = headers.get("content-type") ?? "";
     if (url.pathname.startsWith("/assets/") && response.ok) {
       headers.set("cache-control", "public, max-age=31536000, immutable");
-    } else if (contentType.includes("text/html") || url.pathname.startsWith("/api/")) {
+    } else if (isUnfingerprintedStaticPath(url.pathname)) {
+      headers.set("cache-control", "public, max-age=86400, stale-while-revalidate=604800");
+    } else if (isHtml || url.pathname.startsWith("/api/")) {
       headers.set("cache-control", "no-store");
     }
   }
   return headers;
+}
+
+/** Public pages that may appear in search indexes; all else is noindex. */
+const PUBLIC_INDEXABLE_PATHS = new Set(["/", "/about", "/download", "/privacy", "/developer"]);
+
+function isPublicIndexablePath(pathname: string): boolean {
+  const normalized = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  return PUBLIC_INDEXABLE_PATHS.has(normalized);
+}
+
+/** Static files without a content hash in the name (public/ output). */
+function isUnfingerprintedStaticPath(pathname: string): boolean {
+  return (
+    pathname === "/manifest.webmanifest" ||
+    pathname === "/favicon.svg" ||
+    pathname === "/robots.txt" ||
+    pathname.startsWith("/icons/")
+  );
 }
 
 /** Returns the response with security headers, preserving status and body. */

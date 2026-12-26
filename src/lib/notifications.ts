@@ -31,12 +31,40 @@ export const SEVERITY_CLASSES: Record<NotificationSeverity, string> = {
   danger: "bg-destructive/10 text-destructive",
 };
 
+/**
+ * Bidi spoofing guard (pentest3 #12). Directional control characters
+ * (embeddings, overrides, isolates, marks) let a stored name/title
+ * render as different text than it contains -- e.g. an override that
+ * visually reverses a student name, an amount or a file name in lists,
+ * notifications, print and CSV. They are stripped at display/export
+ * here and at input for org/branch/department names (org-api) and
+ * broadcasts (sanitizeBroadcastInput). Legitimate Arabic is untouched:
+ * letters, diacritics, tatweel and the joiner controls ZWJ/ZWNJ
+ * (U+200C/U+200D, needed for correct joining) are preserved.
+ */
+const BIDI_CONTROLS_RE = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\u206a-\u206f\ufeff]/g;
+
+export function stripBidiControls(value: string): string {
+  return value.replace(BIDI_CONTROLS_RE, "");
+}
+
+/**
+ * Wrap already-stripped text in a first-strong isolate for contexts
+ * that concatenate user text with surrounding UI text, so even the
+ * legitimate direction of an Arabic/Latin name cannot reorder its
+ * neighbours. Display-only: never store the wrapped form.
+ */
+export function isolateBidiText(value: string): string {
+  return `\u2068${stripBidiControls(value)}\u2069`;
+}
+
 export function notificationTitle(n: AppNotification, lang: string): string {
-  return lang === "en" ? n.title_en : n.title_ar;
+  return stripBidiControls(lang === "en" ? n.title_en : n.title_ar);
 }
 
 export function notificationBody(n: AppNotification, lang: string): string | null {
-  return lang === "en" ? n.body_en : n.body_ar;
+  const body = lang === "en" ? n.body_en : n.body_ar;
+  return body === null ? null : stripBidiControls(body);
 }
 
 export function isUnread(n: AppNotification): boolean {
@@ -79,7 +107,19 @@ export function isBroadcastDirty(input: BroadcastInput): boolean {
   return JSON.stringify(input) !== JSON.stringify(EMPTY_BROADCAST);
 }
 
-export function validateBroadcast(input: BroadcastInput): string | null {
+/** Input-side stripping: what is stored never carries bidi controls. */
+export function sanitizeBroadcastInput(input: BroadcastInput): BroadcastInput {
+  return {
+    ...input,
+    titleAr: stripBidiControls(input.titleAr),
+    titleEn: stripBidiControls(input.titleEn),
+    bodyAr: stripBidiControls(input.bodyAr),
+    bodyEn: stripBidiControls(input.bodyEn),
+  };
+}
+
+export function validateBroadcast(rawInput: BroadcastInput): string | null {
+  const input = sanitizeBroadcastInput(rawInput);
   if (input.audience === "branch" && !input.branchId) return "branchRequired";
   if (input.titleAr.trim().length < 2 || input.titleAr.trim().length > 160) return "titleAr";
   if (input.titleEn.trim().length < 2 || input.titleEn.trim().length > 160) return "titleEn";
@@ -230,7 +270,7 @@ export const SEARCH_PAGES: readonly PageEntry[] = [
 ];
 
 export function normalizeSearchText(value: string): string {
-  return value
+  return stripBidiControls(value)
     .toLowerCase()
     .replace(/[ً-ٰٟـ]/g, "")
     .replace(/[إأآٱ]/g, "ا")
@@ -266,7 +306,7 @@ export function matchPages(
     id: page.to,
     organization_id: "",
     branch_id: null,
-    title: labels.get(page.to) ?? page.to,
+    title: stripBidiControls(labels.get(page.to) ?? page.to),
     subtitle: "",
     link_path: page.to,
   }));
@@ -381,7 +421,15 @@ export function reportTotals(
 }
 
 function csvCell(value: string | number | null | undefined): string {
-  const raw = value === null || value === undefined ? "" : String(value);
+  // Bidi controls are stripped from every exported cell (pentest3 #12):
+  // in a spreadsheet they can visually reorder a name/amount, and the
+  // formula guard below must see the same text the parser will.
+  const raw =
+    value === null || value === undefined
+      ? ""
+      : typeof value === "string"
+        ? stripBidiControls(value)
+        : String(value);
   // Spreadsheet formula injection (OWASP CSV Injection cheat sheet):
   // a text cell must never open as a formula/DDE command. Triggers are
   // =, +, -, @, | and % — including after leading whitespace/control

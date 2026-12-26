@@ -20,7 +20,7 @@ vi.mock("@/lib/downloads", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/downloads")>();
   const filled = (variant: "lite" | "modern", minAndroid: string) => ({
     variant,
-    url: `https://example.invalid/madrasti-${variant}.apk`,
+    url: `https://madrasti-azure.vercel.app/downloads/madrasti-${variant}.apk`,
     sizeMiB: variant === "lite" ? 42 : 38.1,
     sha256: "a".repeat(64),
     signingCertSha256: "b".repeat(64),
@@ -49,8 +49,12 @@ describe("download page with both variants published", () => {
     const { container } = render(<Page />);
     const links = container.querySelectorAll("a[download]");
     expect(links).toHaveLength(2);
-    expect(links[0]?.getAttribute("href")).toBe("https://example.invalid/madrasti-lite.apk");
-    expect(links[1]?.getAttribute("href")).toBe("https://example.invalid/madrasti-modern.apk");
+    expect(links[0]?.getAttribute("href")).toBe(
+      "https://madrasti-azure.vercel.app/downloads/madrasti-lite.apk",
+    );
+    expect(links[1]?.getAttribute("href")).toBe(
+      "https://madrasti-azure.vercel.app/downloads/madrasti-modern.apk",
+    );
     expect(screen.queryByText("قيد التجهيز")).toBeNull();
     // Whole-number sizes keep one decimal: 42.0 MiB, never "42 MiB".
     expect(screen.getByText(/42\.0 MiB/)).toBeInTheDocument();

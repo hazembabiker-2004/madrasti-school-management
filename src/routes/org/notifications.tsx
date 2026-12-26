@@ -21,6 +21,7 @@ import {
   EMPTY_BROADCAST,
   isBroadcastDirty,
   safeInternalPath,
+  sanitizeBroadcastInput,
   validateBroadcast,
   type AppNotification,
   type BroadcastInput,
@@ -101,7 +102,7 @@ function Notifications({ orgId }: { orgId: string }) {
     onError: (error) => setFormError(t(errorKey(error))),
   });
   const broadcast = useMutation({
-    mutationFn: () => sendBroadcast(orgId, form),
+    mutationFn: () => sendBroadcast(orgId, sanitizeBroadcastInput(form)),
     onSuccess: () => {
       setNotice(t("notifications.sent"));
       setForm(EMPTY_BROADCAST);
@@ -117,7 +118,11 @@ function Notifications({ orgId }: { orgId: string }) {
   };
 
   const submitBroadcast = () => {
-    const problem = validateBroadcast(form);
+    // Strip bidi controls before validation/storage (pentest3 #12):
+    // what is stored never carries directional spoofing characters.
+    const clean = sanitizeBroadcastInput(form);
+    setForm(clean);
+    const problem = validateBroadcast(clean);
     if (problem) {
       setFormError(t(`notifications.validation.${problem}`));
       return;

@@ -12,13 +12,25 @@ import {
   useMadrastiColors,
   type MadrastiColors,
 } from "@/components/madrasti/ui";
+import {
+  CAPTCHA_REDIRECT,
+  captchaOptions,
+  captchaTokenFromRedirect,
+  captchaUrlWithState,
+  expoCaptchaState,
+  isCaptchaAttemptFresh,
+} from "@/lib/madrasti/captcha";
 import { t } from "@/lib/madrasti/i18n";
 import {
+  enqueueHeldAuthLink,
   looksLikeAuthLink,
   parseAuthLink,
+  pruneHeldAuthLinks,
+  rememberSeenAuthLink,
   SET_PASSWORD_REDIRECT,
   validateNewPassword,
   type AuthLink,
+  type HeldAuthLink,
 } from "@/lib/madrasti/logic";
 import { changePassword } from "@/lib/madrasti/password-change";
 import { useSession } from "@/lib/madrasti/session";
@@ -72,14 +84,20 @@ export default function SetPasswordScreen() {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [requested, setRequested] = useState(false);
+  // Inert unless EXPO_PUBLIC_CAPTCHA_URL is configured (pentest3 #14):
+  // the recovery request carries a Captcha token exactly like sign-in,
+  // bound to a one-time attempt state (pentest3 #9).
+  const [captcha] = useState(expoCaptchaState);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaNotice, setCaptchaNotice] = useState<"required" | "config" | null>(null);
   const [pending, setPending] = useState<PendingLink | null>(null);
   const [queuedLinks, setQueuedLinks] = useState(0);
-  const seenUrls = useRef(new Set<string>());
+  const seenUrls = useRef<string[]>([]);
   const linkQueue = useRef<Promise<void>>(Promise.resolve());
   // Mirrors of pending/waiting for the serialized queue tasks, which
   // run outside render and must see the latest confirmation state.
   const pendingRef = useRef<PendingLink | null>(null);
-  const waitingUrlsRef = useRef<string[]>([]);
+  const waitingUrlsRef = useRef<HeldAuthLink[]>([]);
   const aliveRef = useRef(true);
 
   function updatePending(next: PendingLink | null) {
@@ -131,21 +149,28 @@ export default function SetPasswordScreen() {
   // session the previous decision left behind -- never written over
   // the pending link silently.
   async function drainWaitingLinks() {
+    // Held links expire (pentest3 #15): stale credential material is
+    // dropped, never offered for confirmation after its TTL.
+    waitingUrlsRef.current = pruneHeldAuthLinks(waitingUrlsRef.current, Date.now());
+    setQueuedLinks(waitingUrlsRef.current.length);
     while (aliveRef.current && pendingRef.current === null && waitingUrlsRef.current.length > 0) {
-      const next = waitingUrlsRef.current.shift();
+      const [next, ...rest] = waitingUrlsRef.current;
+      waitingUrlsRef.current = rest;
       setQueuedLinks(waitingUrlsRef.current.length);
       if (!next) break;
-      await processLink(next);
+      await processLink(next.url);
+      waitingUrlsRef.current = pruneHeldAuthLinks(waitingUrlsRef.current, Date.now());
+      setQueuedLinks(waitingUrlsRef.current.length);
     }
   }
 
   async function handleUrl(url: string | null | undefined) {
     if (url) {
-      if (seenUrls.current.has(url)) return;
-      seenUrls.current.add(url);
+      if (seenUrls.current.includes(url)) return;
+      seenUrls.current = rememberSeenAuthLink(seenUrls.current, url);
     }
     if (pendingRef.current !== null && url && (parseAuthLink(url) || looksLikeAuthLink(url))) {
-      waitingUrlsRef.current.push(url);
+      waitingUrlsRef.current = enqueueHeldAuthLink(waitingUrlsRef.current, url, Date.now());
       setQueuedLinks(waitingUrlsRef.current.length);
       return;
     }
@@ -216,17 +241,54 @@ export default function SetPasswordScreen() {
     router.replace("/(tabs)");
   }
 
+  async function verifyCaptcha() {
+    if (captcha.kind !== "on" || busy) return;
+    setCaptchaNotice(null);
+    // Lazy imports mirror login.tsx (static imports break the bun test
+    // renderer). A fresh random state binds this attempt; without it
+    // the round-trip does not start, and a stale return is refused.
+    const WebBrowser = await import("expo-web-browser").catch(() => null);
+    const Crypto = await import("expo-crypto").catch(() => null);
+    const attempt = Crypto ? Crypto.randomUUID() : null;
+    const issuedAt = Date.now();
+    const url = attempt ? captchaUrlWithState(captcha.url, attempt) : null;
+    const result =
+      WebBrowser && url
+        ? await WebBrowser.openAuthSessionAsync(url, CAPTCHA_REDIRECT).catch(() => null)
+        : null;
+    const token =
+      result?.type === "success" && isCaptchaAttemptFresh(issuedAt, Date.now())
+        ? captchaTokenFromRedirect(result.url, attempt)
+        : null;
+    setCaptchaToken(token);
+    if (!token) setCaptchaNotice("required");
+  }
+
   async function requestReset() {
     if (busy || !emailValid) return;
+    if (captcha.kind === "invalid") {
+      setCaptchaNotice("config");
+      return;
+    }
+    if (captcha.kind === "on" && !captchaToken) {
+      setCaptchaNotice("required");
+      return;
+    }
     setBusy(true);
+    setCaptchaNotice(null);
     // Generic outcome either way: never reveal whether the email exists,
     // and never claim delivery — SMTP is an operator configuration step.
     await supabase.auth
-      .resetPasswordForEmail(email.trim(), { redirectTo: SET_PASSWORD_REDIRECT })
+      .resetPasswordForEmail(email.trim(), {
+        redirectTo: SET_PASSWORD_REDIRECT,
+        ...(captchaOptions(captchaToken) ?? {}),
+      })
       .then(
         () => undefined,
         () => undefined,
       );
+    // Captcha tokens are single-use; a retry needs a fresh check.
+    setCaptchaToken(null);
     setBusy(false);
     setRequested(true);
   }
@@ -416,6 +478,23 @@ export default function SetPasswordScreen() {
               <Text accessibilityLiveRegion="polite" style={[styles.hint, dir.align]}>
                 {t(locale, "resetRequested")}
               </Text>
+            ) : null}
+            {captcha.kind === "invalid" || captchaNotice === "config" ? (
+              <Text accessibilityRole="alert" style={[styles.warn, dir.align]}>
+                {t(locale, "captchaConfigError")}
+              </Text>
+            ) : captchaNotice === "required" ? (
+              <Text accessibilityRole="alert" style={[styles.warn, dir.align]}>
+                {t(locale, "captchaRequired")}
+              </Text>
+            ) : null}
+            {captcha.kind === "on" ? (
+              <Btn
+                label={t(locale, captchaToken ? "captchaDone" : "captchaVerify")}
+                onPress={() => void verifyCaptcha()}
+                disabled={busy || !configured || Boolean(captchaToken)}
+                tone="ghost"
+              />
             ) : null}
             <Btn
               label={busy ? t(locale, "loading") : t(locale, "resetRequest")}

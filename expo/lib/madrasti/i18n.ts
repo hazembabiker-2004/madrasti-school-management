@@ -114,6 +114,18 @@ const ar = {
   connCorrupt: "{count} عملية تالفة محفوظة على الجهاز ولم تُرسل",
   discardCorrupt: "حذف العمليات التالفة",
   discardStuck: "حذف العمليات العالقة",
+  cancel: "إلغاء",
+  confirmDiscardStuckTitle: "تأكيد حذف العمليات العالقة",
+  confirmDiscardStuckBody:
+    "ستُحذف نهائياً {count} عملية عالقة من حسابك الحالي فقط على هذا الجهاز، ولن تُرسل إلى الخادم ولا يمكن استرجاعها. عمليات المستخدمين الآخرين على هذا الجهاز لا تُمسّ. هل أنت متأكد؟",
+  confirmDiscardCorruptTitle: "تأكيد حذف العمليات التالفة",
+  confirmDiscardCorruptBody:
+    "ستُحذف نهائياً {count} عملية تالفة من حسابك الحالي فقط على هذا الجهاز، ولا يمكن استرجاعها. عمليات المستخدمين الآخرين على هذا الجهاز لا تُمسّ. هل أنت متأكد؟",
+  confirmDiscard: "نعم، احذف نهائياً",
+  confirmWipeAllTitle: "تأكيد مسح بيانات هذا الجهاز",
+  confirmWipeAllBody:
+    "تحذير: سيُمسح كل شيء على هذا الجهاز نهائياً ولا يمكن التراجع — بما في ذلك طوابير العمليات غير المُزامنة والبيانات المحفوظة لكل المستخدمين الآخرين الذين سجّلوا الدخول على هذا الجهاز، لا حسابك وحده. هل أنت متأكد؟",
+  confirmWipeAll: "نعم، امسح كل شيء وسجّل الخروج",
   archive: "أرشفة",
   delete: "حذف",
   all: "الكل",
@@ -384,6 +396,18 @@ const en: Record<MessageKey, string> = {
   connCorrupt: "{count} corrupt operation(s) kept on this device and not sent",
   discardCorrupt: "Discard corrupt operations",
   discardStuck: "Discard stuck operations",
+  cancel: "Cancel",
+  confirmDiscardStuckTitle: "Confirm discarding stuck operations",
+  confirmDiscardStuckBody:
+    "{count} stuck operation(s) from your current account only on this device will be permanently deleted, never sent to the server, and cannot be recovered. Other users' operations on this device are not touched. Are you sure?",
+  confirmDiscardCorruptTitle: "Confirm discarding corrupt operations",
+  confirmDiscardCorruptBody:
+    "{count} corrupt operation(s) from your current account only on this device will be permanently deleted and cannot be recovered. Other users' operations on this device are not touched. Are you sure?",
+  confirmDiscard: "Yes, delete permanently",
+  confirmWipeAllTitle: "Confirm erasing this device's data",
+  confirmWipeAllBody:
+    "Warning: everything on this device will be permanently erased and this cannot be undone — including the unsynced operation queues and saved data of every other user who has signed in on this device, not only your account. Are you sure?",
+  confirmWipeAll: "Yes, erase everything and sign out",
   archive: "Archive",
   delete: "Delete",
   all: "All",

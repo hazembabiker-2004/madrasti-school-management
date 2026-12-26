@@ -9,6 +9,18 @@
 // database file alone yields nothing readable, and keys keep carrying
 // user+organization scope exactly as before (PR103/PR104 unchanged).
 //
+// Erasure (pentest3-7): values are ciphertext and the device key may
+// survive a wipe (it lives in the secure store, deleted separately),
+// so deleted rows must not be recoverable from the database file or
+// its WAL. secure_delete zeroes freed content in place on every
+// DELETE/REPLACE; a debounced wal_checkpoint(TRUNCATE) discards the
+// pre-delete page images still sitting in the WAL; and when a delete
+// empties the table (wipe-all / last user's clear) an immediate
+// checkpoint + VACUUM + checkpoint rebuilds the file so no freelist
+// pages remain. Compaction is best-effort: the delete itself has
+// already committed, so a compaction failure never fails the caller,
+// and secure_delete has still zeroed the freed content.
+//
 // Migration: on first open, legacy AsyncStorage entries under the
 // offline prefix are copied in one transaction, verified by count,
 // and only then removed from AsyncStorage. If SQLite cannot open at
@@ -31,6 +43,7 @@ const MIGRATED_KEY = "__madrasti_sqlite_migrated_v1";
 const SCHEMA = `
 PRAGMA journal_mode = WAL;
 PRAGMA synchronous = FULL;
+PRAGMA secure_delete = ON;
 CREATE TABLE IF NOT EXISTS madrasti_kv (
   key TEXT PRIMARY KEY NOT NULL,
   value TEXT NOT NULL,
@@ -39,12 +52,55 @@ CREATE TABLE IF NOT EXISTS madrasti_kv (
 CREATE INDEX IF NOT EXISTS madrasti_kv_updated ON madrasti_kv (updated_at);
 `;
 
+/** Coalesce WAL checkpoints after bursts of deletes (wipe loops). */
+const CHECKPOINT_DELAY_MS = 250;
+
 export function createSqliteStore(
   openDb: () => Promise<SqliteDb>,
   legacy: KeyValueStore,
   now: () => number = Date.now,
 ): KeyValueStore {
   let ready: Promise<SqliteDb | null> | null = null;
+  let checkpointTimer: ReturnType<typeof setTimeout> | null = null;
+
+  async function checkpoint(opened: SqliteDb): Promise<void> {
+    try {
+      await opened.execAsync("PRAGMA wal_checkpoint(TRUNCATE);");
+    } catch {
+      // Best-effort erasure hygiene; see header. The next delete or
+      // the empty-table compaction retries it.
+    }
+  }
+
+  function scheduleCheckpoint(opened: SqliteDb): void {
+    if (checkpointTimer !== null) clearTimeout(checkpointTimer);
+    checkpointTimer = setTimeout(() => {
+      checkpointTimer = null;
+      void checkpoint(opened);
+    }, CHECKPOINT_DELAY_MS);
+    // Never keep a Node/Bun process (tests, tooling) alive for this.
+    (checkpointTimer as { unref?: () => void }).unref?.();
+  }
+
+  /** Wipe-all left nothing but the migration marker: rebuild the file. */
+  async function compactIfEmpty(opened: SqliteDb): Promise<void> {
+    try {
+      const row = await opened.getFirstAsync<{ n: number }>(
+        "SELECT COUNT(*) AS n FROM madrasti_kv WHERE key != ?",
+        [MIGRATED_KEY],
+      );
+      if (!row || row.n !== 0) return;
+      if (checkpointTimer !== null) {
+        clearTimeout(checkpointTimer);
+        checkpointTimer = null;
+      }
+      await checkpoint(opened);
+      await opened.execAsync("VACUUM;");
+      await checkpoint(opened);
+    } catch {
+      // Best-effort; secure_delete already zeroed the freed pages.
+    }
+  }
 
   async function migrate(db: SqliteDb): Promise<void> {
     const done = await db.getFirstAsync<{ value: string }>(
@@ -119,6 +175,10 @@ export function createSqliteStore(
       const opened = await db();
       if (!opened) return legacy.removeItem(key);
       await opened.runAsync("DELETE FROM madrasti_kv WHERE key = ?", [key]);
+      // Erasure hygiene (pentest3-7): drop pre-delete WAL frames, and
+      // rebuild the file outright when this was the last row.
+      scheduleCheckpoint(opened);
+      await compactIfEmpty(opened);
     },
     async getAllKeys() {
       const opened = await db();

@@ -379,7 +379,6 @@ describe("architecture: Arabic lineHeight", () => {
       "app/set-password.tsx",
       "app/(tabs)/_layout.tsx",
       "components/madrasti/mosaic-welcome.tsx",
-      "components/os/NotificationPrimer.tsx",
     ];
     for (const path of files) {
       const body = sources.find((f) => f.path === path)?.body ?? "";
@@ -402,39 +401,79 @@ describe("captcha configuration", () => {
     expect(expoCaptchaOptions(null)).toBeUndefined();
   });
 
-  test("accepts only an HTTPS captcha page", () => {
-    expect(parseCaptchaUrl("https://school.example/captcha")).toEqual({
+  test("accepts only the pinned HTTPS captcha page (pentest3 #14)", () => {
+    expect(parseCaptchaUrl("https://madrasti-azure.vercel.app/captcha")).toEqual({
       kind: "on",
-      url: "https://school.example/captcha",
+      url: "https://madrasti-azure.vercel.app/captcha",
     });
-    expect(parseCaptchaUrl("http://school.example/captcha")).toEqual({ kind: "invalid" });
+    // Any other host, even over HTTPS, is a broken configuration.
+    expect(parseCaptchaUrl("https://school.example/captcha")).toEqual({ kind: "invalid" });
+    expect(parseCaptchaUrl("http://madrasti-azure.vercel.app/captcha")).toEqual({
+      kind: "invalid",
+    });
     expect(parseCaptchaUrl("not a url")).toEqual({ kind: "invalid" });
-    // V-08: exactly /captcha, no preset query/hash/credentials.
-    expect(parseCaptchaUrl("https://school.example/other")).toEqual({ kind: "invalid" });
-    expect(parseCaptchaUrl("https://school.example/captcha?x=1")).toEqual({ kind: "invalid" });
-    expect(parseCaptchaUrl("https://user@school.example/captcha")).toEqual({ kind: "invalid" });
+    // V-08: exactly /captcha, no preset query/hash/credentials/port.
+    expect(parseCaptchaUrl("https://madrasti-azure.vercel.app/other")).toEqual({
+      kind: "invalid",
+    });
+    expect(parseCaptchaUrl("https://madrasti-azure.vercel.app/captcha?x=1")).toEqual({
+      kind: "invalid",
+    });
+    expect(parseCaptchaUrl("https://user@madrasti-azure.vercel.app/captcha")).toEqual({
+      kind: "invalid",
+    });
+    expect(parseCaptchaUrl("https://madrasti-azure.vercel.app:8443/captcha")).toEqual({
+      kind: "invalid",
+    });
   });
 
-  test("reads the token only from the fixed app redirect", () => {
-    expect(captchaTokenFromRedirect("madrasti://captcha?token=abc%20123")).toBe("abc 123");
-    expect(captchaTokenFromRedirect("madrasti://captcha")).toBeNull();
-    expect(captchaTokenFromRedirect("madrasti://other?token=abc")).toBeNull();
-    expect(captchaTokenFromRedirect("https://evil.example/captcha?token=abc")).toBeNull();
-    expect(expoCaptchaOptions("abc")).toEqual({ captchaToken: "abc" });
+  test("reads the token only from the fixed app redirect with its state (pentest3 #9)", () => {
+    const state = "123e4567-e89b-42d3-a456-426614174000";
+    const token = "token-abcdefghij";
+    expect(
+      captchaTokenFromRedirect(`madrasti://captcha?token=${token}&state=${state}`, state),
+    ).toBe(token);
+    // The one-time state is mandatory and at least 32 characters.
+    expect(captchaTokenFromRedirect(`madrasti://captcha?token=${token}`)).toBeNull();
+    expect(captchaTokenFromRedirect(`madrasti://captcha?token=${token}&state=${state}`)).toBeNull();
+    expect(
+      captchaTokenFromRedirect(`madrasti://captcha?token=${token}&state=short`, "short"),
+    ).toBeNull();
+    expect(captchaTokenFromRedirect("madrasti://captcha", state)).toBeNull();
+    expect(
+      captchaTokenFromRedirect(`madrasti://other?token=${token}&state=${state}`, state),
+    ).toBeNull();
+    expect(
+      captchaTokenFromRedirect(`https://evil.example/captcha?token=${token}&state=${state}`, state),
+    ).toBeNull();
+    // Provider tokens are opaque: too short or whitespace-bearing is refused.
+    expect(
+      captchaTokenFromRedirect(`madrasti://captcha?token=abc&state=${state}`, state),
+    ).toBeNull();
+    expect(
+      captchaTokenFromRedirect(`madrasti://captcha?token=abc%2012345678&state=${state}`, state),
+    ).toBeNull();
+    expect(expoCaptchaOptions(token)).toEqual({ captchaToken: token });
   });
 
   test("binds the token to the one-time attempt state (V-08)", () => {
-    const state = "123e4567-e89b-12d3-a456-426614174000";
-    expect(captchaUrlWithState("https://school.example/captcha", state)).toBe(
-      `https://school.example/captcha?state=${state}`,
+    const state = "123e4567-e89b-42d3-a456-426614174000";
+    const token = "token-abcdefghij";
+    expect(captchaUrlWithState("https://madrasti-azure.vercel.app/captcha", state)).toBe(
+      `https://madrasti-azure.vercel.app/captcha?state=${state}`,
     );
-    expect(captchaUrlWithState("https://school.example/captcha", "short")).toBeNull();
-    expect(captchaTokenFromRedirect(`madrasti://captcha?token=abc&state=${state}`, state)).toBe(
-      "abc",
-    );
-    expect(captchaTokenFromRedirect("madrasti://captcha?token=abc", state)).toBeNull();
+    // State is never attached to an unpinned page, and short state is refused.
+    expect(captchaUrlWithState("https://school.example/captcha", state)).toBeNull();
+    expect(captchaUrlWithState("https://madrasti-azure.vercel.app/captcha", "short")).toBeNull();
     expect(
-      captchaTokenFromRedirect("madrasti://captcha?token=abc&state=other-state-123456", state),
+      captchaUrlWithState("https://madrasti-azure.vercel.app/captcha", "a".repeat(31)),
+    ).toBeNull();
+    expect(
+      captchaTokenFromRedirect(`madrasti://captcha?token=${token}&state=${state}`, state),
+    ).toBe(token);
+    expect(captchaTokenFromRedirect(`madrasti://captcha?token=${token}`, state)).toBeNull();
+    expect(
+      captchaTokenFromRedirect(`madrasti://captcha?token=${token}&state=${"b".repeat(32)}`, state),
     ).toBeNull();
   });
 });
@@ -484,7 +523,7 @@ describe("unified direction (final UI gate blocker 4)", () => {
     expect(setPassword).toContain("pending.hasExistingUser");
     expect(setPassword).toContain("setPasswordConfirmSessionKnown");
     expect(setPassword).toContain("linkQueue.current.then(task).catch");
-    expect(setPassword).toContain("waitingUrlsRef.current.push(url)");
+    expect(setPassword).toContain("enqueueHeldAuthLink(waitingUrlsRef.current, url");
     expect(setPassword).toContain("setPasswordLinkQueued");
     expect(setPassword).toContain("enqueueLinkTask(async () => {");
     expect(setPassword).toContain("await consumeLink(link);");

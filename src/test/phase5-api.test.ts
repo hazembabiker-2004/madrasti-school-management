@@ -72,6 +72,13 @@ const mock = vi.hoisted(() => {
   return { state, bucket, reset };
 });
 
+// uploadLogo re-encodes at the write boundary (pentest3 #11); the
+// fixture PNG head is not a decodable image, so the canvas round-trip
+// is mocked to identity here and covered for real in pentest3-keys.
+vi.mock("@/lib/org-api", () => ({
+  reencodeLogoFile: async (file: File) => file,
+}));
+
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
     storage: { from: () => mock.bucket },

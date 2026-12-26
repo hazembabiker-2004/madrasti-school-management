@@ -4,6 +4,23 @@
  * were superseded by phase 12, so they are deliberately not reintroduced).
  */
 
+import { isolateBidiText, stripBidiControls } from "@/lib/notifications";
+
+/**
+ * Bidi-safe print text (pentest3 #12): stored names/titles must render
+ * on paper exactly as they read. Standalone lines are stripped of
+ * directional controls; values concatenated into a surrounding line
+ * (letterhead meta, issuer) are additionally isolate-wrapped so their
+ * legitimate direction cannot reorder neighbours. Display-only.
+ */
+export function safePrintText(value: string): string {
+  return stripBidiControls(value);
+}
+
+export function safePrintValue(value: string): string {
+  return isolateBidiText(value);
+}
+
 export interface DistributionBucket {
   label: string;
   count: number;

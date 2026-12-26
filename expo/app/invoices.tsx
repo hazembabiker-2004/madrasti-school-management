@@ -1,4 +1,5 @@
 import { Redirect } from "expo-router";
+import { useEffect } from "react";
 import { Text, View } from "react-native";
 
 import {
@@ -9,7 +10,7 @@ import {
   useMadrastiColors,
   useMadrastiStyles,
 } from "@/components/madrasti/ui";
-import { fetchInvoices, fetchStudentNames } from "@/lib/madrasti/api";
+import { fetchInvoices, fetchStudentNames, purgeRestrictedScreenCache } from "@/lib/madrasti/api";
 import { t, type MessageKey } from "@/lib/madrasti/i18n";
 import { formatMoney, invoiceTotals, isOverdue, todayIso } from "@/lib/madrasti/logic";
 import { useSession } from "@/lib/madrasti/session";
@@ -24,17 +25,23 @@ const STATUS_KEYS: Record<string, MessageKey> = {
 };
 
 export default function InvoicesScreen() {
-  const { ready, session, org, locale, canAllWithoutDeny, perms } = useSession();
+  const { ready, session, org, locale, can, canAllWithoutDeny, perms } = useSession();
   const dir = rtl(locale);
   const colors = useMadrastiColors();
   const styles = useMadrastiStyles();
   const orgId = org?.organization_id ?? "";
   const today = todayIso();
 
-  // The invoice list is organization-wide: only an org-wide grant
-  // with no branch deny may fetch or render it. A branch-scoped
-  // finance holder is refused this surface instead of seeing every
-  // branch's invoices.
+  // Pentest3-5: permission gate BEFORE any fetch. fetchInvoices /
+  // fetchStudentNames write the encrypted offline cache, so a denied
+  // user must never trigger them: no fetch, no cached copy left
+  // behind by the denied screen. Losing the permission mid-session
+  // also re-runs the loader (deps) and clears the in-memory data.
+  // The invoice list is organization-wide, so the gate is stricter
+  // than holding finance.view somewhere: only an org-wide grant with
+  // no branch deny may fetch or render it. A branch-scoped finance
+  // holder is refused this surface instead of seeing every branch's
+  // invoices (and the purge below then removes any cached copy).
   const allowed = canAllWithoutDeny("finance.view");
   const state = useAsync(async () => {
     if (!orgId || !allowed) return null;
@@ -45,6 +52,21 @@ export default function InvoicesScreen() {
     );
     return { invoices, names };
   }, [orgId, allowed, perms]);
+
+  // Student names are shared by invoices/results/attendance: they are
+  // purged only when no permission that may show them remains.
+  const namesOrphaned =
+    !can("finance.view") &&
+    !can("grades.view") &&
+    !can("attendance.view") &&
+    !can("attendance.record");
+  // Denied (never permitted, or revoked mid-session): purge this
+  // screen's cached reads so they do not outlive the permission.
+  useEffect(() => {
+    if (!allowed && orgId) {
+      void purgeRestrictedScreenCache(orgId, "invoices", { studentNames: namesOrphaned });
+    }
+  }, [allowed, orgId, namesOrphaned]);
 
   // Deep-linked while signed out: go to login, fetch nothing.
   if (ready && !session) return <Redirect href="/login" />;

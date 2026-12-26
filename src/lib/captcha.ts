@@ -52,6 +52,33 @@ export function captchaOptions(token: string | null): { captchaToken: string } |
   return token ? { captchaToken: token } : undefined;
 }
 
+/**
+ * One-time state binding the mobile Captcha round-trip (pentest3 #9).
+ * The Expo app generates a random UUID per attempt and now refuses any
+ * madrasti://captcha redirect that does not echo it exactly, because
+ * the custom scheme is unverified -- any installed app can claim it.
+ * The /captcha page must therefore echo a well-formed state and must
+ * never redirect a token without one; captchaRedirectUrl is the single
+ * builder for that return URL (null = do not redirect). A verified
+ * HTTPS App Link return would remove the scheme-claim risk entirely,
+ * but needs domain association files and a store build: an operator
+ * step, not something this page can assume.
+ */
+export const CAPTCHA_STATE_RE = /^[A-Za-z0-9_-]{32,64}$/;
+
+export function isValidCaptchaState(state: string | null | undefined): state is string {
+  return typeof state === "string" && CAPTCHA_STATE_RE.test(state);
+}
+
+export function captchaRedirectUrl(token: string, state: string | null | undefined): string | null {
+  if (!isValidCaptchaState(state)) return null;
+  // eslint-disable-next-line no-control-regex -- control characters are the point
+  if (token.length < 10 || token.length > 4096 || /[\s\u0000-\u001f\u007f]/.test(token)) {
+    return null;
+  }
+  return `madrasti://captcha?token=${encodeURIComponent(token)}&state=${encodeURIComponent(state)}`;
+}
+
 const SCRIPT_URL: Record<CaptchaProvider, string> = {
   hcaptcha: "https://js.hcaptcha.com/1/api.js?render=explicit",
   turnstile: "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit",

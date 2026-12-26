@@ -68,7 +68,27 @@ describe("dead scaffolding stays removed", () => {
 
 describe("no privileged or vendor auth surface in web src", () => {
   it("no service-role key or admin client anywhere in src", () => {
-    expect(offenders(/service_role|SERVICE_ROLE|supabaseAdmin/)).toEqual([]);
+    // Narrow documented exception (pentest3 #8): the public-key guard
+    // itself must name the role it rejects, in its comments and error
+    // message, and its test must fabricate a JWT carrying that role.
+    // Only those two files may contain the literal `service_role`;
+    // SERVICE_ROLE / supabaseAdmin stay banned everywhere, exempt
+    // files included, and the ban covers all remaining src files.
+    const guardFiles = new Set([
+      "src/integrations/supabase/client.ts",
+      "src/test/pentest3-keys.test.ts",
+    ]);
+    expect(offenders(/SERVICE_ROLE|supabaseAdmin/)).toEqual([]);
+    expect(
+      offenders(
+        /service_role/,
+        scanned.filter((file) => !guardFiles.has(file.path)),
+      ),
+    ).toEqual([]);
+    // The pinned exceptions must still exist, so the list cannot go stale.
+    for (const path of guardFiles) {
+      expect(existsSync(join(root, path)), path).toBe(true);
+    }
   });
 
   it("no @lovable.dev dependency used in src", () => {

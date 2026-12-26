@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 
 import { BrandMark } from "@/components/app/Brand";
 import { Button } from "@/components/ui/button";
+import { safePrintText, safePrintValue } from "@/lib/report";
 import { cn } from "@/lib/utils";
 
 /**
@@ -62,9 +63,9 @@ export function PrintHeader({
   const { t } = useTranslation();
   const printedAt = usePrintedAt();
   const meta = [
-    organization ? `${t("states.organization")}: ${organization}` : null,
-    branch ? `${t("states.branch")}: ${branch}` : null,
-    scope ? `${t("states.scope")}: ${scope}` : null,
+    organization ? `${t("states.organization")}: ${safePrintValue(organization)}` : null,
+    branch ? `${t("states.branch")}: ${safePrintValue(branch)}` : null,
+    scope ? `${t("states.scope")}: ${safePrintValue(scope)}` : null,
   ].filter((part): part is string => Boolean(part));
   return (
     <div
@@ -76,8 +77,10 @@ export function PrintHeader({
     >
       <BrandMark className="size-11 shrink-0" />
       <div className="min-w-0">
-        <p className="text-lg font-bold leading-7">{title}</p>
-        {subtitle ? <p className="text-sm text-muted-foreground">{subtitle}</p> : null}
+        <p className="text-lg font-bold leading-7">{safePrintText(title)}</p>
+        {subtitle ? (
+          <p className="text-sm text-muted-foreground">{safePrintText(subtitle)}</p>
+        ) : null}
         {meta.length > 0 ? (
           <p className="mt-1 text-sm font-medium leading-6">{meta.join(" · ")}</p>
         ) : null}
@@ -86,7 +89,7 @@ export function PrintHeader({
         <span className="block font-semibold text-foreground">{t("common.appName")}</span>
         <span className="block">{t("states.printedOn", { date: printedAt })}</span>
         {issuedBy ? (
-          <span className="block">{t("states.issuedBy", { name: issuedBy })}</span>
+          <span className="block">{t("states.issuedBy", { name: safePrintValue(issuedBy) })}</span>
         ) : null}
       </p>
     </div>
@@ -116,9 +119,9 @@ export function PrintFooter({
         className,
       )}
     >
-      <p className="print:block">{text ?? t("common.tagline")}</p>
+      <p className="print:block">{text ? safePrintText(text) : t("common.tagline")}</p>
       <p>
-        {issuedBy ? `${t("states.issuedBy", { name: issuedBy })} · ` : ""}
+        {issuedBy ? `${t("states.issuedBy", { name: safePrintValue(issuedBy) })} · ` : ""}
         {t("states.printedOn", { date: printedAt })}
       </p>
     </div>

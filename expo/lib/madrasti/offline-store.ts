@@ -19,6 +19,7 @@
 
 import {
   createOfflineCache,
+  encodeSegment,
   isNetworkError,
   NO_ORG,
   ScopeChangedError,
@@ -236,11 +237,10 @@ export async function clearOfflineCacheForUser(userId: string): Promise<void> {
  * Wipe-all sign-out (explicit user choice, e.g. shared/lost device):
  * delete every offline key on the device -- all users' cached reads,
  * queued writes and quarantine -- not only the current user's cache.
- * Per-user keyrings stay in the secure store (SecureStore cannot be
- * enumerated, and they also seal other users' queues), so this is a
- * ciphertext wipe, not crypto-shredding. Without key enumeration of
- * the data store this cannot prove completeness, so it reports
- * whether enumeration was available.
+ * The session layer deletes the key material afterwards ONLY when
+ * this reports true (pentest3-7 crypto-shredding): without key
+ * enumeration, or if any deletion fails, completeness is unproven
+ * and surviving ciphertext must keep its keys.
  */
 export async function wipeAllOfflineData(): Promise<boolean> {
   generation += 1;
@@ -251,10 +251,16 @@ export async function wipeAllOfflineData(): Promise<boolean> {
   if (!store.getAllKeys) return false;
   const keys = await store.getAllKeys().catch(() => null);
   if (!keys) return false;
+  let complete = true;
   for (const key of keys) {
-    if (key.startsWith("madrasti.offline.v1.")) await store.removeItem(key).catch(() => undefined);
+    if (!key.startsWith("madrasti.offline.v1.")) continue;
+    try {
+      await store.removeItem(key);
+    } catch {
+      complete = false;
+    }
   }
-  return true;
+  return complete;
 }
 
 /**
@@ -278,6 +284,68 @@ export async function purgeRemovedOrgCache(
     }
   }
   return purged;
+}
+
+/**
+ * Pentest3-5 follow-up: purge specific cached reads of the CURRENT
+ * user+organization only — e.g. a restricted screen's entries after
+ * its permission was revoked, so data cached while permitted does not
+ * outlive the permission on the device. Exact names plus name
+ * prefixes (parameterized entries like `results:<section>:<term>`,
+ * discovered by enumerating this scope's own cache keys; without key
+ * enumeration only the exact names can be found and removed — the
+ * app's stores both enumerate). Quarantined `.corrupt` siblings of a
+ * purged entry go too: they hold the same payload bytes.
+ *
+ * Safety bounds: a stale screen naming another organization purges
+ * nothing; other users'/organizations' keys are never matched (the
+ * scope prefix embeds both ids, encoded); queue keys live under a
+ * different prefix and are never touched, so queued writes survive.
+ * Bumping the generation first means a fetch that started while the
+ * permission still held cannot re-cache its result after the purge.
+ * Returns how many entries actually existed and were removed.
+ */
+export async function purgeCachedEntries(
+  orgId: string,
+  exactNames: readonly string[],
+  namePrefixes: readonly string[],
+): Promise<number> {
+  const scope = state.scope;
+  if (!scope || scope.orgId !== orgId || sealedUsers.has(scope.userId)) return 0;
+  generation += 1;
+  // Cache key shape owned by offline-core's createOfflineCache.
+  const scopePrefix = `madrasti.offline.v1.cache.${encodeSegment(scope.userId)}.${encodeSegment(scope.orgId)}.`;
+  const names = new Set(exactNames);
+  if (namePrefixes.length > 0 && store.getAllKeys) {
+    const keys = (await store.getAllKeys().catch(() => null)) ?? [];
+    for (const key of keys) {
+      if (!key.startsWith(scopePrefix)) continue;
+      let segment = key.slice(scopePrefix.length);
+      if (segment === "__index") continue;
+      if (segment.endsWith(".corrupt.at")) segment = segment.slice(0, -".corrupt.at".length);
+      else if (segment.endsWith(".corrupt")) segment = segment.slice(0, -".corrupt".length);
+      let name: string;
+      try {
+        name = decodeURIComponent(segment);
+      } catch {
+        continue;
+      }
+      if (namePrefixes.some((prefix) => name.startsWith(prefix))) names.add(name);
+    }
+  }
+  let removed = 0;
+  for (const name of names) {
+    const entryKey = `${scopePrefix}${encodeSegment(name)}`;
+    const existed =
+      (await store.getItem(entryKey).catch(() => null)) !== null ||
+      (await store.getItem(`${entryKey}.corrupt`).catch(() => null)) !== null;
+    // cache.remove also drops the name from the scope index.
+    await cache.remove(scope, name).catch(() => undefined);
+    await store.removeItem(`${entryKey}.corrupt`).catch(() => undefined);
+    await store.removeItem(`${entryKey}.corrupt.at`).catch(() => undefined);
+    if (existed) removed += 1;
+  }
+  return removed;
 }
 
 /** Let api.ts drop its in-memory register keys when a user is wiped. */

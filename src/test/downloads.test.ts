@@ -10,7 +10,7 @@ import {
 
 const filled: AndroidDownload = {
   variant: "lite",
-  url: "https://example.invalid/madrasti-lite.apk",
+  url: "https://madrasti-azure.vercel.app/downloads/madrasti-lite.apk",
   sizeMiB: 42.5,
   sha256: "a".repeat(64),
   signingCertSha256: "b".repeat(64),
@@ -79,7 +79,7 @@ describe("areDownloadsPublishable simultaneous-publication guard", () => {
   const modernFilled: AndroidDownload = {
     ...filled,
     variant: "modern",
-    url: "https://example.invalid/madrasti-modern.apk",
+    url: "https://madrasti-azure.vercel.app/downloads/madrasti-modern.apk",
     minAndroid: "11",
   };
   const unpublished: AndroidDownload = {

@@ -255,6 +255,39 @@ describe("createEncryptedStore", () => {
     expect(backing.data.has(keyringNameFor("user-1"))).toBe(true);
     expect(keyringReads).toBeLessThanOrEqual(3);
   });
+
+  test("pentest3-7: wipe-all key deletion + resetKey, same-process write survives restart", async () => {
+    const inner = memoryStore();
+    const keyStore = memoryStore();
+    const random = counterRandom();
+    const deps = { keyStore, randomBytes: random };
+    const store = createEncryptedStore(inner, deps);
+    await store.setItem(QUEUE_KEY, QUEUE_JSON);
+    const firstKeyring = keyStore.data.get(keyringNameFor("user-1"));
+    expect(firstKeyring).toBeDefined();
+    expect(keyStore.data.has(migrationMarkerNameFor("user-1"))).toBe(true);
+
+    // Wipe-all: data gone, stored keyring + marker + legacy key
+    // deleted, memoized key material reset. The marker must go with
+    // the keyring, or fresh keyring generation would be refused.
+    inner.data.clear();
+    await keyStore.removeItem(keyringNameFor("user-1"));
+    await keyStore.removeItem(migrationMarkerNameFor("user-1"));
+    await keyStore.removeItem(OFFLINE_ENCRYPTION_KEY_NAME);
+    store.resetKey();
+
+    // First write after the wipe, same process: must seal under a
+    // fresh keyring that is persisted, not the deleted in-memory one.
+    await store.setItem(QUEUE_KEY, QUEUE_JSON);
+    const secondKeyring = keyStore.data.get(keyringNameFor("user-1"));
+    expect(secondKeyring).toBeDefined();
+    expect(secondKeyring).not.toBe(firstKeyring);
+    expect(keyStore.data.has(migrationMarkerNameFor("user-1"))).toBe(true);
+
+    // "Restart": a brand-new store over the same backends reads it back.
+    const restarted = createEncryptedStore(inner, deps);
+    expect(await restarted.getItem(QUEUE_KEY)).toBe(QUEUE_JSON);
+  });
 });
 
 describe("loadOrCreateEncryptionKey", () => {

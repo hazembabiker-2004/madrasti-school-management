@@ -5,7 +5,7 @@
 // offline work is hidden: pending counts and failures stay visible
 // until they resolve.
 
-import { useMemo, useSyncExternalStore } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -37,6 +37,11 @@ export function OfflineBanner({ locale }: { locale: Locale }) {
   // warn-only, never blocks anything, silent when "ok". Signals are
   // fixed for the session, so this is computed once.
   const integrity = useMemo(() => currentIntegrity(), []);
+  // Discarding stuck/corrupt operations is irreversible, so it is never
+  // one tap: the first press only arms this explicit confirmation, the
+  // second (separate) press executes. Discard is scoped to the current
+  // account's queue only; the confirmation text says so.
+  const [confirmDiscard, setConfirmDiscard] = useState<"rested" | "corrupt" | null>(null);
 
   const dotColor = offline.syncing
     ? colors.brass
@@ -161,7 +166,7 @@ export function OfflineBanner({ locale }: { locale: Locale }) {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t(locale, "discardStuck")}
-            onPress={() => void discardOfflineRested()}
+            onPress={() => setConfirmDiscard("rested")}
             style={{ minHeight: 44, justifyContent: "center" }}
           >
             <Text
@@ -195,7 +200,7 @@ export function OfflineBanner({ locale }: { locale: Locale }) {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t(locale, "discardCorrupt")}
-            onPress={() => void discardOfflineCorrupt()}
+            onPress={() => setConfirmDiscard("corrupt")}
             style={{ minHeight: 44, justifyContent: "center" }}
           >
             <Text
@@ -210,6 +215,85 @@ export function OfflineBanner({ locale }: { locale: Locale }) {
               {t(locale, "discardCorrupt")}
             </Text>
           </Pressable>
+        </View>
+      ) : null}
+      {confirmDiscard !== null ? (
+        <View accessibilityRole="alert" style={{ gap: 4 }}>
+          <Text
+            style={{
+              color: colors.stamp,
+              fontSize: 13,
+              lineHeight: 20,
+              fontFamily: fontFamily.bold,
+              ...dir.align,
+            }}
+          >
+            {t(
+              locale,
+              confirmDiscard === "rested"
+                ? "confirmDiscardStuckTitle"
+                : "confirmDiscardCorruptTitle",
+            )}
+          </Text>
+          <Text
+            style={{
+              color: colors.muted,
+              fontSize: 13,
+              lineHeight: 20,
+              fontFamily: fontFamily.regular,
+              ...dir.align,
+            }}
+          >
+            {t(
+              locale,
+              confirmDiscard === "rested" ? "confirmDiscardStuckBody" : "confirmDiscardCorruptBody",
+            ).replace(
+              "{count}",
+              formatNumber(confirmDiscard === "rested" ? offline.failed : offline.corrupt, locale),
+            )}
+          </Text>
+          <View style={[dir.row, { alignItems: "center", gap: 16, flexWrap: "wrap" }]}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t(locale, "confirmDiscard")}
+              onPress={() => {
+                const kind = confirmDiscard;
+                setConfirmDiscard(null);
+                void (kind === "rested" ? discardOfflineRested() : discardOfflineCorrupt());
+              }}
+              style={{ minHeight: 44, justifyContent: "center" }}
+            >
+              <Text
+                style={{
+                  color: colors.stamp,
+                  fontSize: 13,
+                  lineHeight: 20,
+                  fontFamily: fontFamily.bold,
+                  ...dir.align,
+                }}
+              >
+                {t(locale, "confirmDiscard")}
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t(locale, "cancel")}
+              onPress={() => setConfirmDiscard(null)}
+              style={{ minHeight: 44, justifyContent: "center" }}
+            >
+              <Text
+                style={{
+                  color: colors.muted,
+                  fontSize: 13,
+                  lineHeight: 20,
+                  fontFamily: fontFamily.regular,
+                  ...dir.align,
+                }}
+              >
+                {t(locale, "cancel")}
+              </Text>
+            </Pressable>
+          </View>
         </View>
       ) : null}
     </View>

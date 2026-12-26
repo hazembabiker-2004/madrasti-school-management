@@ -8,6 +8,7 @@ import {
   fetchStudentNames,
   fetchSubjects,
   fetchTerms,
+  purgeRestrictedScreenCache,
 } from "@/lib/madrasti/api";
 import { t } from "@/lib/madrasti/i18n";
 import { averagePercent, competitiveRanks, formatNumber, gradeBand } from "@/lib/madrasti/logic";
@@ -28,8 +29,11 @@ export default function ResultsScreen() {
     setSectionId("");
   }, [orgId]);
 
-  // Gate before fetching; sections are branch-filtered so results are
-  // only ever requested for a branch the user may view.
+  // Pentest3-5: permission gate BEFORE any fetch (see invoices.tsx):
+  // every fetch writes the offline cache, so nothing may load until
+  // grades.view is proven. Sections are then branch-filtered so
+  // results are only ever requested for a branch the user may view,
+  // and student names load only for the students in those results.
   const allowed = can("grades.view");
   const base = useAsync(async () => {
     if (!orgId || !allowed) return null;
@@ -48,7 +52,7 @@ export default function ResultsScreen() {
   const term = base.data?.terms.find((row) => row.status === "active") ?? base.data?.terms[0];
   const sectionAllowed = (base.data?.sections ?? []).some((section) => section.id === sectionId);
   const results = useAsync(async () => {
-    if (!orgId || !sectionId || !term || !sectionAllowed) {
+    if (!allowed || !orgId || !sectionId || !term || !sectionAllowed) {
       return { rows: [], names: new Map<string, string>() };
     }
     const rows = await fetchResults(orgId, sectionId, term.id);
@@ -58,9 +62,23 @@ export default function ResultsScreen() {
       rows.map((row) => row.student_id),
     );
     return { rows, names };
-  }, [orgId, sectionId, term?.id ?? "", sectionAllowed]);
+  }, [allowed, orgId, sectionId, term?.id ?? "", sectionAllowed]);
 
-  if (!can("grades.view")) {
+  // Student names are shared by invoices/results/attendance: they are
+  // purged only when no permission that may show them remains.
+  const namesOrphaned =
+    !can("finance.view") &&
+    !can("grades.view") &&
+    !can("attendance.view") &&
+    !can("attendance.record");
+  // Denied: purge cached results (see invoices.tsx).
+  useEffect(() => {
+    if (!allowed && orgId) {
+      void purgeRestrictedScreenCache(orgId, "results", { studentNames: namesOrphaned });
+    }
+  }, [allowed, orgId, namesOrphaned]);
+
+  if (!allowed) {
     return (
       <Screen locale={locale} title={t(locale, "results")}>
         <StateView locale={locale} kind="denied" />

@@ -3,6 +3,7 @@ import { queryOptions } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 import type { BranchInput, DepartmentInput, OrgProfileInput, OrgSettingsInput } from "@/lib/org";
+import { stripBidiControls } from "@/lib/notifications";
 import { offlineRead, READ_TTL_MS } from "@/lib/offline";
 import { fetchAllRows } from "@/lib/pagination";
 import { unwrap } from "@/lib/session";
@@ -121,7 +122,11 @@ export function departmentsOptions(orgId: string) {
   });
 }
 
-const orNull = (value: string) => value.trim() || null;
+// Bidi controls never reach storage in names/addresses (pentest3 #12):
+// a stored override would visually reorder the name everywhere it is
+// shown, printed or exported. Legitimate Arabic joining is preserved.
+const orNull = (value: string) => stripBidiControls(value).trim() || null;
+const cleanName = (value: string) => stripBidiControls(value).trim();
 
 /** Only the columns the authenticated grant allows updating. */
 export async function updateOrganization(orgId: string, input: OrgProfileInput) {
@@ -129,7 +134,7 @@ export async function updateOrganization(orgId: string, input: OrgProfileInput) 
     await supabase
       .from("organizations")
       .update({
-        name: input.name.trim(),
+        name: cleanName(input.name),
         name_en: orNull(input.nameEn),
         country_code: input.country.trim().toUpperCase(),
         currency_code: input.currency.trim().toUpperCase(),
@@ -162,7 +167,7 @@ export async function updateOrganizationSettings(orgId: string, input: OrgSettin
 
 function branchValues(input: BranchInput) {
   return {
-    name: input.name.trim(),
+    name: cleanName(input.name),
     code: input.code.trim().toUpperCase(),
     address: orNull(input.address),
     phone: orNull(input.phone),
@@ -195,7 +200,7 @@ export async function updateBranch(orgId: string, branchId: string, input: Branc
 
 function departmentValues(input: DepartmentInput) {
   return {
-    name: input.name.trim(),
+    name: cleanName(input.name),
     code: input.code.trim().toUpperCase(),
     branch_id: input.branchId || null,
     status: input.status,
@@ -226,4 +231,94 @@ export async function updateDepartment(
       .select(DEPARTMENT_COLUMNS),
   ) as Department[];
   return expectRow(rows);
+}
+
+/**
+ * Logo re-encoding (pentest3 #11). The uploaded file used to be stored
+ * byte-for-byte, so EXIF location/device metadata and any payload
+ * appended after the image data were preserved in storage and served
+ * back through signed URLs. The logo is now decoded and re-encoded
+ * from pixels before upload: metadata, appended payloads and extra
+ * frames cannot survive, EXIF orientation is baked into the pixels,
+ * and dimensions are capped. Output is PNG (transparency preserved),
+ * falling back to WebP, then to a smaller canvas, only if PNG would
+ * exceed the storage size limit. A file that does not decode as an
+ * image is refused -- the original bytes are never uploaded as a
+ * fallback.
+ */
+const LOGO_MAX_DIMENSION = 1024;
+const LOGO_MAX_BYTES = 2 * 1024 * 1024;
+
+async function decodeLogo(
+  file: File,
+): Promise<{ source: CanvasImageSource; width: number; height: number; close: () => void }> {
+  if (typeof createImageBitmap === "function") {
+    const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+    return {
+      source: bitmap,
+      width: bitmap.width,
+      height: bitmap.height,
+      close: () => bitmap.close(),
+    };
+  }
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    await new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve();
+      image.onerror = () => reject(new Error("LOGO_DECODE_FAILED"));
+      image.src = url;
+    });
+    return {
+      source: image,
+      width: image.naturalWidth,
+      height: image.naturalHeight,
+      close: () => URL.revokeObjectURL(url),
+    };
+  } catch (error) {
+    URL.revokeObjectURL(url);
+    throw error;
+  }
+}
+
+function canvasBlob(
+  canvas: HTMLCanvasElement,
+  type: string,
+  quality?: number,
+): Promise<Blob | null> {
+  return new Promise((resolve) => canvas.toBlob(resolve, type, quality));
+}
+
+export async function reencodeLogoFile(file: File): Promise<File> {
+  let decoded: Awaited<ReturnType<typeof decodeLogo>>;
+  try {
+    decoded = await decodeLogo(file);
+  } catch {
+    throw new Error("LOGO_TYPE_INVALID");
+  }
+  try {
+    if (decoded.width <= 0 || decoded.height <= 0) throw new Error("LOGO_TYPE_INVALID");
+    for (const maxDimension of [LOGO_MAX_DIMENSION, 512]) {
+      const scale = Math.min(1, maxDimension / Math.max(decoded.width, decoded.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(decoded.width * scale));
+      canvas.height = Math.max(1, Math.round(decoded.height * scale));
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("LOGO_TYPE_INVALID");
+      context.drawImage(decoded.source, 0, 0, canvas.width, canvas.height);
+      for (const [type, quality] of [
+        ["image/png", undefined],
+        ["image/webp", 0.92],
+      ] as const) {
+        const blob = await canvasBlob(canvas, type, quality);
+        if (blob && blob.size > 0 && blob.size <= LOGO_MAX_BYTES && blob.type === type) {
+          const extension = type === "image/png" ? "png" : "webp";
+          return new File([blob], `logo.${extension}`, { type });
+        }
+      }
+    }
+    throw new Error("LOGO_SIZE_INVALID");
+  } finally {
+    decoded.close();
+  }
 }

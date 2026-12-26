@@ -29,7 +29,8 @@ export default function DashboardScreen() {
   const colors = useMadrastiColors();
   const styles = useMadrastiStyles();
   const orgId = org?.organization_id ?? "";
-
+  // Pentest3-5: today's lessons are timetable data -- never fetch or
+  // serve them from the offline cache without timetable.view.
   const canViewTimetable = can("timetable.view");
   const state = useAsync(async () => {
     if (!orgId) return null;

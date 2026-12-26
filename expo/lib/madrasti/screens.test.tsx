@@ -168,6 +168,7 @@ mock.module("@/lib/madrasti/api", () => ({
   fetchNotifications: async () => [],
   fetchUnreadCount: async () => 0,
   fetchInvoices: async () => [],
+  purgeRestrictedScreenCache: async () => 0,
   globalSearch: async () => [],
   openRegister: async () => ({ session: null, records: [], stale: false }),
   saveRegister: async () => ({ queued: false, saved: 0 }),
