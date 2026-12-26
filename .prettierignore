@@ -13,3 +13,4 @@ src/integrations/supabase/types.ts
 src/integrations/supabase/auth-attacher.ts
 expo/app/oauth-callback.tsx
 expo/integrations/supabase/types.ts
+downloads-src/**/*.b64
