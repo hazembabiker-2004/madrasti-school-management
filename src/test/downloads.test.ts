@@ -26,16 +26,16 @@ describe("ANDROID_DOWNLOADS", () => {
     ]);
   });
 
-  it("is fully unpublished until a verified build is integrated", () => {
+  it("is fully published from the measured 1.0.0 build, both variants together", () => {
     for (const download of ANDROID_DOWNLOADS) {
-      expect(download.url).toBeNull();
-      expect(download.sizeMiB).toBeNull();
-      expect(download.sha256).toBeNull();
-      expect(download.signingCertSha256).toBeNull();
-      expect(download.version).toBeNull();
+      expect(download.url).toBe(
+        `https://madrasti-azure.vercel.app/downloads/madrasti-${download.variant}-1.0.0.apk`,
+      );
+      expect(download.version).toBe("1.0.0");
       expect(isValidAndroidDownload(download)).toBe(true);
-      expect(isPublishedDownload(download)).toBe(false);
+      expect(isPublishedDownload(download)).toBe(true);
     }
+    expect(areDownloadsPublishable(ANDROID_DOWNLOADS)).toBe(true);
   });
 });
 

@@ -70,18 +70,18 @@ afterEach(async () => {
 });
 
 describe("public pages render in Arabic, signed out", () => {
-  it("download: Android preparation state, PWA steps, Apple coming soon, invite-only", () => {
+  it("download: Android published state, PWA steps, Apple coming soon, invite-only", () => {
     const Page = pageComponent(DownloadRoute);
     const { container } = render(<Page />);
     expect(screen.getByRole("heading", { level: 1, name: "تنزيل مدرستي" })).toBeInTheDocument();
-    // Both variants (lite/modern) are in preparation, in one choice table.
-    expect(screen.getAllByText("قيد التجهيز")).toHaveLength(2);
+    // Both variants (lite/modern) are published, in one choice table.
+    expect(screen.queryByText("قيد التجهيز")).toBeNull();
     expect(screen.getByText("مدرستي — للهواتف الخفيفة")).toBeInTheDocument();
     expect(screen.getByText("مدرستي — للهواتف الحديثة")).toBeInTheDocument();
     expect(screen.getByText(/قد تبدو النسخة الخفيفة أكبر حجماً/)).toBeInTheDocument();
     expect(screen.getByText(/حول الهاتف/)).toBeInTheDocument();
     expect(screen.getByText(/قد يكون مزيفاً/)).toBeInTheDocument();
-    // Sideload guidance in honest future tense, Play Protect without disabling protection.
+    // Sideload guidance, Play Protect without disabling protection.
     expect(screen.getByRole("heading", { name: "خطوات التثبيت عند النشر" })).toBeInTheDocument();
     expect(screen.getByText(/Play Protect/)).toBeInTheDocument();
     expect(screen.getByText(/Android 8.0 فأحدث/)).toBeInTheDocument();
@@ -91,10 +91,12 @@ describe("public pages render in Arabic, signed out", () => {
     expect(screen.getByText(/تطبيق Apple سيظهر قريباً/)).toBeInTheDocument();
     expect(screen.getByText("قريباً")).toBeInTheDocument();
     expect(screen.getByText(/الدخول بالدعوة فقط/)).toBeInTheDocument();
-    // No fake download: no APK link, no download attribute anywhere.
-    expect(screen.queryByRole("link", { name: /تنزيل APK/ })).not.toBeInTheDocument();
-    expect(container.querySelectorAll("a[download]")).toHaveLength(0);
-    expect(container.innerHTML).not.toMatch(/\.apk|\.ipa/i);
+    // Real downloads only: both measured APK links, no IPA anywhere.
+    expect(screen.getAllByRole("link", { name: /تنزيل APK/ })).toHaveLength(2);
+    expect(container.querySelectorAll("a[download]")).toHaveLength(2);
+    expect(container.innerHTML).toMatch(/madrasti-lite-1\.0\.0\.apk/);
+    expect(container.innerHTML).toMatch(/madrasti-modern-1\.0\.0\.apk/);
+    expect(container.innerHTML).not.toMatch(/\.ipa/i);
   });
 
   it("about: system scope, features, languages and devices", () => {
@@ -173,13 +175,15 @@ describe("public pages render in Arabic, signed out", () => {
       screen.getByRole("heading", { level: 1, name: "Download Madrasti" }),
     ).toBeInTheDocument();
     expect(screen.getByText(/The Apple app will appear soon/)).toBeInTheDocument();
-    // Both variants are in preparation: two badges, no download link.
-    expect(screen.getAllByText("In preparation")).toHaveLength(2);
+    // Both variants are published: no preparation badge, two download links.
+    expect(screen.queryByText("In preparation")).toBeNull();
     expect(screen.getByText("Madrasti Lite (older phones)")).toBeInTheDocument();
     expect(screen.getByText("Madrasti (modern phones)")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /Download the Android APK/ })).toBeNull();
-    expect(container.querySelectorAll("a[download]")).toHaveLength(0);
-    expect(container.innerHTML).not.toMatch(/\.apk|\.ipa/i);
+    expect(screen.getAllByRole("link", { name: /Download the Android APK/ })).toHaveLength(2);
+    expect(container.querySelectorAll("a[download]")).toHaveLength(2);
+    expect(container.innerHTML).toMatch(/madrasti-lite-1\.0\.0\.apk/);
+    expect(container.innerHTML).toMatch(/madrasti-modern-1\.0\.0\.apk/);
+    expect(container.innerHTML).not.toMatch(/\.ipa/i);
     expect(
       screen.getByRole("heading", { name: "Install steps once published" }),
     ).toBeInTheDocument();
@@ -198,14 +202,16 @@ describe("public locale keys mirror between Arabic and English", () => {
     }
   });
 
-  it("both Android variants are unpublished until a verified build lands", () => {
+  it("both Android variants are published from the verified 1.0.0 build", () => {
     expect(ANDROID_DOWNLOADS.map((d) => d.variant)).toEqual(["lite", "modern"]);
     for (const download of ANDROID_DOWNLOADS) {
-      expect(download.url).toBeNull();
-      expect(download.sizeMiB).toBeNull();
-      expect(download.sha256).toBeNull();
-      expect(download.signingCertSha256).toBeNull();
-      expect(download.version).toBeNull();
+      expect(download.url).toBe(
+        `https://madrasti-azure.vercel.app/downloads/madrasti-${download.variant}-1.0.0.apk`,
+      );
+      expect(download.sizeMiB).not.toBeNull();
+      expect(download.sha256).toMatch(/^[0-9a-f]{64}$/);
+      expect(download.signingCertSha256).toMatch(/^[0-9a-f]{64}$/);
+      expect(download.version).toBe("1.0.0");
     }
   });
 });

@@ -2,7 +2,7 @@
 // variants filled from one measured build, the page must show both
 // https download buttons with size, version and both SHA-256
 // fingerprints (file + signing certificate). The real
-// ANDROID_DOWNLOADS stay null; only this test's module mock is filled.
+// This test's module mock pins its own filled values.
 import { render, screen } from "@testing-library/react";
 import type { ComponentType, ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";

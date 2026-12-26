@@ -2036,7 +2036,7 @@ export const en = {
         "The interface is Arabic with RTL direction from the ground up, with complete English in LTR, and you can switch between the two languages at any time.",
       devicesTitle: "On the web and the phone",
       devicesBody:
-        "Madrasti works from a computer or phone browser and can be installed to the home screen; an Android phone app is in preparation, and the Apple app will appear soon.",
+        "Madrasti works from a computer or phone browser and can be installed to the home screen; an Android phone app is available from the download page, and the Apple app will appear soon.",
     },
     privacy: {
       title: "Privacy & protection",
