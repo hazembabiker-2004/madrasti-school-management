@@ -56,7 +56,9 @@ describe("atomic secure storage", () => {
     expect(await storage.getItem("session")).toBeNull();
 
     await storage.setItem("session", long("a"));
-    const key = [...store.data.keys()].find((k) => k.includes(".g")) as string;
+    const key = [...store.data.keys()].find(
+      (k) => k.includes(".g") && !k.endsWith(".gens"),
+    ) as string;
     store.data.set(key, "tampered");
     expect(await storage.getItem("session")).toBeNull();
   });

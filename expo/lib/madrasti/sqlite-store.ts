@@ -25,7 +25,14 @@
 // offline prefix are copied in one transaction, verified by count,
 // and only then removed from AsyncStorage. If SQLite cannot open at
 // all, every operation falls back to the legacy store so the app
-// keeps working exactly as it did before this wave.
+// keeps working exactly as it did before this wave — but never
+// silently (wave335 Expo-9): the fallback is reported through
+// onDegraded so the UI can say storage is weaker, the open is
+// retried on a later operation instead of being memoized forever,
+// and enumeration/deletion always include BOTH stores so migration
+// remnants left in AsyncStorage (a removal that failed, a copy made
+// before a crash) are counted by wipe/clear instead of resurrecting
+// after the wipe that missed them.
 
 import type { KeyValueStore } from "./secure-storage";
 
@@ -59,8 +66,11 @@ export function createSqliteStore(
   openDb: () => Promise<SqliteDb>,
   legacy: KeyValueStore,
   now: () => number = Date.now,
-): KeyValueStore {
+  onDegraded?: () => void,
+): KeyValueStore & { isDegraded: () => boolean } {
   let ready: Promise<SqliteDb | null> | null = null;
+  let degraded = false;
+  let lastOpenFailureAt = 0;
   let checkpointTimer: ReturnType<typeof setTimeout> | null = null;
 
   async function checkpoint(opened: SqliteDb): Promise<void> {
@@ -107,7 +117,29 @@ export function createSqliteStore(
       "SELECT value FROM madrasti_kv WHERE key = ?",
       [MIGRATED_KEY],
     );
-    if (done) return;
+    if (done) {
+      // Sweep migration remnants (Expo-9): a legacy removal that
+      // failed after the marker was set would otherwise strand copies
+      // in AsyncStorage that enumeration (SQLite-only) never counted.
+      const remnants = ((await legacy.getAllKeys?.().catch(() => [])) ?? []).filter((key) =>
+        key.startsWith(LEGACY_PREFIX),
+      );
+      for (const key of remnants) {
+        // Copy-then-delete: a remnant may be a fallback-era write that
+        // never reached SQLite; deleting it unread would lose queued
+        // work. INSERT OR IGNORE keeps the SQLite row authoritative
+        // when both exist.
+        const value = await legacy.getItem(key).catch(() => null);
+        if (value !== null) {
+          await db.runAsync(
+            "INSERT OR IGNORE INTO madrasti_kv (key, value, updated_at) VALUES (?, ?, ?)",
+            [key, value, now()],
+          );
+        }
+        await legacy.removeItem(key).catch(() => undefined);
+      }
+      return;
+    }
     const keys = ((await legacy.getAllKeys?.()) ?? []).filter((key) =>
       key.startsWith(LEGACY_PREFIX),
     );
@@ -135,19 +167,32 @@ export function createSqliteStore(
       [MIGRATED_KEY, String(copied), now()],
     );
     // Verified in SQLite: the legacy copies can go, so a later purge
-    // in SQLite can never be undone by resurrecting AsyncStorage.
-    for (const key of keys) await legacy.removeItem(key);
+    // in SQLite can never be undone by resurrecting AsyncStorage. A
+    // removal failure is not fatal here — the remnant sweep above and
+    // dual-store enumeration/deletion below keep it visible to wipe.
+    for (const key of keys) await legacy.removeItem(key).catch(() => undefined);
   }
 
   function db(): Promise<SqliteDb | null> {
+    // A failed open is retried after a cooldown (Expo-9), not memoized
+    // for the process lifetime: a transient failure must not pin the
+    // app to weaker storage until restart.
+    if (!ready && degraded && now() - lastOpenFailureAt < 60_000) {
+      return Promise.resolve(null);
+    }
     ready ??= (async () => {
       try {
         const opened = await openDb();
         await opened.execAsync(SCHEMA);
         await migrate(opened);
+        degraded = false;
         return opened;
       } catch {
-        return null; // fall back to legacy for every operation
+        ready = null;
+        degraded = true;
+        lastOpenFailureAt = now();
+        onDegraded?.();
+        return null; // fall back to legacy; reported, never silent
       }
     })();
     return ready;
@@ -175,6 +220,10 @@ export function createSqliteStore(
       const opened = await db();
       if (!opened) return legacy.removeItem(key);
       await opened.runAsync("DELETE FROM madrasti_kv WHERE key = ?", [key]);
+      // Dual-store delete (Expo-9): a migration remnant of this key in
+      // AsyncStorage must die with the SQLite row, or a later fallback
+      // resurrects what wipe/clear believed deleted.
+      await legacy.removeItem(key).catch(() => undefined);
       // Erasure hygiene (pentest3-7): drop pre-delete WAL frames, and
       // rebuild the file outright when this was the last row.
       scheduleCheckpoint(opened);
@@ -182,12 +231,17 @@ export function createSqliteStore(
     },
     async getAllKeys() {
       const opened = await db();
-      if (!opened) return (await legacy.getAllKeys?.()) ?? [];
+      const legacyKeys = ((await legacy.getAllKeys?.().catch(() => [])) ?? []).filter((key) =>
+        key.startsWith(LEGACY_PREFIX),
+      );
+      if (!opened) return legacyKeys;
       const rows = await opened.getAllAsync<{ key: string }>(
         "SELECT key FROM madrasti_kv WHERE key != ?",
         [MIGRATED_KEY],
       );
-      return rows.map((row) => row.key);
+      // Union of both stores (Expo-9): wipe/clear counts remnants too.
+      return [...new Set([...rows.map((row) => row.key), ...legacyKeys])];
     },
+    isDegraded: () => degraded,
   };
 }

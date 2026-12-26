@@ -473,7 +473,9 @@ describe("wave324: one-time migration, freshness, per-user keys", () => {
       JSON.stringify({ access_token: "fake" }),
     );
     expect(shared.data.get("lov.notifications.primer")).toBe("1");
-    expect(shared.data.get(OFFLINE_ENCRYPTION_KEY_NAME)).toBe(bytesToBase64(KEY));
+    // The legacy v1 key is retired once migration completes
+    // (wave335 Expo-4); bookkeeping entries above are untouched.
+    expect(shared.data.has(OFFLINE_ENCRYPTION_KEY_NAME)).toBe(false);
     expect(shared.data.has(keyringNameFor("device"))).toBe(false);
     expect(shared.data.has(migrationMarkerNameFor("device"))).toBe(false);
     // And user-1's data still decrypts under its untouched keyring.
@@ -490,7 +492,7 @@ describe("wave324: one-time migration, freshness, per-user keys", () => {
     expect(await store.getItem(QUEUE_KEY)).toBe(newer);
   });
 
-  test("v1 ciphertext migrates to the per-user keyring; legacy key is retained", async () => {
+  test("v1 ciphertext migrates to the per-user keyring; legacy key is retired", async () => {
     const inner = memoryStore();
     const keyStore = memoryStore();
     keyStore.data.set(OFFLINE_ENCRYPTION_KEY_NAME, bytesToBase64(KEY));
@@ -498,7 +500,8 @@ describe("wave324: one-time migration, freshness, per-user keys", () => {
     const store = encrypted(inner, { keyStore });
     expect(await store.getItem(QUEUE_KEY)).toBe(QUEUE_JSON);
     expect((inner.data.get(QUEUE_KEY) as string).startsWith(ENCRYPTED_VALUE_PREFIX_V2)).toBe(true);
-    expect(keyStore.data.has(OFFLINE_ENCRYPTION_KEY_NAME)).toBe(true);
+    // Retired after the completed migration scan (wave335 Expo-4).
+    expect(keyStore.data.has(OFFLINE_ENCRYPTION_KEY_NAME)).toBe(false);
     expect(await store.getItem(QUEUE_KEY)).toBe(QUEUE_JSON);
   });
 

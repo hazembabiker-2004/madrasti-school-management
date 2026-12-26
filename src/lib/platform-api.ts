@@ -5,6 +5,7 @@ import type { Tables } from "@/integrations/supabase/types";
 import {
   parseOrgSummary,
   parsePlatformStats,
+  stripBidiControls,
   type CreateOrgInput,
   type OrgStatus,
 } from "@/lib/platform";
@@ -158,14 +159,14 @@ export function organizationOptions(orgId: string) {
 export async function createOrganization(input: CreateOrgInput): Promise<string> {
   return unwrap(
     await supabase.rpc("create_organization", {
-      _name: input.name.trim(),
-      _name_en: input.nameEn.trim(),
+      _name: stripBidiControls(input.name).trim(),
+      _name_en: stripBidiControls(input.nameEn).trim(),
       _slug: input.slug.trim().toLowerCase(),
       _country: input.country.trim().toUpperCase(),
       _currency: input.currency.trim().toUpperCase(),
       _locale: input.locale,
       _timezone: input.timezone.trim(),
-      _owner_name: input.ownerName.trim(),
+      _owner_name: stripBidiControls(input.ownerName).trim(),
       _owner_email: input.ownerEmail.trim().toLowerCase(),
       _plan_id: input.planId,
       _period_months: input.periodMonths,

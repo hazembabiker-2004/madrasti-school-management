@@ -37,11 +37,15 @@
 //   returned verbatim so the offline layer quarantines those exact bytes
 //   as visible corruption (banner count + explicit discard), exactly
 //   like a tampered ciphertext. It is never deleted or rewritten here.
-// - v1 ciphertexts stay readable only while the legacy device key still
-//   exists (they authenticate, so this is not a plaintext window) and
-//   are rewritten as v2 on sight. The legacy key is never regenerated:
-//   if it is gone while v1 values remain, those values take the verbatim
-//   corruption path instead of being orphaned under a fresh key.
+// - v1 ciphertexts are readable ONLY during the one-time migration
+//   scan, before the segment's marker exists (wave335 Expo-4). They
+//   carry no seq/freshness wrapper, so accepting one after migration
+//   was a rollback window: replaying an old v1 copy resurrected stale
+//   queue/cache state and re-sealed it as fresh v2. After the marker a
+//   v1 value takes the corruption path exactly like plaintext, and
+//   once a migration scan completes for every segment the legacy
+//   device key itself is deleted (retired), so no later transplant
+//   can authenticate either. The legacy key is never regenerated.
 // - A per-user keyring is generated only when no migration marker
 //   exists for that user (a v2 value without marker or keyring can only
 //   be a transplant/forgery or a double wipe — either way nothing
@@ -54,9 +58,13 @@
 // - Key rotation: a keyring older than ROTATION_AGE_MS rotates on load
 //   (new kid for writes; old kids retained for reads, since queued
 //   values may not be rewritten for a long time). rotateUserKeyring is
-//   the explicit path. Old keys are not pruned automatically: pruning
-//   safely needs proof every value was rewritten, which only a full
-//   scan after a grace period can give; that remains a documented limit.
+//   the explicit path. Growth is bounded (wave335 Expo-12): past
+//   MAX_KEYRING_KEYS the store scans the segment's values, re-seals
+//   every value still under an old kid under the current kid, and
+//   only then prunes kids no remaining value uses — a value that
+//   cannot be decrypted keeps its kid (no proof, no prune). Without
+//   this, ~30 rotations would push the keyring JSON past SecureStore's
+//   ~2 KB value limit and every later persist would fail.
 //
 // Key/marker/high-water entry names in SecureStore are opaque hashes —
 // they reveal neither the user id nor the entry name. AsyncStorage key
@@ -118,6 +126,23 @@ export const OFFLINE_ENCRYPTION_KEY_NAME = "madrasti.offline.enckey.v1";
 
 /** Rotate a user keyring when its current key is older than this. */
 export const KEY_ROTATION_AGE_MS = 90 * 24 * 60 * 60 * 1000;
+
+/**
+ * Keyring size ceiling (wave335 Expo-12): each kid costs ~55 bytes of
+ * JSON (44-char base64 key + kid + punctuation), so 12 kids stay well
+ * under SecureStore's ~2 KB value limit with room for metadata.
+ */
+export const MAX_KEYRING_KEYS = 12;
+
+/** The kid a v2 value was sealed under, or null for non-v2 values. */
+export function v2KidOf(stored: string): string | null {
+  if (!stored.startsWith(ENCRYPTED_VALUE_PREFIX_V2)) return null;
+  const rest = stored.slice(ENCRYPTED_VALUE_PREFIX_V2.length);
+  const colon = rest.indexOf(":");
+  if (colon <= 0) return null;
+  const kid = rest.slice(0, colon);
+  return /^k[0-9]+$/.test(kid) ? kid : null;
+}
 
 const KEY_BYTES = 32;
 const NONCE_BYTES = 24;
@@ -515,6 +540,28 @@ export async function rotateUserKeyring(
 }
 
 /**
+ * Drop kids not in `keepKids` (the current kid is always kept) and
+ * persist. Caller must have PROVEN no stored value needs a dropped
+ * kid (see the scan in createEncryptedStore); this helper only does
+ * the bookkeeping. Returns the pruned keyring, or the original when
+ * nothing could go.
+ */
+export async function pruneUserKeyring(
+  keyStore: KeyValueStore,
+  userSegment: string,
+  keyring: UserKeyring,
+  keepKids: ReadonlySet<string>,
+): Promise<UserKeyring> {
+  const keys = new Map(
+    [...keyring.keys.entries()].filter(([kid]) => kid === keyring.currentKid || keepKids.has(kid)),
+  );
+  if (keys.size === keyring.keys.size) return keyring;
+  const pruned: UserKeyring = { ...keyring, keys };
+  await persistKeyring(keyStore, userSegment, pruned);
+  return pruned;
+}
+
+/**
  * Legacy single-device-key loader, retained for migration tooling and
  * tests. The store itself never calls this to generate: a missing
  * legacy key over v1 data must surface as corruption, not a fresh key.
@@ -702,16 +749,65 @@ export function createEncryptedStore(
     markers.set(userSegment, Promise.resolve(true));
   }
 
+  /**
+   * Bound keyring growth (wave335 Expo-12): when a keyring exceeds
+   * MAX_KEYRING_KEYS, scan this segment's stored values, re-seal any
+   * value still under an old kid under the current kid (fresh seq via
+   * writeSealed, so freshness only moves forward), then prune kids no
+   * remaining value references. A value that fails to decrypt keeps
+   * its kid. Best-effort: any failure leaves the keyring untouched
+   * and the next load retries; reads/writes never fail for pruning.
+   */
+  async function maybePruneKeyring(
+    userSegment: string,
+    keyring: UserKeyring,
+  ): Promise<UserKeyring> {
+    if (keyring.keys.size <= MAX_KEYRING_KEYS || !inner.getAllKeys) return keyring;
+    try {
+      const keys = (await inner.getAllKeys()).filter(
+        (key) => isOfflineDataKey(key) && scopeUserSegment(key) === userSegment,
+      );
+      const keep = new Set<string>([keyring.currentKid]);
+      for (const storageKey of keys) {
+        const raw = await inner.getItem(storageKey);
+        if (raw === null) continue;
+        const kid = v2KidOf(raw);
+        if (kid === null || kid === keyring.currentKid) continue;
+        const wrapper = decryptV2(keyring, storageKey, raw);
+        if (!wrapper) {
+          keep.add(kid); // cannot prove it is unneeded
+          continue;
+        }
+        // Re-read before rewriting so a concurrent newer value is
+        // never overwritten with this older plaintext.
+        if ((await inner.getItem(storageKey)) !== raw) {
+          keep.add(kid);
+          continue;
+        }
+        await writeSealed(userSegment, storageKey, wrapper.data, keyring);
+      }
+      return await pruneUserKeyring(deps.keyStore, userSegment, keyring, keep);
+    } catch {
+      return keyring;
+    }
+  }
+
   function loadKeyring(userSegment: string): Promise<UserKeyring> {
     let pending = keyrings.get(userSegment);
     if (!pending) {
       pending = (async () => {
         const marker = await readMarker(userSegment);
-        return loadOrCreateUserKeyring(deps.keyStore, deps.randomBytes, userSegment, {
-          mayGenerate: !marker,
-          now: now(),
-          rotationAgeMs: deps.rotationAgeMs,
-        });
+        const keyring = await loadOrCreateUserKeyring(
+          deps.keyStore,
+          deps.randomBytes,
+          userSegment,
+          {
+            mayGenerate: !marker,
+            now: now(),
+            rotationAgeMs: deps.rotationAgeMs,
+          },
+        );
+        return maybePruneKeyring(userSegment, keyring);
       })();
       keyrings.set(userSegment, pending);
       pending.catch(() => {
@@ -742,8 +838,11 @@ export function createEncryptedStore(
     userSegment: string,
     storageKey: string,
     plaintext: string,
+    // Pruning re-seals with the keyring it already holds: loadKeyring
+    // would return the very promise that is running the prune.
+    knownKeyring?: UserKeyring,
   ): Promise<number> {
-    const keyring = await loadKeyring(userSegment);
+    const keyring = knownKeyring ?? (await loadKeyring(userSegment));
     const seq = (await readHighWater(storageKey)) + 1;
     const nonce = await deps.randomBytes(NONCE_BYTES);
     await inner.setItem(storageKey, encryptV2(keyring, storageKey, plaintext, seq, nonce));
@@ -815,6 +914,15 @@ export function createEncryptedStore(
           } catch {
             migrationFailed.add(segment);
           }
+        }
+        // Retire the legacy v1 key (wave335 Expo-4) once every group
+        // on the device migrated: all v1 values were rewritten as v2
+        // or left as corruption-path bytes, and post-marker v1 is
+        // refused regardless, so the key can only serve a transplant.
+        // A failed group keeps it: its migration retry still needs it.
+        if (migrationFailed.size === 0 && done.size === groups.size) {
+          await deps.keyStore.removeItem(OFFLINE_ENCRYPTION_KEY_NAME).catch(() => undefined);
+          legacyKeyPromise = null;
         }
         return done;
       })();
@@ -906,19 +1014,12 @@ export function createEncryptedStore(
           return wrapper.data;
         }
         if (raw.startsWith(ENCRYPTED_VALUE_PREFIX)) {
-          const legacyKey = await loadLegacyKey().catch((err: unknown) => {
-            if (err instanceof EncryptionKeyError) return null;
-            throw err;
-          });
-          const plaintext = legacyKey ? decryptValue(legacyKey, storageKey, raw) : null;
-          if (plaintext === null) {
-            deps.onAuthFailure?.(storageKey);
-            return corruptMarker(raw);
-          }
-          // Authenticated legacy value that migration could not rewrite
-          // (e.g. it appeared after the scan): serve it and rewrite now.
-          await writeSealed(segment, storageKey, plaintext).catch(() => undefined);
-          return plaintext;
+          // Post-marker v1 (wave335 Expo-4): gate() above guarantees
+          // this segment migrated, so a v1 value here is a replayed /
+          // transplanted pre-migration copy with no freshness seq.
+          // Refuse it like plaintext; migration was its only window.
+          deps.onAuthFailure?.(storageKey);
+          return corruptMarker(raw);
         }
         // Plaintext after the migration marker: forged or restored
         // pre-encryption bytes. Never served, never deleted here — a

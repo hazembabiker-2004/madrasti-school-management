@@ -8,6 +8,7 @@ import { AppState, Platform } from "react-native";
 import { assertSupabaseProject } from "../../integrations/supabase/project-guard";
 import type { Database } from "../../integrations/supabase/types";
 import { assertPublicSupabaseKey } from "./key-guard";
+import { createRequestTracker } from "./offline-core";
 import { createAtomicStorage } from "./secure-storage";
 
 export { assertPublicSupabaseKey };
@@ -47,10 +48,28 @@ const secureStorage: SupportedStorage = createAtomicStorage({
   removeItem: (key) => SecureStore.deleteItemAsync(key, SECURE_STORE_OPTIONS),
 });
 
+/**
+ * Every data request (PostgREST/RPC/storage) is tracked so a session
+ * switch can abort them all at once (wave335 Expo-2): work started
+ * under the previous user must not complete — or write — under the
+ * new user's token. Auth endpoints are excluded: aborting sign-in /
+ * token-refresh mid-flight would break the session change itself.
+ */
+const requestTracker = createRequestTracker(
+  (input, init) => fetch(input as string, init),
+  (requestUrl) => !requestUrl.includes("/auth/v1/"),
+);
+
+/** Abort every in-flight data request; called on user change/sign-out. */
+export function abortInFlightRequests(): number {
+  return requestTracker.abortAll();
+}
+
 export const supabase = createClient<Database>(
   url || "https://placeholder.supabase.co",
   publishableKey || "placeholder",
   {
+    global: { fetch: requestTracker.fetch },
     auth: {
       storage: Platform.OS === "web" ? AsyncStorage : secureStorage,
       autoRefreshToken: true,

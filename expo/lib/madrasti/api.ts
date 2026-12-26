@@ -1,12 +1,12 @@
 import type { Database } from "../../integrations/supabase/types";
 import { sha256Hex } from "./encrypted-store";
-import { fetchAllPages, type Mark, type PermRow } from "./logic";
+import { fetchAllPages, MAX_SEARCH_QUERY_LENGTH, type Mark, type PermRow } from "./logic";
 import {
   isNetworkError,
   NO_ORG,
   QueueFullError,
   ScopeChangedError,
-  withTimeout,
+  withTimeoutSignal,
   type OfflineScope,
 } from "./offline-core";
 import {
@@ -148,8 +148,8 @@ export async function fetchContext(): Promise<Ctx> {
     scope: scope ? { userId: scope.userId, orgId: NO_ORG } : null,
     name: "context",
     ttlMs: TTL.context,
-    load: async () => {
-      const ctx = unwrap(await db.rpc("my_context")) as Ctx;
+    load: async (signal) => {
+      const ctx = unwrap(await db.rpc("my_context").abortSignal(signal)) as Ctx;
       // Fresh server truth: cached reads of organizations this user is
       // no longer an active member of are purged now, not served until
       // their TTL. Best effort — a purge failure must not block sign-in.
@@ -174,7 +174,8 @@ export async function fetchPermissions(orgId: string): Promise<PermRow[]> {
     scope: scopeFor(orgId),
     name: "permissions",
     ttlMs: TTL.permissions,
-    load: async () => unwrap(await db.rpc("my_permissions", { _org: orgId })) as PermRow[],
+    load: async (signal) =>
+      unwrap(await db.rpc("my_permissions", { _org: orgId }).abortSignal(signal)) as PermRow[],
   });
 }
 
@@ -197,7 +198,7 @@ export async function fetchSections(orgId: string): Promise<Section[]> {
     scope: scopeFor(orgId),
     name: "sections",
     ttlMs: TTL.reference,
-    load: () =>
+    load: (signal) =>
       fetchAllPages<Section>((from, to) =>
         db
           .from("class_sections")
@@ -206,7 +207,8 @@ export async function fetchSections(orgId: string): Promise<Section[]> {
           .eq("status", "active")
           .order("code")
           .order("id")
-          .range(from, to),
+          .range(from, to)
+          .abortSignal(signal),
       ),
   });
 }
@@ -217,7 +219,7 @@ export async function fetchTerms(orgId: string): Promise<Term[]> {
     scope: scopeFor(orgId),
     name: "terms",
     ttlMs: TTL.reference,
-    load: () =>
+    load: (signal) =>
       fetchAllPages<Term>((from, to) =>
         db
           .from("academic_terms")
@@ -225,7 +227,8 @@ export async function fetchTerms(orgId: string): Promise<Term[]> {
           .eq("organization_id", orgId)
           .order("sort_order")
           .order("id")
-          .range(from, to),
+          .range(from, to)
+          .abortSignal(signal),
       ),
   });
 }
@@ -236,7 +239,7 @@ export async function fetchSubjects(orgId: string): Promise<Subject[]> {
     scope: scopeFor(orgId),
     name: "subjects",
     ttlMs: TTL.reference,
-    load: () =>
+    load: (signal) =>
       fetchAllPages<Subject>((from, to) =>
         db
           .from("subjects")
@@ -245,7 +248,8 @@ export async function fetchSubjects(orgId: string): Promise<Subject[]> {
           .eq("status", "active")
           .order("code")
           .order("id")
-          .range(from, to),
+          .range(from, to)
+          .abortSignal(signal),
       ),
   });
 }
@@ -271,7 +275,7 @@ export async function fetchStudentNames(
     ttlMs: TTL.reference,
     serialize: (names) => [...names.entries()],
     deserialize: (entries) => new Map(entries),
-    load: async () => {
+    load: async (signal) => {
       const students: { id: string; person_id: string }[] = [];
       for (let i = 0; i < ids.length; i += 100) {
         const chunk = ids.slice(i, i + 100);
@@ -283,7 +287,8 @@ export async function fetchStudentNames(
               .eq("organization_id", orgId)
               .in("id", chunk)
               .order("id")
-              .range(from, to),
+              .range(from, to)
+              .abortSignal(signal),
           )),
         );
       }
@@ -299,7 +304,8 @@ export async function fetchStudentNames(
               .eq("organization_id", orgId)
               .in("id", chunk)
               .order("id")
-              .range(from, to),
+              .range(from, to)
+              .abortSignal(signal),
           )),
         );
       }
@@ -349,16 +355,23 @@ registerOfflineClearListener((userId) => {
   }
 });
 
-async function openRegisterRemote(orgId: string, sectionId: string, date: string) {
+async function openRegisterRemote(
+  orgId: string,
+  sectionId: string,
+  date: string,
+  signal: AbortSignal,
+) {
   const sessionId = unwrap(
-    await db.rpc("open_attendance_session", {
-      _org: orgId,
-      _section: sectionId,
-      _date: date,
-      _type: "daily",
-      // _period/_subject/_teacher default to null in SQL; omitting them
-      // is the same call the generated types describe.
-    }),
+    await db
+      .rpc("open_attendance_session", {
+        _org: orgId,
+        _section: sectionId,
+        _date: date,
+        _type: "daily",
+        // _period/_subject/_teacher default to null in SQL; omitting them
+        // is the same call the generated types describe.
+      })
+      .abortSignal(signal),
   ) as string;
   const rawRecords = await fetchAllPages<
     Omit<AttendanceRecord, "status"> & { status: string | null }
@@ -369,7 +382,8 @@ async function openRegisterRemote(orgId: string, sectionId: string, date: string
       .eq("organization_id", orgId)
       .eq("session_id", sessionId)
       .order("id")
-      .range(from, to),
+      .range(from, to)
+      .abortSignal(signal),
   );
   // The generated row type is string; narrow to the mark union, treating
   // anything unexpected as unmarked rather than inventing a status.
@@ -387,7 +401,8 @@ async function openRegisterRemote(orgId: string, sectionId: string, date: string
     await db
       .from("attendance_sessions")
       .select("id,class_section_id,session_date,status")
-      .eq("id", sessionId),
+      .eq("id", sessionId)
+      .abortSignal(signal),
   ) as AttendanceSession[];
   return { session: sessions[0] ?? null, records };
 }
@@ -411,7 +426,7 @@ export async function openRegister(
     scope,
     name,
     ttlMs: TTL.register,
-    load: () => openRegisterRemote(orgId, sectionId, date),
+    load: (signal) => openRegisterRemote(orgId, sectionId, date, signal),
   });
   if (scope && meta.data.session && getOfflineScope()?.userId === scope.userId) {
     registerCacheKeys.delete(meta.data.session.id);
@@ -467,19 +482,25 @@ async function patchRegisterClosed(sessionId: string): Promise<void> {
   }));
 }
 
-async function saveRegisterRemote(sessionId: string, marks: readonly Mark[]): Promise<number> {
+async function saveRegisterRemote(
+  sessionId: string,
+  marks: readonly Mark[],
+  signal: AbortSignal,
+): Promise<number> {
   return unwrap(
-    await db.rpc("save_attendance", {
-      _session: sessionId,
-      _marks: marks
-        .filter((m) => m.status !== null)
-        .map((m) => ({
-          student_id: m.studentId,
-          status: m.status,
-          minutes_late: m.status === "late" ? Number(m.minutesLate) : null,
-          note: null,
-        })),
-    }),
+    await db
+      .rpc("save_attendance", {
+        _session: sessionId,
+        _marks: marks
+          .filter((m) => m.status !== null)
+          .map((m) => ({
+            student_id: m.studentId,
+            status: m.status,
+            minutes_late: m.status === "late" ? Number(m.minutesLate) : null,
+            note: null,
+          })),
+      })
+      .abortSignal(signal),
   ) as number;
 }
 
@@ -498,15 +519,15 @@ export async function saveRegister(
   const snapshot = marks.map((mark) => ({ ...mark }));
   const outcome = await writeOrQueue(
     { kind: "saveRegister", sessionId, marks: snapshot },
-    () => saveRegisterRemote(sessionId, snapshot),
+    (signal) => saveRegisterRemote(sessionId, snapshot, signal),
     scope,
   );
   await patchRegisterMarks(sessionId, snapshot);
   return { queued: outcome.queued, saved: outcome.value ?? 0 };
 }
 
-async function closeRegisterRemote(sessionId: string): Promise<void> {
-  unwrap(await db.rpc("close_attendance_session", { _session: sessionId }));
+async function closeRegisterRemote(sessionId: string, signal: AbortSignal): Promise<void> {
+  unwrap(await db.rpc("close_attendance_session", { _session: sessionId }).abortSignal(signal));
 }
 
 /** Close now, or queue the close behind any queued save. */
@@ -517,7 +538,7 @@ export async function closeRegister(
   const scope = assertOrgScope(orgId);
   const outcome = await writeOrQueue(
     { kind: "closeRegister", sessionId },
-    () => closeRegisterRemote(sessionId),
+    (signal) => closeRegisterRemote(sessionId, signal),
     scope,
   );
   await patchRegisterClosed(sessionId);
@@ -552,7 +573,10 @@ export async function saveAndCloseRegister(
   }
   try {
     assertOfflineScope(scope);
-    await withTimeout(saveRegisterRemote(sessionId, snapshot), WRITE_TIMEOUT_MS);
+    await withTimeoutSignal(
+      (signal) => saveRegisterRemote(sessionId, snapshot, signal),
+      WRITE_TIMEOUT_MS,
+    );
     noteNetworkSuccess();
   } catch (err) {
     if (!isNetworkError(err)) throw err;
@@ -565,7 +589,7 @@ export async function saveAndCloseRegister(
   await patchRegisterMarks(sessionId, snapshot);
   try {
     assertOfflineScope(scope);
-    await withTimeout(closeRegisterRemote(sessionId), WRITE_TIMEOUT_MS);
+    await withTimeoutSignal((signal) => closeRegisterRemote(sessionId, signal), WRITE_TIMEOUT_MS);
     noteNetworkSuccess();
   } catch (err) {
     if (isNetworkError(err)) {
@@ -616,7 +640,7 @@ export async function fetchTimetable(orgId: string, termId: string): Promise<Tim
     scope: scopeFor(orgId),
     name: `timetable:${termId}`,
     ttlMs: TTL.timetable,
-    load: () =>
+    load: (signal) =>
       fetchAllPages<TimetableEntry>((from, to) =>
         db
           .from("timetable_entries")
@@ -629,7 +653,8 @@ export async function fetchTimetable(orgId: string, termId: string): Promise<Tim
           .order("day_of_week")
           .order("period")
           .order("id")
-          .range(from, to),
+          .range(from, to)
+          .abortSignal(signal),
       ),
   });
 }
@@ -652,7 +677,7 @@ export async function fetchResults(
     scope: scopeFor(orgId),
     name: `results:${sectionId}:${termId}`,
     ttlMs: TTL.results,
-    load: async () => {
+    load: async (signal) => {
       // Set-returning RPC: page past the PostgREST 1000-row cap over the
       // group-by key (student_id, subject_id), same contract as the web.
       const rows = await fetchAllPages<GradeResultRow>((from, to) =>
@@ -660,7 +685,8 @@ export async function fetchResults(
           .rpc("grade_results", { _org: orgId, _section: sectionId, _term: termId })
           .order("student_id", { ascending: true })
           .order("subject_id", { ascending: true })
-          .range(from, to),
+          .range(from, to)
+          .abortSignal(signal),
       );
       return rows.map((r) => ({ ...r, percent: r.percent === null ? null : Number(r.percent) }));
     },
@@ -688,9 +714,11 @@ export async function fetchNotifications(orgId: string): Promise<AppNotification
     scope: scopeFor(orgId),
     name: "notifications",
     ttlMs: TTL.notifications,
-    load: async () =>
+    load: async (signal) =>
       unwrap(
-        await db.rpc("my_notifications", { _org: orgId, _filter: "all", _limit: 100, _offset: 0 }),
+        await db
+          .rpc("my_notifications", { _org: orgId, _filter: "all", _limit: 100, _offset: 0 })
+          .abortSignal(signal),
       ) as AppNotification[],
   });
 }
@@ -701,7 +729,10 @@ export async function fetchUnreadCount(orgId: string): Promise<number> {
     scope: scopeFor(orgId),
     name: "unread-count",
     ttlMs: TTL.unread,
-    load: async () => Number(unwrap(await db.rpc("my_unread_notifications", { _org: orgId })) ?? 0),
+    load: async (signal) =>
+      Number(
+        unwrap(await db.rpc("my_unread_notifications", { _org: orgId }).abortSignal(signal)) ?? 0,
+      ),
   });
 }
 
@@ -709,6 +740,7 @@ async function setNotificationStateRemote(
   id: string,
   read: boolean | null,
   archived: boolean | null,
+  signal: AbortSignal,
 ): Promise<void> {
   // _read/_archived are nullable in SQL (null = leave unchanged); the
   // generated Args mark them required booleans. Honest shape here, one
@@ -718,7 +750,7 @@ async function setNotificationStateRemote(
     _read: boolean | null;
     _archived: boolean | null;
   } = { _notification: id, _read: read, _archived: archived };
-  unwrap(await db.rpc("set_notification_state", args as GeneratedArgs));
+  unwrap(await db.rpc("set_notification_state", args as GeneratedArgs).abortSignal(signal));
 }
 
 /** Apply now, or queue durably when the network fails. */
@@ -731,7 +763,7 @@ export async function setNotificationState(
   const scope = assertOrgScope(orgId);
   const outcome = await writeOrQueue(
     { kind: "setNotificationState", notificationId: id, read, archived },
-    () => setNotificationStateRemote(id, read, archived),
+    (signal) => setNotificationStateRemote(id, read, archived, signal),
     scope,
   );
   return { queued: outcome.queued };
@@ -748,16 +780,22 @@ export async function setNotificationState(
  * by the RPC offset cap (10,000); beyond that the remainder stays
  * unread and visible rather than being silently claimed.
  */
-async function markAllReadRemote(orgId: string, cutoffAt: number): Promise<number> {
+async function markAllReadRemote(
+  orgId: string,
+  cutoffAt: number,
+  signal: AbortSignal,
+): Promise<number> {
   const ids: string[] = [];
   for (let offset = 0; offset <= 10_000; offset += 200) {
     const page = unwrap(
-      await db.rpc("my_notifications", {
-        _org: orgId,
-        _filter: "unread",
-        _limit: 200,
-        _offset: offset,
-      }),
+      await db
+        .rpc("my_notifications", {
+          _org: orgId,
+          _filter: "unread",
+          _limit: 200,
+          _offset: offset,
+        })
+        .abortSignal(signal),
     ) as AppNotification[];
     for (const row of page) {
       if (Date.parse(row.created_at) <= cutoffAt) ids.push(row.id);
@@ -765,7 +803,7 @@ async function markAllReadRemote(orgId: string, cutoffAt: number): Promise<numbe
     if (page.length < 200) break;
   }
   for (const id of ids) {
-    await setNotificationStateRemote(id, true, null);
+    await setNotificationStateRemote(id, true, null, signal);
   }
   return ids.length;
 }
@@ -778,7 +816,7 @@ export async function markAllRead(orgId: string): Promise<{ queued: boolean; cou
   const cutoffAt = Date.now();
   const outcome = await writeOrQueue(
     { kind: "markAllRead", cutoffAt },
-    () => markAllReadRemote(orgId, cutoffAt),
+    (signal) => markAllReadRemote(orgId, cutoffAt, signal),
     scope,
   );
   return { queued: outcome.queued, count: outcome.value ?? 0 };
@@ -797,11 +835,14 @@ export async function globalSearch(orgId: string, query: string): Promise<Search
   // Search is not cached (results must be current), but it still gets
   // the weak-connection deadline and feeds the connectivity indicator.
   try {
-    const hits = await withTimeout(
-      (async () =>
+    const boundedQuery = query.trim().slice(0, MAX_SEARCH_QUERY_LENGTH);
+    const hits = await withTimeoutSignal(
+      async (signal) =>
         unwrap(
-          await db.rpc("global_search", { _org: orgId, _q: query, _limit: 30 }),
-        ) as SearchHit[])(),
+          await db
+            .rpc("global_search", { _org: orgId, _q: boundedQuery, _limit: 30 })
+            .abortSignal(signal),
+        ) as SearchHit[],
       WRITE_TIMEOUT_MS,
     );
     noteNetworkSuccess();
@@ -832,7 +873,7 @@ export async function fetchInvoices(orgId: string): Promise<Invoice[]> {
     scope: scopeFor(orgId),
     name: "invoices",
     ttlMs: TTL.invoices,
-    load: async () => {
+    load: async (signal) => {
       const rows = await fetchAllPages<Invoice>((from, to) =>
         db
           .from("student_invoices")
@@ -842,7 +883,8 @@ export async function fetchInvoices(orgId: string): Promise<Invoice[]> {
           .eq("organization_id", orgId)
           .order("created_at", { ascending: false })
           .order("id", { ascending: false })
-          .range(from, to),
+          .range(from, to)
+          .abortSignal(signal),
       );
       return rows.map((r) => ({
         ...r,
@@ -871,7 +913,7 @@ export async function fetchBranches(orgId: string): Promise<Branch[]> {
     scope: scopeFor(orgId),
     name: "branches",
     ttlMs: TTL.reference,
-    load: () =>
+    load: (signal) =>
       fetchAllPages<Branch>((from, to) =>
         db
           .from("branches")
@@ -879,7 +921,8 @@ export async function fetchBranches(orgId: string): Promise<Branch[]> {
           .eq("organization_id", orgId)
           .order("name")
           .order("id")
-          .range(from, to),
+          .range(from, to)
+          .abortSignal(signal),
       ),
   });
 }
@@ -897,7 +940,7 @@ export async function fetchTeachers(orgId: string): Promise<Teacher[]> {
     scope: scopeFor(orgId),
     name: "teachers",
     ttlMs: TTL.reference,
-    load: async () => {
+    load: async (signal) => {
       const staff = await fetchAllPages<{
         id: string;
         person_id: string;
@@ -910,7 +953,8 @@ export async function fetchTeachers(orgId: string): Promise<Teacher[]> {
           .select("id,person_id,status,staff_type,branch_id")
           .eq("organization_id", orgId)
           .order("id")
-          .range(from, to),
+          .range(from, to)
+          .abortSignal(signal),
       );
       // Names only for the staff rows above — never every person in
       // the organization (students, parents) for a teacher picker.
@@ -926,7 +970,8 @@ export async function fetchTeachers(orgId: string): Promise<Teacher[]> {
               .eq("organization_id", orgId)
               .in("id", chunk)
               .order("id")
-              .range(from, to),
+              .range(from, to)
+              .abortSignal(signal),
           )),
         );
       }
@@ -1013,20 +1058,32 @@ registerOfflineExecutor(async (op) => {
   const payload = op.payload;
   switch (payload.kind) {
     case "saveRegister":
-      await withTimeout(saveRegisterRemote(payload.sessionId, payload.marks), WRITE_TIMEOUT_MS);
+      await withTimeoutSignal(
+        (signal) => saveRegisterRemote(payload.sessionId, payload.marks, signal),
+        WRITE_TIMEOUT_MS,
+      );
       break;
     case "closeRegister":
-      await withTimeout(closeRegisterRemote(payload.sessionId), WRITE_TIMEOUT_MS);
+      await withTimeoutSignal(
+        (signal) => closeRegisterRemote(payload.sessionId, signal),
+        WRITE_TIMEOUT_MS,
+      );
       break;
     case "setNotificationState":
-      await withTimeout(
-        setNotificationStateRemote(payload.notificationId, payload.read, payload.archived),
+      await withTimeoutSignal(
+        (signal) =>
+          setNotificationStateRemote(
+            payload.notificationId,
+            payload.read,
+            payload.archived,
+            signal,
+          ),
         WRITE_TIMEOUT_MS,
       );
       break;
     case "markAllRead":
-      await withTimeout(
-        markAllReadRemote(op.orgId, payload.cutoffAt ?? op.createdAt),
+      await withTimeoutSignal(
+        (signal) => markAllReadRemote(op.orgId, payload.cutoffAt ?? op.createdAt, signal),
         WRITE_TIMEOUT_MS,
       );
       break;

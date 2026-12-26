@@ -23,7 +23,7 @@ import {
   isNetworkError,
   NO_ORG,
   ScopeChangedError,
-  withTimeout,
+  withTimeoutSignal,
   type OfflineCache,
   type OfflineScope,
 } from "./offline-core";
@@ -53,6 +53,8 @@ export type OfflineState = {
   servingStale: boolean;
   staleSince: number | null;
   scope: OfflineScope | null;
+  /** SQLite unavailable: weaker fallback storage in use (Expo-9). */
+  storageDegraded: boolean;
 };
 
 function memoryStore(): KeyValueStore {
@@ -95,6 +97,7 @@ let state: OfflineState = {
   servingStale: false,
   staleSince: null,
   scope: null,
+  storageDegraded: false,
 };
 
 const listeners = new Set<() => void>();
@@ -109,7 +112,8 @@ function setState(patch: Partial<OfflineState>): void {
     next.corrupt === state.corrupt &&
     next.servingStale === state.servingStale &&
     next.staleSince === state.staleSince &&
-    next.scope === state.scope
+    next.scope === state.scope &&
+    next.storageDegraded === state.storageDegraded
   ) {
     return;
   }
@@ -159,6 +163,11 @@ export function initOfflineStore(next: KeyValueStore): void {
   generation += 1;
   installTriggers();
   void refreshCounts();
+}
+
+/** Surface SQLite fallback in the banner instead of hiding it (Expo-9). */
+export function noteStorageDegraded(): void {
+  setState({ storageDegraded: true });
 }
 
 function queueFor(scope: OfflineScope): OfflineQueue {
@@ -223,14 +232,21 @@ export function getOfflineScope(): OfflineScope | null {
  * queued writes stay persisted under their own keys, resumed only if
  * the same user signs back in.
  */
-export async function clearOfflineCacheForUser(userId: string): Promise<void> {
+export async function clearOfflineCacheForUser(userId: string): Promise<boolean> {
   generation += 1;
   sealedUsers.add(userId);
   for (const listener of clearListeners) listener(userId);
   if (state.scope?.userId === userId) {
     setState({ servingStale: false, staleSince: null });
   }
-  await cache.clearUser(userId);
+  try {
+    await cache.clearUser(userId);
+    return true;
+  } catch {
+    // Reported, not swallowed (wave335 Expo-6): the caller surfaces
+    // that cached reads may remain on the device.
+    return false;
+  }
 }
 
 /**
@@ -438,21 +454,32 @@ export async function retryOfflineRested(): Promise<void> {
   if (isCurrentScope(scope)) await flushOfflineQueue();
 }
 
-/** Explicit user action only: discard rested operations. */
-export async function discardOfflineRested(): Promise<void> {
+/**
+ * Explicit user action only: discard rested operations. When
+ * `expectedScope` is given (the scope that armed the confirmation,
+ * wave335 Expo-7) a scope change since arming refuses the discard
+ * instead of deleting the new user's entries. Returns whether the
+ * discard actually ran.
+ */
+export async function discardOfflineRested(expectedScope?: OfflineScope): Promise<boolean> {
   const scope = state.scope;
-  if (!scope) return;
+  if (!scope) return false;
+  if (expectedScope && scopeKeyOf(expectedScope) !== scopeKeyOf(scope)) return false;
   await queueFor(scope).discardRested();
   await refreshCounts();
   // Discarding a rested save may unblock a queued close behind it.
   if (isCurrentScope(scope)) await flushOfflineQueue();
+  return true;
 }
 
 /** Explicit user action only: discard quarantined corrupt entries. */
-export async function discardOfflineCorrupt(): Promise<void> {
-  if (!state.scope) return;
-  await queueFor(state.scope).discardCorrupt();
+export async function discardOfflineCorrupt(expectedScope?: OfflineScope): Promise<boolean> {
+  const scope = state.scope;
+  if (!scope) return false;
+  if (expectedScope && scopeKeyOf(expectedScope) !== scopeKeyOf(scope)) return false;
+  await queueFor(scope).discardCorrupt();
   await refreshCounts();
+  return true;
 }
 
 export type ReadMeta<T> = { data: T; stale: boolean; savedAt: number | null };
@@ -481,7 +508,7 @@ export async function cachedReadMeta<T, S = T>(args: {
   scope: OfflineScope | null;
   name: string;
   ttlMs: number;
-  load: () => Promise<T>;
+  load: (signal: AbortSignal) => Promise<T>;
   serialize?: (value: T) => S;
   deserialize?: (stored: S) => T;
   validate?: (value: T) => boolean;
@@ -514,7 +541,10 @@ export async function cachedReadMeta<T, S = T>(args: {
     if (hit) return hit;
   }
   try {
-    const data = await withTimeout(load(), args.timeoutMs ?? READ_TIMEOUT_MS);
+    const data = await withTimeoutSignal(
+      (signal) => load(signal),
+      args.timeoutMs ?? READ_TIMEOUT_MS,
+    );
     if (args.validate && !args.validate(data)) throw new ScopeChangedError();
     noteNetworkSuccess(gen);
     if (scope && gen === generation && !sealedUsers.has(scope.userId)) {
@@ -590,7 +620,7 @@ export async function enqueueOfflineBatch(
  */
 export async function writeOrQueue<T>(
   payload: QueuedOpPayload,
-  send: () => Promise<T>,
+  send: (signal: AbortSignal) => Promise<T>,
   expectedScope?: OfflineScope,
 ): Promise<WriteOutcome<T>> {
   const scope = state.scope;
@@ -598,7 +628,10 @@ export async function writeOrQueue<T>(
   // No organization chosen yet: there is no queue this write could
   // belong to, so send directly and let failure surface honestly.
   if (!scope || scope.orgId === NO_ORG) {
-    return { queued: false, value: await withTimeout(send(), WRITE_TIMEOUT_MS) };
+    return {
+      queued: false,
+      value: await withTimeoutSignal((signal) => send(signal), WRITE_TIMEOUT_MS),
+    };
   }
   const gen = generation;
   if (state.connectivity === "offline") {
@@ -608,7 +641,7 @@ export async function writeOrQueue<T>(
   }
   try {
     assertOfflineScope(scope);
-    const value = await withTimeout(send(), WRITE_TIMEOUT_MS);
+    const value = await withTimeoutSignal((signal) => send(signal), WRITE_TIMEOUT_MS);
     noteNetworkSuccess(gen);
     return { queued: false, value };
   } catch (err) {

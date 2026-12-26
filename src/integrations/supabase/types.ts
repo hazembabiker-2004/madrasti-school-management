@@ -1,16 +1,16 @@
-// Database types for this tree's canonical DDL: 23 migrations through
-// 20261225170000_pentest3_corrective (supabase/migrations/20261223*..
-// 20261225*), including the four durable-authority helper functions
-// added by 170000 (has_permission_durable,
+// Database types for this tree's canonical DDL: 24 migrations through
+// 20261226180000_pentest4_sql_corrective (supabase/migrations/20261223*..
+// 20261226*), including the durable-authority helper functions added
+// by 170000 (has_permission_durable,
 // has_permission_in_department_durable, permission_authority_expires_at,
-// role_within_durable_authority), hand-pinned to that migration's
-// signatures in the wave331 merge. Honest live state: the live project
-// has 21 migrations applied; 20261225170000 is NOT applied live yet, so
-// these types describe the canonical chain, not the live schema.
-// No live project was contacted. Regenerate from a local Postgres
-// applying the same chain (supabase gen types --db-url <local>
-// --schema public) once the schema is frozen, and
-// keep expo/integrations/supabase/types.ts an identical copy.
+// role_within_durable_authority), hand-pinned to those migrations'
+// signatures. Honest live state: the live project has 23 migrations
+// applied (through 20261225170000); 20261226180000 is NOT applied live
+// yet, so these types describe the canonical chain, not the live
+// schema. Regenerate from a local Postgres applying the same chain
+// (supabase gen types --db-url <local> --schema public) once the
+// schema is frozen, and keep expo/integrations/supabase/types.ts an
+// identical copy.
 export type Json =
   | string
   | number

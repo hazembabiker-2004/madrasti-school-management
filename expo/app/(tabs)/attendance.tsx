@@ -38,7 +38,7 @@ import { useSession } from "@/lib/madrasti/session";
 import { useAsync } from "@/lib/madrasti/use-async";
 
 export default function AttendanceScreen() {
-  const { org, locale, can, canIn, perms } = useSession();
+  const { org, locale, can, canIn, perms, identityKey } = useSession();
   const dir = rtl(locale);
   const colors = useMadrastiColors();
   const styles = useMadrastiStyles();
@@ -57,14 +57,18 @@ export default function AttendanceScreen() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const date = todayIso();
-  // Switching organization must never carry the previous organization's
-  // register (session, marks, section) into the new one's screen, where
-  // a save would queue it under the wrong scope. Reset everything and
-  // invalidate any open/save still in flight for the old organization.
-  const orgRef = useRef(orgId);
-  useEffect(() => {
-    if (orgRef.current === orgId) return;
-    orgRef.current = orgId;
+  // Local state is bound to user+organization (wave335 Expo-1), not
+  // the organization alone: a session switch inside the SAME
+  // organization (deep-link sign-in) must never carry the previous
+  // user's register (session, marks, names) into the new session,
+  // where a save would queue it under the wrong user. Reset during
+  // render (React's adjust-state pattern) so no frame ever paints the
+  // previous user's data, and invalidate in-flight open/save via the
+  // identity ref below.
+  const [stateIdentity, setStateIdentity] = useState(identityKey);
+  const orgRef = useRef(identityKey);
+  if (stateIdentity !== identityKey) {
+    setStateIdentity(identityKey);
     setSectionId("");
     setMarks([]);
     setNames(new Map());
@@ -72,7 +76,10 @@ export default function AttendanceScreen() {
     setSessionStatus("");
     setNotice(null);
     setBusy(false);
-  }, [orgId]);
+  }
+  useEffect(() => {
+    orgRef.current = identityKey;
+  }, [identityKey]);
 
   // Pentest3-5: permission gate BEFORE any fetch (see invoices.tsx).
   // fetchSections / fetchStudentNames / openRegister write the
@@ -91,7 +98,7 @@ export default function AttendanceScreen() {
         canIn("attendance.view", section.branch_id) ||
         canIn("attendance.record", section.branch_id),
     );
-  }, [orgId, allowed, perms]);
+  }, [orgId, allowed, perms, identityKey]);
 
   // Student names are shared by invoices/results/attendance: they are
   // purged only when no permission that may show them remains.
@@ -135,6 +142,7 @@ export default function AttendanceScreen() {
       return;
     }
     const forOrg = orgId;
+    const forIdentity = identityKey;
     const forSection = sectionId;
     setBusy(true);
     setNotice(null);
@@ -150,7 +158,7 @@ export default function AttendanceScreen() {
         if (isNetworkError(err)) return new Map<string, string>();
         throw err;
       });
-      if (orgRef.current !== forOrg) return;
+      if (orgRef.current !== forIdentity) return;
       setNames(studentNames);
       if (register.stale) setNotice(t(locale, "connStale"));
       setSessionId(register.session?.id ?? null);
@@ -163,18 +171,19 @@ export default function AttendanceScreen() {
         })),
       );
     } catch (err) {
-      if (orgRef.current !== forOrg) return;
+      if (orgRef.current !== forIdentity) return;
       // A register never opened online cannot be invented offline: its
       // session is the server's authority. Say exactly that.
       setNotice(t(locale, isNetworkError(err) ? "offlineOpenFailed" : "error"));
     } finally {
-      if (orgRef.current === forOrg) setBusy(false);
+      if (orgRef.current === forIdentity) setBusy(false);
     }
   }
 
   async function save(close: boolean) {
     if (!allowed || !sessionId || !orgId || busy) return;
     const forOrg = orgId;
+    const forIdentity = identityKey;
     const forSession = sessionId;
     setBusy(true);
     setNotice(null);
@@ -183,7 +192,7 @@ export default function AttendanceScreen() {
         // Atomic save+close: both queue or neither does, and a partial
         // outcome (marks saved, close not queued) is said plainly.
         const outcome = await saveAndCloseRegister(forOrg, forSession, marks);
-        if (orgRef.current !== forOrg) return;
+        if (orgRef.current !== forIdentity) return;
         if (outcome.partial) {
           setNotice(t(locale, "savedCloseNotQueued"));
         } else {
@@ -192,13 +201,13 @@ export default function AttendanceScreen() {
         }
       } else {
         const saved = await saveRegister(forOrg, forSession, marks);
-        if (orgRef.current !== forOrg) return;
+        if (orgRef.current !== forIdentity) return;
         // Offline is not an error: the كشف is stored on the device and
         // syncs when the connection returns.
         setNotice(t(locale, saved.queued ? "savedLocally" : "saved"));
       }
     } catch (err) {
-      if (orgRef.current !== forOrg) return;
+      if (orgRef.current !== forIdentity) return;
       setNotice(
         t(
           locale,
@@ -214,7 +223,7 @@ export default function AttendanceScreen() {
         ),
       );
     } finally {
-      if (orgRef.current === forOrg) setBusy(false);
+      if (orgRef.current === forIdentity) setBusy(false);
     }
   }
 
@@ -306,12 +315,15 @@ export default function AttendanceScreen() {
                   label={t(locale, "minutes")}
                   value={mark.minutesLate}
                   keyboard="numeric"
+                  maxLength={3}
                   locale={locale}
                   error={markError(mark) ? t(locale, "minutesError") : null}
                   onChangeText={(value) =>
                     setMarks((rows) =>
                       rows.map((row, i) =>
-                        i === index ? { ...row, minutesLate: value.replace(/[^0-9]/g, "") } : row,
+                        i === index
+                          ? { ...row, minutesLate: value.replace(/[^0-9]/g, "").slice(0, 3) }
+                          : row,
                       ),
                     )
                   }

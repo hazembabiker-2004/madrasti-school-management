@@ -23,6 +23,7 @@ import {
   isCaptchaAttemptFresh,
 } from "@/lib/madrasti/captcha";
 import { t } from "@/lib/madrasti/i18n";
+import { isValidEmailInput, MAX_EMAIL_LENGTH, MAX_PASSWORD_LENGTH } from "@/lib/madrasti/logic";
 import { useSession } from "@/lib/madrasti/session";
 import { supabase } from "@/lib/madrasti/supabase";
 
@@ -41,12 +42,15 @@ export default function LoginScreen() {
   const dir = rtl(locale);
 
   const emailError =
-    email.length > 0 && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
-      ? t(locale, "invalidEmail")
-      : null;
+    email.length > 0 && !isValidEmailInput(email) ? t(locale, "invalidEmail") : null;
   const passwordError =
     password.length > 0 && password.length < 6 ? t(locale, "shortPassword") : null;
-  const valid = !emailError && !passwordError && email.trim().length > 0 && password.length >= 6;
+  const valid =
+    !emailError &&
+    !passwordError &&
+    isValidEmailInput(email) &&
+    password.length >= 6 &&
+    password.length <= MAX_PASSWORD_LENGTH;
 
   async function verifyCaptcha() {
     if (captcha.kind !== "on" || busy) return;
@@ -123,7 +127,8 @@ export default function LoginScreen() {
         <Field
           label={t(locale, "email")}
           value={email}
-          onChangeText={setEmail}
+          onChangeText={(value) => setEmail(value.slice(0, MAX_EMAIL_LENGTH))}
+          maxLength={MAX_EMAIL_LENGTH}
           keyboard="email-address"
           autoComplete="email"
           textContentType="emailAddress"
@@ -134,7 +139,8 @@ export default function LoginScreen() {
         <Field
           label={t(locale, "password")}
           value={password}
-          onChangeText={setPassword}
+          onChangeText={(value) => setPassword(value.slice(0, MAX_PASSWORD_LENGTH))}
+          maxLength={MAX_PASSWORD_LENGTH}
           secure
           autoComplete="password"
           textContentType="password"

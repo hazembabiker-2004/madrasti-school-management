@@ -35,9 +35,10 @@
  * - Captcha origins appear only when the build actually configures a
  *   provider (src/lib/captcha.ts owns the per-provider map); with
  *   Captcha off, `frame-src 'none'` and no provider origin is admitted.
- * - Google Fonts serves the Arabic/Latin webfonts named in
- *   src/routes/__root.tsx; self-hosting them would let both font
- *   origins leave the policy.
+ * - No third-party font origin: __root.tsx loads no Google Fonts
+ *   (which disclosed visitor IPs on sign-in/recovery pages); the
+ *   stack in styles.css is local/system until self-hosted woff2
+ *   files are added with pinned hashes.
  * - Localhost development gets the extra allowances Vite HMR needs
  *   (inline/eval + websocket) and no HSTS/upgrade directives;
  *   production hostnames never do.
@@ -81,8 +82,8 @@ export function contentSecurityPolicy(url: URL, options: SecurityHeaderOptions =
       ? ["'self'", "'unsafe-inline'", "'unsafe-eval'", ...captcha.script]
       : ["'self'", ...(nonce ? [`'nonce-${nonce}'`] : []), ...captcha.script],
     "script-src-attr": ["'none'"],
-    "style-src": ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com", ...captcha.style],
-    "font-src": ["'self'", "https://fonts.gstatic.com", "data:"],
+    "style-src": ["'self'", "'unsafe-inline'", ...captcha.style],
+    "font-src": ["'self'"],
     "img-src": dev
       ? ["'self'", "data:", "blob:", SUPABASE_HTTPS, "http://localhost:*"]
       : ["'self'", "data:", "blob:", SUPABASE_HTTPS],
@@ -97,9 +98,9 @@ export function contentSecurityPolicy(url: URL, options: SecurityHeaderOptions =
         ]
       : ["'self'", SUPABASE_HTTPS, SUPABASE_WSS, ...captcha.connect],
     "frame-src": captcha.frame.length > 0 ? captcha.frame : ["'none'"],
-    "worker-src": ["'self'", "blob:"],
+    "worker-src": ["'self'"],
     "manifest-src": ["'self'"],
-    "media-src": ["'self'", "blob:", "data:"],
+    "media-src": ["'self'"],
     "object-src": ["'none'"],
     "base-uri": ["'self'"],
     "form-action": ["'self'"],
@@ -126,9 +127,12 @@ export function securityHeaders(
   headers.set("content-security-policy", contentSecurityPolicy(url, options));
   headers.set("x-content-type-options", "nosniff");
   headers.set("x-frame-options", "DENY");
-  // Auth and password-reset links carry codes in the URL; never leak the
-  // full URL to another origin through the Referer header.
-  headers.set("referrer-policy", "same-origin");
+  // Auth/recovery links carry token_hash/code/state in the URL until
+  // the page scrubs it; same-origin would still send the full URL as
+  // Referer on subresource/API requests into server logs. Send none.
+  // (The initial navigation GET itself is necessarily logged by the
+  // server that serves it; no header can prevent that.)
+  headers.set("referrer-policy", "no-referrer");
   // Deny every powerful feature the app does not use (no camera,
   // microphone, geolocation, payment, USB/serial/HID/Bluetooth,
   // sensors, XR, display capture or wake lock anywhere in src/);
@@ -160,7 +164,8 @@ export function securityHeaders(
       "microphone=()",
       "midi=()",
       "payment=()",
-      "publickey-credentials-get=(self)",
+      "publickey-credentials-create=()",
+      "publickey-credentials-get=()",
       "screen-wake-lock=()",
       "serial=()",
       "sync-xhr=()",
@@ -168,9 +173,9 @@ export function securityHeaders(
       "xr-spatial-tracking=()",
     ].join(", "),
   );
-  // allow-popups keeps OAuth popup flows working while isolating the
-  // browsing context group from cross-origin openers.
-  headers.set("cross-origin-opener-policy", "same-origin-allow-popups");
+  // No OAuth/popup flow exists (PKCE redirect + iframe Captcha), so
+  // full opener isolation applies.
+  headers.set("cross-origin-opener-policy", "same-origin");
   headers.set("cross-origin-resource-policy", "same-origin");
   headers.set("x-dns-prefetch-control", "off");
   if (https && !dev) {

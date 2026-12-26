@@ -61,3 +61,8 @@ wave324_rbac 65
 # temporary-override escalation, log_activity flood, org-assets cap,
 # audit triggers + registration-code redaction).
 pentest3 41
+# Pentest4 SQL corrective (20261226180000, wave335): suite
+# pentest4_sql.sql, 32 assertions (PT4a..PT4af: durable destruction
+# guards, invite renewal/rate-limit/list cap, decline expired and
+# inactive invitations, owner person immunity).
+pentest4_sql 32

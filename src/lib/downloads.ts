@@ -191,6 +191,24 @@ export function areDownloadsPublishable(downloads: readonly AndroidDownload[]): 
   if (!downloads.every(isValidAndroidDownload)) return false;
   if (!downloads.every((download) => download.url === null || isAllowedApkUrl(download.url)))
     return false;
-  const published = downloads.filter(isPublishedDownload).length;
-  return published === 0 || published === downloads.length;
+  const published = downloads.filter(isPublishedDownload);
+  if (published.length === 0) return true;
+  if (published.length !== downloads.length) return false;
+  // Cross-variant identity (wave333 supply-4): both variants are the
+  // same app release, so version and signing certificate must match
+  // exactly, the files must differ, and each URL basename must be the
+  // canonical madrasti-<variant>-<version>.apk with no query/fragment
+  // (a renamed or swapped file cannot publish under the other label).
+  const [first, second] = published as [AndroidDownload, AndroidDownload];
+  if (first.version !== second.version) return false;
+  if (first.signingCertSha256 !== second.signingCertSha256) return false;
+  if (first.sha256 === second.sha256 || first.url === second.url) return false;
+  return published.every((download) => {
+    const parsed = new URL(download.url as string);
+    return (
+      parsed.search === "" &&
+      parsed.hash === "" &&
+      parsed.pathname.endsWith(`/madrasti-${download.variant}-${download.version}.apk`)
+    );
+  });
 }

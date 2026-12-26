@@ -5,14 +5,21 @@
 // offline work is hidden: pending counts and failures stay visible
 // until they resolve.
 
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { fontFamily, rtl, useMadrastiColors } from "@/components/madrasti/ui";
 import { t, type MessageKey } from "./i18n";
 import { currentIntegrity, type IntegrityReasonKey } from "./integrity";
-import { formatNumber, type Locale } from "./logic";
+import {
+  armConfirmation,
+  CONFIRMATION_TTL_MS,
+  formatNumber,
+  isConfirmationValid,
+  type Locale,
+  type ScopedConfirmation,
+} from "./logic";
 import {
   discardOfflineCorrupt,
   discardOfflineRested,
@@ -41,7 +48,20 @@ export function OfflineBanner({ locale }: { locale: Locale }) {
   // one tap: the first press only arms this explicit confirmation, the
   // second (separate) press executes. Discard is scoped to the current
   // account's queue only; the confirmation text says so.
-  const [confirmDiscard, setConfirmDiscard] = useState<"rested" | "corrupt" | null>(null);
+  // Bound to the arming user+organization and expiring (wave335
+  // Expo-7): confirming after a session switch must not discard the
+  // new user's queue entries.
+  const [confirmDiscard, setConfirmDiscard] = useState<ScopedConfirmation<
+    "rested" | "corrupt"
+  > | null>(null);
+  const scope = offline.scope;
+  const scopeKey = scope ? `${scope.userId}:${scope.orgId}` : "";
+  const armedDiscard = isConfirmationValid(confirmDiscard, scopeKey) ? confirmDiscard : null;
+  useEffect(() => {
+    if (!confirmDiscard) return;
+    const timer = setTimeout(() => setConfirmDiscard(null), CONFIRMATION_TTL_MS);
+    return () => clearTimeout(timer);
+  }, [confirmDiscard]);
 
   const dotColor = offline.syncing
     ? colors.brass
@@ -93,6 +113,20 @@ export function OfflineBanner({ locale }: { locale: Locale }) {
           {statusText}
         </Text>
       </View>
+      {offline.storageDegraded ? (
+        <Text
+          accessibilityRole="alert"
+          style={{
+            color: colors.stamp,
+            fontSize: 13,
+            lineHeight: 20,
+            fontFamily: fontFamily.bold,
+            ...dir.align,
+          }}
+        >
+          {t(locale, "storageDegraded")}
+        </Text>
+      ) : null}
       {integrity.level === "warn" ? (
         <View
           accessibilityRole="alert"
@@ -166,7 +200,7 @@ export function OfflineBanner({ locale }: { locale: Locale }) {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t(locale, "discardStuck")}
-            onPress={() => setConfirmDiscard("rested")}
+            onPress={() => setConfirmDiscard(armConfirmation("rested", scopeKey))}
             style={{ minHeight: 44, justifyContent: "center" }}
           >
             <Text
@@ -200,7 +234,7 @@ export function OfflineBanner({ locale }: { locale: Locale }) {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t(locale, "discardCorrupt")}
-            onPress={() => setConfirmDiscard("corrupt")}
+            onPress={() => setConfirmDiscard(armConfirmation("corrupt", scopeKey))}
             style={{ minHeight: 44, justifyContent: "center" }}
           >
             <Text
@@ -217,7 +251,7 @@ export function OfflineBanner({ locale }: { locale: Locale }) {
           </Pressable>
         </View>
       ) : null}
-      {confirmDiscard !== null ? (
+      {armedDiscard !== null ? (
         <View accessibilityRole="alert" style={{ gap: 4 }}>
           <Text
             style={{
@@ -230,7 +264,7 @@ export function OfflineBanner({ locale }: { locale: Locale }) {
           >
             {t(
               locale,
-              confirmDiscard === "rested"
+              armedDiscard.kind === "rested"
                 ? "confirmDiscardStuckTitle"
                 : "confirmDiscardCorruptTitle",
             )}
@@ -246,10 +280,15 @@ export function OfflineBanner({ locale }: { locale: Locale }) {
           >
             {t(
               locale,
-              confirmDiscard === "rested" ? "confirmDiscardStuckBody" : "confirmDiscardCorruptBody",
+              armedDiscard.kind === "rested"
+                ? "confirmDiscardStuckBody"
+                : "confirmDiscardCorruptBody",
             ).replace(
               "{count}",
-              formatNumber(confirmDiscard === "rested" ? offline.failed : offline.corrupt, locale),
+              formatNumber(
+                armedDiscard.kind === "rested" ? offline.failed : offline.corrupt,
+                locale,
+              ),
             )}
           </Text>
           <View style={[dir.row, { alignItems: "center", gap: 16, flexWrap: "wrap" }]}>
@@ -257,9 +296,16 @@ export function OfflineBanner({ locale }: { locale: Locale }) {
               accessibilityRole="button"
               accessibilityLabel={t(locale, "confirmDiscard")}
               onPress={() => {
-                const kind = confirmDiscard;
+                if (!isConfirmationValid(confirmDiscard, scopeKey) || !scope) {
+                  setConfirmDiscard(null);
+                  return;
+                }
+                const kind = confirmDiscard.kind;
                 setConfirmDiscard(null);
-                void (kind === "rested" ? discardOfflineRested() : discardOfflineCorrupt());
+                // Scope-checked again at execution (Expo-7).
+                void (kind === "rested"
+                  ? discardOfflineRested(scope)
+                  : discardOfflineCorrupt(scope));
               }}
               style={{ minHeight: 44, justifyContent: "center" }}
             >

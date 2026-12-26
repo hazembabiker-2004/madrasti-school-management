@@ -99,15 +99,27 @@ export function averagePercent(percents: readonly (number | null)[]): number | n
  * tiebreaker.
  */
 export async function fetchAllPages<T>(
-  fetchPage: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>,
+  fetchPage: (
+    from: number,
+    to: number,
+    signal?: AbortSignal,
+  ) => PromiseLike<{ data: T[] | null; error: unknown }>,
   pageSize = 1000,
   maxRows = 50_000,
+  signal?: AbortSignal,
 ): Promise<T[]> {
   if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 1000)
     throw new RangeError(`pageSize must be between 1 and 1000; got ${pageSize}.`);
   const rows: T[] = [];
   for (let from = 0; ; from += pageSize) {
-    const { data, error } = await fetchPage(from, from + pageSize - 1);
+    // Real cancellation between pages too (wave335 Expo-2): an aborted
+    // loop stops instead of paging on under a new session.
+    if (signal?.aborted) {
+      const err = new Error("The operation was aborted");
+      err.name = "AbortError";
+      throw err;
+    }
+    const { data, error } = await fetchPage(from, from + pageSize - 1, signal);
     if (error) throw error;
     const page = data ?? [];
     rows.push(...page);
@@ -204,12 +216,29 @@ export type PermRow = {
  * then apply canIn/canAll to what they actually show.
  */
 export function can(rows: readonly PermRow[], key: string): boolean {
-  return rows.some((r) => r.permission_key === key);
+  // Deny-aware (wave335 Expo-8): a branch-scoped grant whose every
+  // branch is explicitly denied holds the permission NOWHERE, so the
+  // gate must not open. An org-wide grant still holds it somewhere
+  // outside the denied branches (the branch universe is not known
+  // here); canIn decides each concrete branch, deny first.
+  return rows.some((r) => {
+    if (r.permission_key !== key) return false;
+    if (r.org_wide) return true;
+    const denied = new Set(r.denied_branch_ids ?? []);
+    return r.branch_ids.some((branchId) => !denied.has(branchId));
+  });
 }
 
-/** Holds the permission for the whole organization (org-wide grant). */
+/**
+ * Holds the permission for the WHOLE organization: an org-wide grant
+ * with no explicit branch deny (wave335 Expo-8). An org-wide grant
+ * carrying a deny is not "all" — treating it as such let unfiltered
+ * org-wide surfaces carry the denied branch's rows.
+ */
 export function canAll(rows: readonly PermRow[], key: string): boolean {
-  return rows.some((r) => r.permission_key === key && r.org_wide);
+  return rows.some(
+    (r) => r.permission_key === key && r.org_wide && (r.denied_branch_ids?.length ?? 0) === 0,
+  );
 }
 
 /**
@@ -231,6 +260,24 @@ export function canIn(rows: readonly PermRow[], key: string, branchId: string): 
       !r.denied_branch_ids?.includes(branchId) &&
       (r.org_wide || r.branch_ids.includes(branchId)),
   );
+}
+
+/**
+ * Fail-closed context commit (wave335 Expo-5): when the fresh context
+ * load succeeds but the permission load fails, the NEW context/org are
+ * committed with NO permissions — never the previous org's or the
+ * previous user's stale grants. `perms === null` means that partial
+ * failure. A total context failure is handled by the caller (offline
+ * cache may still serve the same user); it must not reuse this path.
+ */
+export function resolveContextCommit<T extends MembershipLike>(
+  memberships: readonly T[],
+  accountActive: boolean,
+  perms: readonly PermRow[] | null,
+): { org: T | null; perms: PermRow[]; error: boolean } {
+  const org = accountActive ? pickActiveOrg(memberships, null) : null;
+  if (perms === null) return { org, perms: [], error: true };
+  return { org, perms: [...perms], error: false };
 }
 
 // --- Membership selection ---
@@ -265,6 +312,28 @@ export function pickActiveOrg<T extends MembershipLike>(
  */
 export const MIN_PASSWORD_LENGTH = 10;
 
+/**
+ * Input ceilings (wave335 Expo-11): every text field is bounded so a
+ * pasted megabyte cannot wedge rendering, storage, or an auth request.
+ * Email follows RFC 5321's 254-octet path limit; passwords are capped
+ * well above any sane passphrase; search matches the server-side
+ * global_search expectation of a short query.
+ */
+export const MAX_EMAIL_LENGTH = 254;
+export const MAX_PASSWORD_LENGTH = 128;
+export const MAX_SEARCH_QUERY_LENGTH = 100;
+export const MAX_MINUTES_LATE_LENGTH = 3;
+
+/** True when an email is present, bounded, and plausibly shaped. */
+export function isValidEmailInput(email: string): boolean {
+  const trimmed = email.trim();
+  return (
+    trimmed.length > 0 &&
+    trimmed.length <= MAX_EMAIL_LENGTH &&
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)
+  );
+}
+
 /** Invitations are only claimed for a confirmed email (server re-checks). */
 export function mayAcceptInvitations(
   user: { email_confirmed_at?: string | null } | null | undefined,
@@ -272,11 +341,12 @@ export function mayAcceptInvitations(
   return Boolean(user?.email_confirmed_at);
 }
 
-export type NewPasswordError = "shortPassword" | "passwordMismatch" | null;
+export type NewPasswordError = "shortPassword" | "longPassword" | "passwordMismatch" | null;
 
-/** Validate a set-password form: policy length, then confirmation match. */
+/** Validate a set-password form: policy length bounds, then match. */
 export function validateNewPassword(password: string, confirmation: string): NewPasswordError {
   if (password.length < MIN_PASSWORD_LENGTH) return "shortPassword";
+  if (password.length > MAX_PASSWORD_LENGTH) return "longPassword";
   if (password !== confirmation) return "passwordMismatch";
   return null;
 }
@@ -479,6 +549,49 @@ export function rememberSeenAuthLink(
   return next.length > max ? next.slice(next.length - max) : next;
 }
 
+// --- Scoped confirmations (wave335 Expo-7) ---
+
+/**
+ * A destructive confirmation (discard queue entries, wipe device) is
+ * bound to the exact user+organization scope that armed it and
+ * expires quickly. Arming as one user and confirming after a session
+ * switch in the same organization must never execute against the new
+ * user's data, and an armed confirmation left on screen must not stay
+ * live indefinitely.
+ */
+export const CONFIRMATION_TTL_MS = 60_000;
+
+export type ScopedConfirmation<K extends string = string> = {
+  kind: K;
+  /** `${userId}:${orgId}` of the arming scope. */
+  scopeKey: string;
+  armedAt: number;
+};
+
+export function armConfirmation<K extends string>(
+  kind: K,
+  scopeKey: string,
+  now: number = Date.now(),
+): ScopedConfirmation<K> {
+  return { kind, scopeKey, armedAt: now };
+}
+
+export function isConfirmationValid<K extends string>(
+  confirmation: ScopedConfirmation<K> | null | undefined,
+  scopeKey: string,
+  now: number = Date.now(),
+  ttlMs: number = CONFIRMATION_TTL_MS,
+): confirmation is ScopedConfirmation<K> {
+  return (
+    confirmation !== null &&
+    confirmation !== undefined &&
+    confirmation.scopeKey === scopeKey &&
+    scopeKey.length > 0 &&
+    now - confirmation.armedAt >= 0 &&
+    now - confirmation.armedAt <= ttlMs
+  );
+}
+
 // --- Sign-out (local session always cleared) ---
 
 export type SignOutOutcome = { error: unknown } | null | undefined;
@@ -499,12 +612,25 @@ export type SignOutOutcome = { error: unknown } | null | undefined;
 export async function signOutRevokingThenClearingLocal(deps: {
   revokeServerSession: () => PromiseLike<SignOutOutcome>;
   clearLocalSession: () => PromiseLike<SignOutOutcome>;
-}): Promise<{ serverRevoked: boolean; localCleared: boolean }> {
+  /**
+   * Checked immediately before the local clear (wave335 Expo-2): the
+   * revocation can outlive a session switch (deep-link sign-in as
+   * another user while the old sign-out is still in flight), and the
+   * late local clear must never delete the NEW user's session.
+   * Returning false skips the clear and reports localCleared=false
+   * with skippedLocalClear=true so the caller can tell "not mine to
+   * clear" apart from "clear failed".
+   */
+  shouldClearLocal?: () => boolean;
+}): Promise<{ serverRevoked: boolean; localCleared: boolean; skippedLocalClear: boolean }> {
   let serverRevoked = false;
   try {
     serverRevoked = !(await deps.revokeServerSession())?.error;
   } catch {
     serverRevoked = false;
+  }
+  if (deps.shouldClearLocal && !deps.shouldClearLocal()) {
+    return { serverRevoked, localCleared: false, skippedLocalClear: true };
   }
   let localCleared = false;
   try {
@@ -512,7 +638,7 @@ export async function signOutRevokingThenClearingLocal(deps: {
   } catch {
     localCleared = false;
   }
-  return { serverRevoked, localCleared };
+  return { serverRevoked, localCleared, skippedLocalClear: false };
 }
 
 // --- Teacher timetable ---

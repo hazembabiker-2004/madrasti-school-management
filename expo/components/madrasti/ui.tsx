@@ -198,6 +198,7 @@ export function Field({
   textContentType,
   returnKeyType,
   onSubmitEditing,
+  maxLength = 512,
 }: {
   label: string;
   value: string;
@@ -210,6 +211,8 @@ export function Field({
   textContentType?: "emailAddress" | "password" | "newPassword" | "none";
   returnKeyType?: "next" | "done" | "search" | "go";
   onSubmitEditing?: () => void;
+  /** Hard input ceiling (wave335 Expo-11); callers pass tighter bounds. */
+  maxLength?: number;
 }) {
   const dir = rtl(locale);
   const palette = useMadrastiColors();
@@ -228,6 +231,7 @@ export function Field({
         textContentType={textContentType}
         returnKeyType={returnKeyType}
         onSubmitEditing={onSubmitEditing}
+        maxLength={maxLength}
         placeholderTextColor={palette.muted}
         style={[styles.input, dir.align, dir.writing, error ? styles.inputError : null]}
       />

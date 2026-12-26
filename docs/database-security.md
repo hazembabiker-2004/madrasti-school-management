@@ -424,7 +424,7 @@ each remaining step needs only Hazem's account/key, in this order:
    `supabase/config.toml` names `CAPTCHA_PROVIDER`/`CAPTCHA_SECRET` for
    the CLI path) and re-prove sign-in on both clients. Rollback:
    disable in the dashboard first, then clear the client values.
-2. **Logo-orphan sweep:** `.github/workflows/logo-orphan-sweep.yml` is
+2. **Logo-orphan sweep:** `.github/workflows/logo-sweep.yml` is
    ready (weekly `--apply`, manual dry-run by default, pinned actions,
    `contents: read`). Hazem grants the `workflows` permission so it can
    be pushed with `ci.yml`, and adds the `SUPABASE_URL` and

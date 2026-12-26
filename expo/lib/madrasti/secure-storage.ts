@@ -18,6 +18,15 @@
 //              out) rather than a corrupt session.
 //   removeItem deletes the pointer first (the commit), then sweeps the
 //              chunks best-effort; orphaned chunks are unreachable.
+// Orphan generations (wave335 Expo-3): a kill between chunk writes and
+// the pointer flip used to strand a whole generation under a random
+// name nothing could enumerate (SecureStore has no key listing), so
+// session material lingered forever and sign-out/wipe never removed
+// it. Every generation is therefore recorded in `${key}.gens`
+// (generation -> chunk count) BEFORE its first chunk is written, and
+// every operation sweeps recorded generations that are not the live
+// pointer's. A kill before the manifest write has written no chunks;
+// a kill after it leaves a recorded, sweepable orphan.
 // Operations on the same key are serialized, so a token refresh racing a
 // sign-out cannot interleave chunk writes. The pre-pointer legacy
 // layout (`${key}.n` + `${key}.<i>`, or a plain `${key}`) is no longer
@@ -95,6 +104,62 @@ export function createAtomicStorage(store: KeyValueStore): KeyValueStore {
     return next;
   }
 
+  type GenerationManifest = Record<string, number>;
+
+  async function readManifest(key: string): Promise<GenerationManifest> {
+    try {
+      const raw = await store.getItem(`${key}.gens`);
+      if (!raw) return {};
+      const parsed: unknown = JSON.parse(raw);
+      if (typeof parsed !== "object" || parsed === null) return {};
+      const manifest: GenerationManifest = {};
+      for (const [gen, chunks] of Object.entries(parsed)) {
+        if (
+          /^[a-z0-9]+$/.test(gen) &&
+          Number.isInteger(chunks) &&
+          (chunks as number) > 0 &&
+          (chunks as number) <= 512
+        ) {
+          manifest[gen] = chunks as number;
+        }
+      }
+      return manifest;
+    } catch {
+      return {};
+    }
+  }
+
+  async function writeManifest(key: string, manifest: GenerationManifest): Promise<void> {
+    if (Object.keys(manifest).length === 0) {
+      await store.removeItem(`${key}.gens`);
+      return;
+    }
+    await store.setItem(`${key}.gens`, JSON.stringify(manifest));
+  }
+
+  /**
+   * Delete every recorded generation except `keepGen`, then persist
+   * the pruned manifest. Best-effort: a failed chunk delete keeps its
+   * manifest entry so the next operation retries the sweep.
+   */
+  async function sweepOrphans(key: string, keepGen: string | null): Promise<void> {
+    const manifest = await readManifest(key);
+    const remaining: GenerationManifest = {};
+    for (const [gen, chunks] of Object.entries(manifest)) {
+      if (gen === keepGen) {
+        remaining[gen] = chunks;
+        continue;
+      }
+      const results = await Promise.allSettled(
+        Array.from({ length: chunks }, (_, i) => store.removeItem(`${key}.g${gen}.${i}`)),
+      );
+      if (results.some((r) => r.status === "rejected")) remaining[gen] = chunks;
+    }
+    if (JSON.stringify(remaining) !== JSON.stringify(manifest)) {
+      await writeManifest(key, remaining).catch(() => undefined);
+    }
+  }
+
   async function sweep(key: string, pointer: Pointer | null): Promise<void> {
     // Best-effort garbage collection; failures only leave unreachable keys.
     const deletions: Promise<void>[] = [];
@@ -123,9 +188,13 @@ export function createAtomicStorage(store: KeyValueStore): KeyValueStore {
       serialized(key, async () => {
         const pointer = parsePointer(await store.getItem(`${key}.ptr`));
         if (!pointer) {
+          await sweepOrphans(key, null);
           await sweepLegacy(key);
           return null;
         }
+        // A previous process may have died mid-write: sweep its
+        // recorded orphan generation, keep only the live one.
+        await sweepOrphans(key, pointer.gen);
         let value = "";
         for (let i = 0; i < pointer.chunks; i += 1) {
           const chunk = await store.getItem(`${key}.g${pointer.gen}.${i}`);
@@ -140,6 +209,14 @@ export function createAtomicStorage(store: KeyValueStore): KeyValueStore {
         const previous = parsePointer(await store.getItem(`${key}.ptr`).catch(() => null));
         const gen = nextGeneration();
         const chunks = Math.max(1, Math.ceil(value.length / CHUNK));
+        // Record the generation BEFORE writing chunks (Expo-3): a kill
+        // anywhere after this line leaves a sweepable orphan, never an
+        // unenumerable one. The manifest also retains the live
+        // generation so removeItem can sweep it after a restart.
+        const manifest = await readManifest(key);
+        if (previous) manifest[previous.gen] = previous.chunks;
+        manifest[gen] = chunks;
+        await writeManifest(key, manifest);
         for (let i = 0; i < chunks; i += 1) {
           await store.setItem(`${key}.g${gen}.${i}`, value.slice(i * CHUNK, (i + 1) * CHUNK));
         }
@@ -153,6 +230,7 @@ export function createAtomicStorage(store: KeyValueStore): KeyValueStore {
         // The commit point: one small write flips old -> new atomically.
         await store.setItem(`${key}.ptr`, JSON.stringify(pointer));
         await sweep(key, previous);
+        await sweepOrphans(key, gen);
       }),
     removeItem: (key) =>
       serialized(key, async () => {
@@ -161,6 +239,9 @@ export function createAtomicStorage(store: KeyValueStore): KeyValueStore {
         // are unreachable even if the process dies mid-sweep.
         await store.removeItem(`${key}.ptr`);
         await sweep(key, pointer);
+        // Every recorded generation goes, including orphans from a
+        // killed write (Expo-3): sign-out leaves no session chunks.
+        await sweepOrphans(key, null);
       }),
   };
 }

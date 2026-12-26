@@ -180,8 +180,9 @@ describe("permissions and days", () => {
     ];
     expect(canIn(denied, "finance.view", "b1")).toBe(true);
     expect(canIn(denied, "finance.view", "b2")).toBe(false);
-    // Org-wide list scope: a branch deny disqualifies the unfiltered list.
-    expect(canAll(denied, "finance.view")).toBe(true);
+    // Org-wide list scope: a branch deny disqualifies the unfiltered
+    // list, and canAll itself is deny-aware (wave335 Expo-8).
+    expect(canAll(denied, "finance.view")).toBe(false);
     expect(canAllWithoutDeny(denied, "finance.view")).toBe(false);
     expect(canAllWithoutDeny(rows, "finance.view")).toBe(true);
     // Branch-only holder: can() somewhere, never org-wide.

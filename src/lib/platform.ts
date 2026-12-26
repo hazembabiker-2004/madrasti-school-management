@@ -85,6 +85,15 @@ export function slugify(input: string): string {
     .replace(/-+$/g, "");
 }
 
+/** Bidi controls/marks can visually reorder a stored organization or
+ * owner name (Trojan-Source style spoofing in lists/exports). Strip
+ * them on the platform write path, as other name paths must; legacy
+ * rows still need a DB-side cleanup to be fully closed. */
+const BIDI_CONTROLS = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g;
+export function stripBidiControls(value: string): string {
+  return value.replace(BIDI_CONTROLS, "");
+}
+
 export type CreateOrgInput = {
   name: string;
   nameEn: string;
@@ -104,9 +113,9 @@ export type CreateOrgErrors = Partial<Record<keyof CreateOrgInput, string>>;
 /** Error values are translation keys under platform.validation.* */
 export function validateCreateOrg(input: CreateOrgInput): CreateOrgErrors {
   const errors: CreateOrgErrors = {};
-  const name = input.name.trim();
+  const name = stripBidiControls(input.name).trim();
   if (name.length < 2 || name.length > 120) errors.name = "name";
-  if (input.nameEn.trim().length > 120) errors.nameEn = "tooLong";
+  if (stripBidiControls(input.nameEn).trim().length > 120) errors.nameEn = "tooLong";
   const slug = input.slug.trim().toLowerCase();
   if (!SLUG_RE.test(slug) || (RESERVED_SLUGS as readonly string[]).includes(slug))
     errors.slug = "slug";
@@ -114,8 +123,8 @@ export function validateCreateOrg(input: CreateOrgInput): CreateOrgErrors {
   if (!/^[A-Za-z]{3}$/.test(input.currency.trim())) errors.currency = "currency";
   if (input.locale !== "ar" && input.locale !== "en") errors.locale = "locale";
   if (!input.timezone.trim()) errors.timezone = "required";
-  if (input.ownerName.trim().length < 2 || input.ownerName.trim().length > 120)
-    errors.ownerName = "name";
+  const ownerName = stripBidiControls(input.ownerName).trim();
+  if (ownerName.length < 2 || ownerName.length > 120) errors.ownerName = "name";
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.ownerEmail.trim())) errors.ownerEmail = "email";
   if (!input.planId) errors.planId = "plan";
   if (!Number.isInteger(input.periodMonths) || input.periodMonths < 1 || input.periodMonths > 60)
