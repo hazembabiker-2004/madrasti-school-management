@@ -21,6 +21,7 @@ import {
   type NewPasswordErrors,
   type SetPasswordLink,
 } from "@/lib/auth-flow";
+import { takeCredentialLink } from "@/lib/device-security";
 import { errorKey } from "@/lib/errors";
 import { usePrefs } from "@/lib/prefs";
 
@@ -87,6 +88,10 @@ function SetPasswordPage() {
   const [notice, setNotice] = useState<{ kind: "error" | "info"; text: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [accountEmail, setAccountEmail] = useState<string | null>(null);
+  // Identity the form was opened for; re-checked immediately before
+  // updateUser so a session switch in another tab cannot redirect
+  // the new password to a different account (pentest5 retest).
+  const [accountUserId, setAccountUserId] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingLink | null>(null);
   const captcha = useCaptchaField();
   const startedRef = useRef(false);
@@ -108,6 +113,7 @@ function SetPasswordPage() {
     }
     setPending(null);
     setSource("link");
+    setAccountUserId(user.id);
     setAccountEmail(user.email ?? null);
     setPhase("set");
   }
@@ -116,7 +122,10 @@ function SetPasswordPage() {
     if (startedRef.current) return;
     startedRef.current = true;
     async function resolveSession() {
-      const url = window.location.href;
+      // The boot script already scrubbed the credential from the URL
+      // (before the bundle loaded) and stashed the link in page
+      // memory; fall back to the live URL for client-side arrivals.
+      const url = takeCredentialLink() ?? window.location.href;
       const link = parseSetPasswordLink(url);
       // Scrub any credential-shaped parameter from the address bar and
       // history immediately, valid link or not.
@@ -131,6 +140,7 @@ function SetPasswordPage() {
           setPhase("request");
           return;
         }
+        setAccountUserId(existing?.id ?? null);
         setAccountEmail(existing?.email ?? null);
         // No credential link: this is an in-session password change,
         // which must re-prove the current password below.
@@ -168,6 +178,14 @@ function SetPasswordPage() {
     if (Object.keys(errors).length > 0 || missingCurrent || missingReauth) return;
     setSubmitting(true);
     try {
+      const { data: sessionData } = await supabase.auth
+        .getSession()
+        .catch(() => ({ data: { session: null } }));
+      if (!accountUserId || sessionData.session?.user?.id !== accountUserId) {
+        setNotice({ kind: "error", text: t("auth.setPasswordLinkInvalid") });
+        setPhase("request");
+        return;
+      }
       const { data, error } = await supabase.auth.updateUser({
         password,
         // In-session change: prove the current password. Server-side
@@ -178,6 +196,11 @@ function SetPasswordPage() {
         // code rides along as the nonce that authorizes the update.
         ...(reauthNeeded ? { nonce: reauthCode.trim() } : {}),
       });
+      if (!error && data.user && data.user.id !== accountUserId) {
+        setNotice({ kind: "error", text: t("auth.setPasswordLinkInvalid") });
+        setPhase("request");
+        return;
+      }
       if (error) {
         if (source === "session" && !reauthNeeded && isReauthenticationRequired(error)) {
           // Session is older than Supabase's recent-sign-in window:

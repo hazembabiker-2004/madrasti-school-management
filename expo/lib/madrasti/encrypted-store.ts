@@ -387,6 +387,42 @@ export function highWaterNameFor(storageKey: string): string {
   return `madrasti.offline.hw.v2.${sha256Hex(storageKey).slice(0, 32)}`;
 }
 
+/**
+ * Delete key material and REPORT completeness (pentest5): wipe-all
+ * must never claim the device is clean while a keyring/marker/
+ * high-water deletion failed and surviving key material can still
+ * decrypt remnant ciphertext. Every name is attempted; the result
+ * is true only when all deletions succeeded.
+ */
+export async function deleteKeyMaterial(
+  keyStore: KeyValueStore,
+  names: Iterable<string>,
+): Promise<boolean> {
+  let complete = true;
+  for (const name of names) {
+    try {
+      await keyStore.removeItem(name);
+    } catch {
+      complete = false;
+    }
+  }
+  return complete;
+}
+
+/**
+ * High-water mark retention (pentest5): marks are stored as
+ * `seq:updatedAtMs` (legacy bare `seq` still parses). A mark whose
+ * data key no longer exists is a delete tombstone; after this long
+ * it may be swept where the key store can enumerate (web), bounding
+ * mark growth across scopes/users. Native SecureStore cannot
+ * enumerate, so there marks are bounded only by wipe-all collection
+ * — an honest platform limit, not a silent claim. Sweeping a
+ * tombstone ends rollback protection for that deleted key, which is
+ * why the window is long.
+ */
+export const HIGH_WATER_TOMBSTONE_TTL_MS = 90 * 24 * 60 * 60 * 1000;
+const HIGH_WATER_PREFIX = "madrasti.offline.hw.v2.";
+
 export type UserKeyring = {
   currentKid: string;
   /** kid -> key bytes. Old kids stay for reads after rotation. */
@@ -769,22 +805,23 @@ export function createEncryptedStore(
       );
       const keep = new Set<string>([keyring.currentKid]);
       for (const storageKey of keys) {
-        const raw = await inner.getItem(storageKey);
-        if (raw === null) continue;
-        const kid = v2KidOf(raw);
-        if (kid === null || kid === keyring.currentKid) continue;
-        const wrapper = decryptV2(keyring, storageKey, raw);
-        if (!wrapper) {
-          keep.add(kid); // cannot prove it is unneeded
-          continue;
-        }
-        // Re-read before rewriting so a concurrent newer value is
-        // never overwritten with this older plaintext.
-        if ((await inner.getItem(storageKey)) !== raw) {
-          keep.add(kid);
-          continue;
-        }
-        await writeSealed(userSegment, storageKey, wrapper.data, keyring);
+        // Re-seal INSIDE the per-key serialization chain (pentest5):
+        // the old check-then-write ran outside it, so a concurrent
+        // setItem could land a newer value between the re-read and
+        // the re-seal, which then overwrote it with older plaintext
+        // (and raced the seq/high-water update). Inside the chain
+        // the re-read, decrypt and rewrite are atomic per key.
+        const keptKid = await serialized(storageKey, async () => {
+          const raw = await inner.getItem(storageKey);
+          if (raw === null) return null;
+          const kid = v2KidOf(raw);
+          if (kid === null || kid === keyring.currentKid) return null;
+          const wrapper = decryptV2(keyring, storageKey, raw);
+          if (!wrapper) return kid; // cannot prove it is unneeded
+          await writeSealed(userSegment, storageKey, wrapper.data, keyring);
+          return null;
+        }).catch(async () => v2KidOf((await inner.getItem(storageKey).catch(() => null)) ?? ""));
+        if (keptKid) keep.add(keptKid);
       }
       return await pruneUserKeyring(deps.keyStore, userSegment, keyring, keep);
     } catch {
@@ -792,27 +829,44 @@ export function createEncryptedStore(
     }
   }
 
+  const pruning = new Set<string>();
+
   function loadKeyring(userSegment: string): Promise<UserKeyring> {
     let pending = keyrings.get(userSegment);
     if (!pending) {
       pending = (async () => {
         const marker = await readMarker(userSegment);
-        const keyring = await loadOrCreateUserKeyring(
-          deps.keyStore,
-          deps.randomBytes,
-          userSegment,
-          {
-            mayGenerate: !marker,
-            now: now(),
-            rotationAgeMs: deps.rotationAgeMs,
-          },
-        );
-        return maybePruneKeyring(userSegment, keyring);
+        return loadOrCreateUserKeyring(deps.keyStore, deps.randomBytes, userSegment, {
+          mayGenerate: !marker,
+          now: now(),
+          rotationAgeMs: deps.rotationAgeMs,
+        });
       })();
       keyrings.set(userSegment, pending);
       pending.catch(() => {
         if (keyrings.get(userSegment) === pending) keyrings.delete(userSegment);
       });
+      // Prune/re-seal runs AFTER the load resolves, never inside it
+      // (pentest5): loadKeyring is awaited from within per-key
+      // serialized operations, and the re-seal now joins those same
+      // chains — awaiting it here would deadlock the caller's key.
+      // Scheduled behind the current operation, it serializes after
+      // it. Writes meanwhile use currentKid (always kept); reads use
+      // the pre-prune keyring (a superset). On completion the memo
+      // swaps to the pruned keyring unless resetKey intervened.
+      void pending
+        .then((keyring) => {
+          if (keyring.keys.size <= MAX_KEYRING_KEYS || pruning.has(userSegment)) return;
+          pruning.add(userSegment);
+          return maybePruneKeyring(userSegment, keyring)
+            .then((pruned) => {
+              if (pruned !== keyring && keyrings.get(userSegment) === pending) {
+                keyrings.set(userSegment, Promise.resolve(pruned));
+              }
+            })
+            .finally(() => pruning.delete(userSegment));
+        })
+        .catch(() => undefined);
     }
     return pending;
   }
@@ -820,7 +874,8 @@ export function createEncryptedStore(
   async function readHighWater(storageKey: string): Promise<number> {
     const raw = await deps.keyStore.getItem(highWaterNameFor(storageKey));
     if (raw === null) return 0;
-    const seq = Number(raw);
+    // `seq:updatedAtMs` (pentest5); legacy bare `seq` still parses.
+    const seq = Number(raw.split(":")[0]);
     if (!Number.isInteger(seq) || seq < 0) {
       throw new EncryptionKeyError(
         "Stored offline freshness mark is malformed; refusing to serve or overwrite the value",
@@ -830,7 +885,35 @@ export function createEncryptedStore(
   }
 
   async function writeHighWater(storageKey: string, seq: number): Promise<void> {
-    await deps.keyStore.setItem(highWaterNameFor(storageKey), String(seq));
+    await deps.keyStore.setItem(highWaterNameFor(storageKey), `${seq}:${now()}`);
+  }
+
+  let highWaterSwept = false;
+
+  /**
+   * Bound high-water mark growth (pentest5), once per process and
+   * only where both stores enumerate (web): tombstone marks (data
+   * key gone) older than HIGH_WATER_TOMBSTONE_TTL_MS are deleted.
+   * Marks for live keys and young tombstones are untouched.
+   */
+  async function sweepHighWaterMarks(): Promise<void> {
+    if (highWaterSwept) return;
+    highWaterSwept = true;
+    if (!deps.keyStore.getAllKeys || !inner.getAllKeys) return;
+    try {
+      const liveMarks = new Set((await inner.getAllKeys()).map((key) => highWaterNameFor(key)));
+      for (const name of await deps.keyStore.getAllKeys()) {
+        if (!name.startsWith(HIGH_WATER_PREFIX) || liveMarks.has(name)) continue;
+        const raw = await deps.keyStore.getItem(name).catch(() => null);
+        const at = raw === null ? Number.NaN : Number(raw.split(":")[1]);
+        if (Number.isFinite(at) && now() - at > HIGH_WATER_TOMBSTONE_TTL_MS) {
+          await deps.keyStore.removeItem(name).catch(() => undefined);
+        }
+      }
+    } catch {
+      // Best-effort cleanup; marks remain correct, just unbounded
+      // until the next process.
+    }
   }
 
   /** Encrypt and store one value with the next seq; returns the seq used. */
@@ -941,6 +1024,7 @@ export function createEncryptedStore(
    * except removeItem, which must always be able to wipe.
    */
   async function gate(storageKey: string): Promise<void> {
+    void sweepHighWaterMarks();
     const segment = segmentOf(storageKey);
     if (await readMarker(segment)) return;
     let done = await ensureMigrated();
@@ -976,6 +1060,8 @@ export function createEncryptedStore(
     resetKey: () => {
       keyrings.clear();
       markers.clear();
+      pruning.clear();
+      highWaterSwept = false;
       legacyKeyPromise = null;
       migrationPromise = null;
       migrationFailed.clear();

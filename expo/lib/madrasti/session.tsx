@@ -20,6 +20,7 @@ import { applyDocumentLocale } from "./document-locale";
 import { DirectionProvider } from "./direction";
 import {
   createEncryptedStore,
+  deleteKeyMaterial,
   highWaterNameFor,
   isOfflineDataKey,
   keyringNameFor,
@@ -33,6 +34,7 @@ import {
   canAllWithoutDeny as canAllWithoutDenyPerm,
   canIn as canInPerm,
   resolveContextCommit,
+  shouldApplyRestoredSession,
   signOutRevokingThenClearingLocal,
   type Locale,
   type PermRow,
@@ -44,6 +46,7 @@ import {
   initOfflineStore,
   noteNetworkFailure,
   noteStorageDegraded,
+  noteStorageRecovered,
   noteNetworkSuccess,
   setOfflineScope,
   wipeAllOfflineData,
@@ -86,6 +89,10 @@ const encryptionKeyStore: KeyValueStore =
         getItem: (key) => AsyncStorage.getItem(key),
         setItem: (key, value) => AsyncStorage.setItem(key, value),
         removeItem: (key) => AsyncStorage.removeItem(key),
+        // Web key material shares AsyncStorage; enumeration lets the
+        // high-water sweep bound mark growth (pentest5). Native
+        // SecureStore cannot enumerate (documented limit).
+        getAllKeys: () => AsyncStorage.getAllKeys(),
       }
     : {
         getItem: (key) => SecureStore.getItemAsync(key, SECURE_STORE_OPTIONS),
@@ -116,8 +123,9 @@ const durableStore: KeyValueStore =
         legacyStore,
         Date.now,
         // SQLite fallback is surfaced in the banner, never silent
-        // (wave335 Expo-9).
+        // (wave335 Expo-9); recovery clears the flag (pentest5).
         () => noteStorageDegraded(),
+        () => noteStorageRecovered(),
       );
 
 // durableStore is SQLite on native (real getAllKeys enumeration, so
@@ -171,6 +179,13 @@ async function writePref(key: string, value: string): Promise<void> {
 export type SignOutReport = {
   /** Wipe-all completeness; null when wipe-all was not requested. */
   wiped: boolean | null;
+  /**
+   * Key-material deletion completeness (pentest5); null when wipe-all
+   * was not requested or the wipe itself failed (keys deliberately
+   * kept). False means keyrings/markers/marks may survive — the
+   * device must not be reported clean.
+   */
+  keysCleared: boolean | null;
   /** Cached reads of the signing-out user were cleared. */
   cacheCleared: boolean;
   serverRevoked: boolean;
@@ -227,6 +242,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const generation = useRef(0);
   const sessionUserId = useRef<string | null>(null);
   const lastContextLoad = useRef(0);
+  // The user's chosen organization, in memory only (pentest5):
+  // context revalidation keeps it while still active instead of
+  // resetting to the first active membership. Never persisted —
+  // a stored org id outliving sign-out leaks on a shared device.
+  const chosenOrgId = useRef<string | null>(null);
+  // Initial-restore race guard (pentest5): what the auth listener
+  // delivered while the startup getSession() was still in flight.
+  const listenerDelivery = useRef<{ fired: boolean; userId: string | null }>({
+    fired: false,
+    userId: null,
+  });
 
   const loadContext = useCallback(async () => {
     const gen = ++generation.current;
@@ -249,7 +275,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     // or queue flushes. The org choice is not persisted (shared
     // device, see LEGACY_ORG_KEY), so no saved id is consulted.
     const accountActive = !next.account || next.account.status === "active";
-    const chosen = resolveContextCommit(next.memberships, accountActive, []).org;
+    const chosen = resolveContextCommit(
+      next.memberships,
+      accountActive,
+      [],
+      chosenOrgId.current,
+    ).org;
     let nextPerms: PermRow[] | null = [];
     if (chosen) {
       try {
@@ -262,7 +293,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       }
     }
     if (generation.current !== gen) return;
-    const commit = resolveContextCommit(next.memberships, accountActive, nextPerms);
+    const commit = resolveContextCommit(
+      next.memberships,
+      accountActive,
+      nextPerms,
+      chosenOrgId.current,
+    );
+    // Remember the committed org (the kept choice, or the fallback
+    // when the choice went inactive) for the next revalidation.
+    chosenOrgId.current = commit.org?.organization_id ?? null;
     // Point the offline layer at this user+org: its queue flushes and
     // its cached reads serve; other scopes stay sealed under their keys.
     setOfflineScope({ userId: next.user_id, orgId: commit.org?.organization_id ?? NO_ORG });
@@ -282,8 +321,26 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       await SecureStore.deleteItemAsync(LEGACY_ORG_KEY).catch(() => undefined);
       const savedLocale = await readPref(LOCALE_KEY);
       if (savedLocale === "en" || savedLocale === "ar") setLocale(savedLocale);
-      const { data } = await supabase.auth.getSession();
-      sessionUserId.current = data.session?.user.id ?? null;
+      // Bounded (pentest5): a hung storage/network read must not pin
+      // the app on the loading screen; the listener can still deliver
+      // the session afterwards.
+      const { data } = await withTimeout(supabase.auth.getSession(), 10_000).catch(() => ({
+        data: { session: null },
+      }));
+      // Restore race guard (pentest5): a deep-link sign-in/out that
+      // the listener already processed wins over this stale read.
+      const restoredUserId = data.session?.user.id ?? null;
+      if (
+        !shouldApplyRestoredSession(
+          restoredUserId,
+          listenerDelivery.current.userId,
+          listenerDelivery.current.fired,
+        )
+      ) {
+        setReady(true);
+        return;
+      }
+      sessionUserId.current = restoredUserId;
       // Scope before context loads, so a restored session can read its
       // cached context/permissions and enter the app fully offline.
       if (data.session) setOfflineScope({ userId: data.session.user.id, orgId: NO_ORG });
@@ -296,6 +353,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setReady(true);
     })();
     const { data: listener } = supabase.auth.onAuthStateChange((_event, next) => {
+      listenerDelivery.current = { fired: true, userId: next?.user.id ?? null };
       // A different user (or sign-out) invalidates the previous context in
       // the same commit as the session change; a token refresh for the
       // same user keeps it, so the UI does not flicker every hour.
@@ -305,6 +363,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         abortInFlightRequests();
         const previousUserId = sessionUserId.current;
         sessionUserId.current = next?.user.id ?? null;
+        // A different user never inherits the previous org choice.
+        chosenOrgId.current = null;
         generation.current += 1;
         setCtx(null);
         setOrgState(null);
@@ -365,6 +425,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         // Inactive organizations are never selectable as the working
         // org, whatever a stale screen or deep link asks for.
         if (next.status !== "active") return;
+        chosenOrgId.current = next.organization_id;
         const gen = ++generation.current;
         // Fail closed while permissions load: the new org is committed
         // with no permissions, never with the previous org's.
@@ -390,6 +451,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       signOut: async (options) => {
         const userId = sessionUserId.current;
         let wiped: boolean | null = null;
+        let keysCleared: boolean | null = null;
         let cacheCleared = true;
         if (options?.wipeAll) {
           // Explicit wipe-all: every user's offline cache, queue and
@@ -450,16 +512,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           // boolean is the success signal — never discard it.
           wiped = await wipeAllOfflineData().catch(() => false);
           if (wiped) {
+            // Reported, never swallowed (pentest5): a failed key
+            // deletion means key material may survive, and the
+            // sign-out must not claim the device is clean.
             try {
-              for (const name of keyMaterial) {
-                await encryptionKeyStore.removeItem(name);
-              }
-            } catch {
+              keysCleared = await deleteKeyMaterial(encryptionKeyStore, keyMaterial);
+            } finally {
               // Unknown key-store state: resetting forces a reload, so
               // the next write uses whatever key material is truly
               // persisted (or creates and persists fresh keyrings if
               // the deletions landed).
-            } finally {
               encryptedStore.resetKey();
             }
           }
@@ -513,11 +575,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         // of navigating away as if the device were clean.
         return {
           wiped,
+          keysCleared,
           cacheCleared,
           serverRevoked: outcome.serverRevoked,
           localCleared: outcome.localCleared,
           complete:
             (wiped === null || wiped) &&
+            (keysCleared === null || keysCleared) &&
             cacheCleared &&
             (outcome.localCleared || outcome.skippedLocalClear),
         };

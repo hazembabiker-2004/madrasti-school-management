@@ -117,7 +117,7 @@ export const DIRECT_WRITE_EXCEPTIONS: readonly DirectWriteException[] = [
     via: "createRegistrationCode",
     sites: 1,
     basis:
-      "Insert-only column grant (no update/delete grant) + registration_codes_insert RLS + registration_code_guard trigger; redemption is the redeem_registration_code RPC. Known residual: no RPC yet (SUPA-G2-10 follow-up candidate).",
+      "Insert-only column grant (no update/delete grant) + registration_codes_insert RLS + registration_code_guard trigger; redemption is the redeem_registration_code RPC (no client calls it yet; since 20261226190000 an invalid code returns an empty set instead of raising REGISTRATION_CODE_INVALID, so the attempt counter commits — any future caller must treat empty as invalid).",
   },
   {
     file: "src/lib/phase5-api.ts",

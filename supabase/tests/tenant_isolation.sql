@@ -245,6 +245,10 @@ begin
   -- partial platform grants cannot act alone; subscription caps hold in SQL
   declare up uuid := gen_random_uuid(); us uuid := gen_random_uuid(); r_manage uuid; r_subs uuid;
   begin
+    -- Trusted-writer setup (pentest5 platform-admin lifecycle guard:
+    -- a client JWT may not mint platform roles; direct setup has no
+    -- JWT, exactly like a service-role/SQL-editor insert).
+    perform set_config('request.jwt.claims', '{}', true);
     insert into public.user_accounts (id, email) values (up, 'partial@test.madrasti'), (us, 'subs@test.madrasti');
     insert into auth.users (id, email, email_confirmed_at) values
       (up, 'partial@test.madrasti', now()), (us, 'subs@test.madrasti', now())
@@ -1240,6 +1244,10 @@ begin
   select count(*) into n from public.organization_features
    where organization_id = org_c and feature_key = 'grades' and enabled;
   if n <> 0 then raise exception 'T17t3 grades enabled outside a custom plan'; end if; passed := passed + 1;
+  -- Trusted-writer probe of the plan guard (pentest5: the durable
+  -- feature guard would otherwise answer FORBIDDEN to the stale
+  -- client JWT left by the previous section).
+  perform set_config('request.jwt.claims', '{}', true);
   begin
     insert into public.organization_features (organization_id, feature_key, enabled)
     values (org_c, 'grades', true)
@@ -2739,6 +2747,7 @@ begin
     if n <> 0 then raise exception 'T29f source feature off still shows finance snapshot'; end if;
     passed := passed + 1;
     execute 'reset role';
+    perform set_config('request.jwt.claims', '{}', true); -- trusted cleanup (pentest5 guard)
     update public.organization_features set enabled = true
      where organization_id = org_a and feature_key = 'finance';
     update public.user_permission_overrides set effect = 'deny'

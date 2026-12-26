@@ -1,9 +1,10 @@
 import { createStart, createCsrfMiddleware, createMiddleware } from "@tanstack/react-start";
 
+import { credentialScrubbedUrlForFailure } from "./lib/device-security";
 import { renderErrorPage } from "./lib/error-page";
 import { attachSupabaseAuth } from "@/integrations/supabase/auth-attacher";
 
-const errorMiddleware = createMiddleware().server(async ({ next }) => {
+const errorMiddleware = createMiddleware().server(async ({ next, request }) => {
   try {
     return await next();
   } catch (error) {
@@ -11,7 +12,9 @@ const errorMiddleware = createMiddleware().server(async ({ next }) => {
       throw error;
     }
     console.error(error);
-    return new Response(renderErrorPage(), {
+    // Scrub token_hash/code/state off the dead-end URL (pentest5):
+    // the error page meta-refreshes to the cleaned path.
+    return new Response(renderErrorPage(credentialScrubbedUrlForFailure(request?.url)), {
       status: 500,
       headers: { "content-type": "text/html; charset=utf-8" },
     });

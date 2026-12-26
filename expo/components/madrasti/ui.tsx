@@ -15,7 +15,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { WelcomeMosaic } from "./mosaic-welcome";
 import { DirectionProvider, resolveDirection, useDirection } from "@/lib/madrasti/direction";
 import { t } from "@/lib/madrasti/i18n";
-import type { Locale } from "@/lib/madrasti/logic";
+import { stripBidiControls, type Locale } from "@/lib/madrasti/logic";
 
 import { fontFamily, palettes, useMadrastiColors, type MadrastiColors } from "./theme";
 
@@ -132,10 +132,13 @@ export function Btn({
   tone?: "primary" | "ghost" | "danger";
 }) {
   const styles = useMadrastiStyles();
+  // Display-only Bidi stripping (pentest5): labels can carry
+  // user-controlled names (organizations, sections).
+  const shownLabel = stripBidiControls(label);
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={shownLabel}
       accessibilityState={{ disabled: Boolean(disabled), busy: Boolean(busy) }}
       disabled={disabled}
       onPress={onPress}
@@ -148,7 +151,7 @@ export function Btn({
         disabled && styles.btnDim,
       ]}
     >
-      <Text style={[styles.btnText, tone === "ghost" && styles.btnGhostText]}>{label}</Text>
+      <Text style={[styles.btnText, tone === "ghost" && styles.btnGhostText]}>{shownLabel}</Text>
     </Pressable>
   );
 }
@@ -166,10 +169,11 @@ export function Chip({
 }) {
   const palette = useMadrastiColors();
   const styles = useMadrastiStyles();
+  const shownLabel = stripBidiControls(label);
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={shownLabel}
       accessibilityState={{ selected: Boolean(selected) }}
       onPress={onPress}
       style={({ pressed }) => [
@@ -181,7 +185,7 @@ export function Chip({
         pressed && styles.chipPressed,
       ]}
     >
-      <Text style={[styles.chipText, selected && styles.chipTextSelected]}>{label}</Text>
+      <Text style={[styles.chipText, selected && styles.chipTextSelected]}>{shownLabel}</Text>
     </Pressable>
   );
 }
@@ -268,7 +272,7 @@ export function StateView({
         <WelcomeMosaic
           locale={locale}
           compact
-          {...(orgName ? { orgName } : {})}
+          {...(orgName ? { orgName: stripBidiControls(orgName) } : {})}
           greeting={t(locale, "welcomeTo")}
           hint={message ?? t(locale, "loading")}
         />

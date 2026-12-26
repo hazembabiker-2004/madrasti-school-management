@@ -16,13 +16,18 @@ import { useTranslation } from "react-i18next";
 import appCss from "../styles.css?url";
 import { DaftarMascot } from "@/components/app/MosaicWelcome";
 import { Button } from "@/components/ui/button";
-import { scrubCredentialUrlAnyPath } from "@/lib/device-security";
+import { CREDENTIAL_SCRUB_BOOT_SCRIPT, scrubCredentialUrlAnyPath } from "@/lib/device-security";
 import "@/lib/i18n";
 import { usePrefs } from "@/lib/prefs";
 import { registerServiceWorker } from "@/lib/pwa";
 
 function NotFoundComponent() {
   const { t } = useTranslation();
+  // A credential pasted onto a dead route is scrubbed even though
+  // the root component (and its navigation scrub) never mounts here.
+  useEffect(() => {
+    scrubCredentialUrlAnyPath();
+  }, []);
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
       <div className="notebook-surface ledger-margin max-w-md px-8 py-8 text-center">
@@ -43,6 +48,9 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
   const router = useRouter();
   useEffect(() => {
     console.error(error);
+    // Same dead-end scrub as the 404 above: an error boundary must
+    // not leave token_hash/code/state in the address bar.
+    scrubCredentialUrlAnyPath();
   }, [error]);
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
@@ -118,6 +126,10 @@ function RootShell({ children }: { children: ReactNode }) {
         {/* ScriptOnce stamps the request CSP nonce and removes itself
             after running, so production script-src needs no
             'unsafe-inline' for the pre-paint preference boot. */}
+        {/* Credential scrub before the bundle: a failed/offline load
+            must not leave token_hash/code/state in the URL. Stashes
+            the set-password link / captcha state in page memory. */}
+        <ScriptOnce>{CREDENTIAL_SCRUB_BOOT_SCRIPT}</ScriptOnce>
         <ScriptOnce>{PREFS_BOOT_SCRIPT}</ScriptOnce>
         <HeadContent />
       </head>

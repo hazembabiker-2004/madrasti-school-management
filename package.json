@@ -32,7 +32,8 @@
     "quality:rollback": "bash scripts/ci-rollback.sh",
     "test:rollback": "bash scripts/test-rollback.sh",
     "typecheck:scripts": "tsc --noEmit -p tsconfig.scripts.json",
-    "check:supply": "node scripts/check-supply.mjs"
+    "check:supply": "node scripts/check-supply.mjs",
+    "check:apk": "node scripts/check-apk.mjs"
   },
   "overrides": {
     "rolldown": "1.5.0",

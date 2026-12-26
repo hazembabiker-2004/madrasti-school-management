@@ -8,6 +8,7 @@
 // reach it, mirroring the same guards so people are not offered actions
 // the database will refuse.
 
+import { stripBidiControls } from "@/lib/notifications";
 import { ORG_PERMS, type PermRow } from "@/lib/org";
 
 export const MEMBER_STATUSES = ["invited", "active", "suspended", "archived"] as const;
@@ -330,7 +331,8 @@ export type InviteErrors = Partial<Record<keyof InviteInput, string>>;
 /** Error values are translation keys under users.validation.* */
 export function validateInvite(input: InviteInput): InviteErrors {
   const errors: InviteErrors = {};
-  const name = input.fullName.trim();
+  // Judged on the bidi-stripped name that will be stored (pentest5).
+  const name = stripBidiControls(input.fullName).trim();
   if (name.length < 2 || name.length > 160) errors.fullName = "name";
   if (!EMAIL_RE.test(input.email.trim())) errors.email = "email";
   if (input.scopeType !== "organization" && input.scopeType !== "branch")

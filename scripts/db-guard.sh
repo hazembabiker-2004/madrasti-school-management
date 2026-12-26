@@ -37,6 +37,23 @@
 # %2e, and stripping a trailing dot, so db.<ref>.supabase.co. and
 # db.<ref>.supabase.co%2e cannot ride the ci-db nonlocal override —
 # and any other non-local host needs that explicit override.
+#
+# Wave337 pentest-5 supply (حارس-وجهة-كامل): every libpq channel is
+# closed, not just the host. Any PG* environment variable other than
+# the validated PGHOST/PGHOSTADDR pair refuses the run (PGPORT and
+# PGUSER can retarget a hostless string at a tunnelled production
+# instance; PGPASSFILE/PGSERVICEFILE/PGSSL* name files libpq would
+# read unchecked), and the guard then pins PGPASSFILE/PGSERVICEFILE
+# to a nonexistent path so a default ~/.pgpass or ~/.pg_service.conf cannot
+# supply credentials or a destination either. The database name must
+# be explicitly throwaway-named (a test/throwaway/ci/tmp token), the
+# user must be stated in the string itself and carry no dotted
+# pooler-style suffix, and the only accepted port is 5432 — a
+# localhost tunnel to production almost never listens there, and a
+# throwaway instance that needs another port must be re-pointed, not
+# waved through. Query parameters may no longer restate dbname,
+# user, port, password or any ssl* setting: the authority and path
+# are the single checked destination.
 db_guard_prefix="${DB_GUARD_PREFIX:-db-guard}"
 db_guard_allow_nonlocal="${DB_GUARD_ALLOW_NONLOCAL:-0}"
 
@@ -56,11 +73,15 @@ db_guard_shape() {
 # destination contract, I-01); the checked authority/keyword host is
 # the only destination.
 db_guard_param_allowed() {
+  # Query parameters: connection tuning only. dbname/user/port/
+  # password/ssl* are absent on purpose (pentest-5): in a URI they
+  # would restate the destination the authority/path already named,
+  # and an ssl* file or mode is an unchecked channel. Keyword form
+  # handles dbname/user/port/password separately, with validation.
   case "$1" in
-  application_name | connect_timeout | dbname | fallback_application_name | \
+  application_name | connect_timeout | fallback_application_name | \
     keepalives | keepalives_count | keepalives_idle | keepalives_interval | \
-    load_balance_mode | password | port | sslcert | sslcompression | \
-    sslkey | sslmode | sslrootcert | target_session_attrs | user)
+    load_balance_mode | target_session_attrs)
     return 0
     ;;
   *) return 1 ;;
@@ -81,8 +102,46 @@ db_guard_check_port() {
   case "$1" in
   "" | *[!0-9]*) db_guard_shape "port '$1' is not a plain number" ;;
   esac
-  if [ "${#1}" -gt 5 ] || [ "$((10#$1))" -lt 1 ] || [ "$((10#$1))" -gt 65535 ]; then
-    db_guard_shape "port '$1' is out of range"
+  # Pentest-5: only the Postgres default port is accepted (enforced
+  # after the host decision below, so the established Supabase/
+  # non-local refusals keep firing first). Any other port on a local
+  # host is exactly how an SSH tunnel to a production database
+  # presents; a throwaway instance must listen on 5432 (or omit the
+  # port, which libpq also resolves to 5432 once PGPORT is refused).
+  db_port="$((10#$1))"
+}
+
+# Throwaway database name: an explicit test/throwaway/ci/tmp token,
+# so a real database (postgres, madrasti, app, production) can never
+# be the cascade-delete target of a rollback rehearsal by accident.
+db_guard_check_dbname() {
+  db_name_lower="${1,,}"
+  case "$db_name_lower" in
+  test | tests | throwaway | ci | tmp | temp | scratch | disposable | ephemeral | \
+    test_* | *_test | *_test_* | throwaway_* | *_throwaway | *_throwaway_* | \
+    ci_* | *_ci | *_ci_* | tmp_* | *_tmp | *_tmp_* | temp_* | *_temp | \
+    scratch_* | *_scratch | disposable_* | *_disposable | ephemeral_* | *_ephemeral)
+    ;;
+  *)
+    db_guard_refuse "database name '$1' is not throwaway-named: name the throwaway database with a test/throwaway/ci/tmp token (e.g. madrasti_test); a real database must never reach this gate"
+    ;;
+  esac
+}
+
+# The user must be stated in the checked string (never PGUSER or the
+# OS account) and must not be a dotted pooler identity
+# (postgres.<project-ref> is how Supabase poolers present).
+db_guard_check_user() {
+  case "$1" in
+  "")
+    db_guard_refuse "no user in DATABASE_URL: state the throwaway user in the connection string itself"
+    ;;
+  *.* | *%*)
+    db_guard_refuse "user '$1': dotted or percent-encoded users are refused (pooler identities present as user.<project-ref>)"
+    ;;
+  esac
+  if [[ ! "$1" =~ ^[A-Za-z0-9_-]+$ ]]; then
+    db_guard_shape "user outside the allowlist"
   fi
 }
 
@@ -103,22 +162,45 @@ case "$db_url" in
   ;;
 esac
 
-# Environment destinations: PGSERVICE can point anywhere via a service
-# file; PGHOST/PGHOSTADDR take effect whenever the connection string
-# omits a host, and libpq treats each as a comma-separated host list,
-# so a socket-path first entry must not hide a remote second entry.
-if [ -n "${PGSERVICE:-}" ]; then
-  db_guard_refuse "PGSERVICE: a libpq service file can redirect this gate to an unchecked host; unset it"
-fi
-# PGOPTIONS sets arbitrary session GUCs and PGDATABASE can name a
-# database the checked connection string never mentioned (I-01);
-# both are outside the one-checked-destination contract.
-if [ -n "${PGOPTIONS:-}" ]; then
-  db_guard_refuse "PGOPTIONS: session GUCs from the environment are not checked; unset it"
-fi
-if [ -n "${PGDATABASE:-}" ]; then
-  db_guard_refuse "PGDATABASE: name the database in DATABASE_URL itself; unset it"
-fi
+# Environment destinations (pentest-5, fail closed on every channel):
+# PGSERVICE can point anywhere via a service file; PGPORT/PGUSER can
+# retarget a hostless string at a tunnelled production instance;
+# PGPASSFILE/PGSERVICEFILE/PGSSL* name files libpq reads unchecked;
+# PGOPTIONS sets arbitrary session GUCs and PGDATABASE names a
+# database the checked string never mentioned (I-01). Rather than
+# enumerate libpq's variables (a list that rots), ANY non-empty PG*
+# variable other than the validated PGHOST/PGHOSTADDR pair refuses
+# the run. PGHOST/PGHOSTADDR take effect whenever the connection
+# string omits a host, and libpq treats each as a comma-separated
+# host list, so a socket-path first entry must not hide a remote
+# second entry.
+while IFS= read -r db_env_name; do
+  case "$db_env_name" in
+  PGHOST | PGHOSTADDR) continue ;;
+  # Our own pins from a previous sourcing (ci-db -> concurrency
+  # harness) are the one safe value; anything else refuses below.
+  PGPASSFILE | PGSERVICEFILE)
+    if [ "${!db_env_name:-}" = "/dev/madrasti-no-such-file" ]; then continue; fi
+    db_guard_refuse "$db_env_name: libpq environment channels are not checked by this gate; unset it and state the whole destination in DATABASE_URL"
+    ;;
+  PG*)
+    if [ -n "${!db_env_name:-}" ]; then
+      db_guard_refuse "$db_env_name: libpq environment channels are not checked by this gate; unset it and state the whole destination in DATABASE_URL"
+    fi
+    ;;
+  esac
+done <<EOF
+$(compgen -e)
+EOF
+# Default credential/service files are channels too: pin them to a
+# path that cannot exist for every psql this gate spawns, so
+# ~/.pgpass cannot supply a password and ~/.pg_service.conf cannot
+# name a destination the checked string never mentioned. (Not
+# /dev/null: libpq warns "password file is not a plain file" on
+# every connection, which the zero-warning classifier rightly
+# rejects — measured wave339 reconciliation.)
+export PGPASSFILE=/dev/madrasti-no-such-file
+export PGSERVICEFILE=/dev/madrasti-no-such-file
 for db_env_host in "${PGHOST:-}" "${PGHOSTADDR:-}"; do
   [ -n "$db_env_host" ] || continue
   case "$db_env_host" in
@@ -142,6 +224,9 @@ for db_env_host in "${PGHOST:-}" "${PGHOSTADDR:-}"; do
 done
 
 db_host=""
+db_user=""
+db_name=""
+db_port=""
 case "$db_url" in
 postgres://* | postgresql://*)
   # --- Shape 1: URI ---------------------------------------------------
@@ -174,6 +259,7 @@ postgres://* | postgresql://*)
     if [[ ! "$db_userinfo" =~ $db_re_userinfo ]]; then
       db_guard_shape "userinfo outside the allowlist; percent-encode credentials"
     fi
+    db_user="${db_userinfo%%:*}"
     ;;
   esac
   # Multi-host check on the whole hostspec, before any port is cut:
@@ -252,6 +338,7 @@ postgres://* | postgresql://*)
     if [[ ! "$db_path" =~ $db_re_dbname ]]; then
       db_guard_shape "database name outside the allowlist"
     fi
+    db_name="${db_path#/}"
     ;;
   esac
   if [ -n "$db_query" ]; then
@@ -285,6 +372,9 @@ postgres://* | postgresql://*)
       host | hostaddr | service)
         db_guard_refuse "host/hostaddr/service in the DATABASE_URL query: the checked authority host must be the only destination"
         ;;
+      dbname | user | port | password | ssl*)
+        db_guard_refuse "$db_key_lower in the DATABASE_URL query: state it once in the authority/path; the query may not restate the destination or name ssl files"
+        ;;
       esac
       db_guard_param_allowed "$db_key_lower" ||
         db_guard_shape "query parameter '$db_param_key' is not allowlisted"
@@ -294,9 +384,6 @@ postgres://* | postgresql://*)
       db_seen_params="$db_seen_params$db_key_lower "
       if [[ ! "$db_param_value" =~ $db_re_value ]]; then
         db_guard_shape "query value outside the allowlist"
-      fi
-      if [ "$db_key_lower" = "port" ]; then
-        db_guard_check_port "$db_param_value"
       fi
     done
   fi
@@ -335,11 +422,17 @@ postgres://* | postgresql://*)
     hostaddr | service)
       db_guard_refuse "hostaddr=/service= in DATABASE_URL: the checked host must be the only destination"
       ;;
+    ssl* | passfile)
+      db_guard_refuse "$db_key_lower= in DATABASE_URL: ssl/passfile channels are not checked; a throwaway local Postgres needs neither"
+      ;;
     esac
-    if [ "$db_key_lower" != "host" ]; then
+    case "$db_key_lower" in
+    host | dbname | user | port | password) ;;
+    *)
       db_guard_param_allowed "$db_key_lower" ||
         db_guard_shape "keyword parameter '$db_key' is not allowlisted"
-    fi
+      ;;
+    esac
     case "$db_seen_params" in
     *" $db_key_lower "*) db_guard_shape "duplicate keyword parameter '$db_key_lower'" ;;
     esac
@@ -381,6 +474,7 @@ postgres://* | postgresql://*)
       if [[ ! "$db_value" =~ $db_re_name ]]; then
         db_guard_shape "$db_key_lower outside the allowlist"
       fi
+      if [ "$db_key_lower" = "dbname" ]; then db_name="$db_value"; else db_user="$db_value"; fi
       ;;
     esac
   done
@@ -393,6 +487,7 @@ postgres://* | postgresql://*)
     ;;
   esac
   db_host=""
+  db_name="$db_url"
   ;;
 esac
 
@@ -429,3 +524,17 @@ supabase.co | *.supabase.co | pooler.supabase.com | *.pooler.supabase.com)
   fi
   ;;
 esac
+
+# Final destination identity (pentest-5), checked after the host so
+# the established host refusals keep firing first: the user and the
+# throwaway database name must both be stated in the checked string.
+# A bare database name therefore no longer suffices on its own — it
+# names neither a user nor (usually) a throwaway database.
+if [ -n "$db_port" ] && [ "$db_port" -ne 5432 ]; then
+  db_guard_refuse "port '$db_port': this destructive gate only runs against a throwaway Postgres on the default port 5432; a non-default local port may be a tunnel to production"
+fi
+db_guard_check_user "$db_user"
+if [ -z "$db_name" ]; then
+  db_guard_refuse "no database name in DATABASE_URL: name the throwaway database in the connection string itself"
+fi
+db_guard_check_dbname "$db_name"

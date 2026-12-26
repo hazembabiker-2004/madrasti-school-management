@@ -177,7 +177,7 @@ export function useSignOut() {
         // the remembered organization. Auth bytes are swept after the
         // sign-out calls below: clearing them first could hide the
         // session from the global call that revokes it server-side.
-        clearOfflineData();
+        await clearOfflineData();
         clearStoredOrganization();
         // Record signed-out now: RequireAuth may unmount during
         // navigation, and the next sign-in must compare against a
@@ -224,7 +224,22 @@ export function listSearch(s: Record<string, unknown>): {
   };
 }
 
-/** Escapes text typed by people before it is used in a search filter. */
+/**
+ * Escapes text typed by people before it is used in a PostgREST
+ * ilike filter (pentest5). Postgres LIKE wildcards in the typed text
+ * (`%`, `_`, and the escape `\` itself) are backslash-escaped so they
+ * match literally — an identifier containing `_` stays searchable.
+ * PostgREST additionally treats `*` as a `%` wildcard alias, and
+ * there is no reliable literal-star escape through its parser, so
+ * `*` (like the filter-syntax `,()`) becomes a space. A query with
+ * nothing searchable left (e.g. a bare `*`) must not degrade into
+ * `%%` match-everything: it matches a noncharacter that cannot occur
+ * in the searched columns, i.e. nothing.
+ */
 export function likeTerm(q: string): string {
-  return `%${q.replace(/[%_\\,()]/g, " ").trim()}%`;
+  const cleaned = q
+    .replace(/[%_\\]/g, "\\$&")
+    .replace(/[,()*]/g, " ")
+    .trim();
+  return cleaned ? `%${cleaned}%` : "%\uFFFE%";
 }

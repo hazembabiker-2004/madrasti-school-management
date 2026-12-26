@@ -19,7 +19,7 @@ import {
   fetchUnreadCount,
 } from "@/lib/madrasti/api";
 import { t } from "@/lib/madrasti/i18n";
-import { dayName, formatNumber } from "@/lib/madrasti/logic";
+import { dayName, formatNumber, stripBidiControls } from "@/lib/madrasti/logic";
 import { useSession } from "@/lib/madrasti/session";
 import { useAsync } from "@/lib/madrasti/use-async";
 
@@ -97,8 +97,8 @@ export default function DashboardScreen() {
           assembles as mosaic, then their day follows below. */}
       <WelcomeMosaic
         locale={locale}
-        orgName={locale === "ar" ? org.name : (org.name_en ?? org.name)}
-        greeting={`${t(locale, "welcome")}${ctx?.account?.display_name ? `، ${ctx.account.display_name}` : ""}`}
+        orgName={stripBidiControls(locale === "ar" ? org.name : (org.name_en ?? org.name))}
+        greeting={`${t(locale, "welcome")}${ctx?.account?.display_name ? `، ${stripBidiControls(ctx.account.display_name)}` : ""}`}
         hint={t(locale, "welcomeHint")}
       />
       {org.status !== "active" ? (

@@ -33,5 +33,5 @@ description = "Disposable CI Postgres lines only, whole-line anchored"
 regexTarget = "line"
 regexes = [
   '''^\s*POSTGRES_PASSWORD:\s*postgres\s*$''',
-  '''^\s*DATABASE_URL:\s*postgres://postgres:postgres@localhost:5432/postgres\s*$''',
+  '''^\s*DATABASE_URL:\s*postgres://postgres:postgres@localhost:5432/madrasti_test\s*$''',
 ]

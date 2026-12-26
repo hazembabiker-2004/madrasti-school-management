@@ -17,6 +17,7 @@ import {
   type AppNotification,
 } from "@/lib/madrasti/api";
 import { t } from "@/lib/madrasti/i18n";
+import { stripBidiControls } from "@/lib/madrasti/logic";
 import { QueueFullError, ScopeChangedError } from "@/lib/madrasti/offline-core";
 import { useSession } from "@/lib/madrasti/session";
 import { useAsync } from "@/lib/madrasti/use-async";
@@ -105,8 +106,13 @@ export default function NotificationsScreen() {
   }
 
   function row(notification: AppNotification) {
-    const title = locale === "ar" ? notification.title_ar : notification.title_en;
-    const body = locale === "ar" ? notification.body_ar : notification.body_en;
+    // Notification text is user/org-controlled: Bidi-stripped at
+    // display (pentest5), including the accessibility label.
+    const title = stripBidiControls(
+      locale === "ar" ? notification.title_ar : notification.title_en,
+    );
+    const bodyRaw = locale === "ar" ? notification.body_ar : notification.body_en;
+    const body = bodyRaw ? stripBidiControls(bodyRaw) : bodyRaw;
     return (
       <Card key={notification.id}>
         <Pressable

@@ -23,6 +23,7 @@ import type {
   TermInput,
   YearInput,
 } from "@/lib/school";
+import { stripBidiControls } from "@/lib/notifications";
 import { offlineRead, READ_TTL_MS } from "@/lib/offline";
 import { fetchAllRows } from "@/lib/pagination";
 import { primaryLinksToClear } from "@/lib/school";
@@ -154,6 +155,11 @@ export const enrollmentsOptions = (orgId: string) =>
   schoolOptions<Enrollment>(orgId, "enrollments", "enrollments");
 
 const orNull = (value: string) => value.trim() || null;
+// Person names never carry bidi controls into storage (pentest5):
+// a stored override/isolate would visually reorder the name in
+// every list, report and printed sheet that renders it.
+const cleanPersonName = (value: string) => stripBidiControls(value).trim();
+const orNullPersonName = (value: string) => cleanPersonName(value) || null;
 
 /**
  * Direct-write exception tables (see direct-write-exceptions.ts,
@@ -279,14 +285,14 @@ export async function createStudent(orgId: string, input: StudentInput): Promise
     await db.rpc("create_student", {
       _org: orgId,
       _branch: input.branchId,
-      _full_name: input.fullName.trim(),
-      _full_name_en: orNull(input.fullNameEn),
+      _full_name: cleanPersonName(input.fullName),
+      _full_name_en: orNullPersonName(input.fullNameEn),
       _gender: input.gender || null,
       _date_of_birth: input.dateOfBirth || null,
       _national_id: orNull(input.nationalId),
       _phone: orNull(input.phone),
       _previous_school: orNull(input.previousSchool),
-      _guardian_name: orNull(input.guardianName),
+      _guardian_name: orNullPersonName(input.guardianName),
       _guardian_phone: orNull(input.guardianPhone),
       _guardian_email: orNull(input.guardianEmail)?.toLowerCase() ?? null,
       _relationship: input.relationship,
@@ -313,8 +319,8 @@ export async function updatePerson(
 ) {
   // Only the phase-06 granted columns are updatable through the API.
   return updateRow<SchoolPerson>("persons", personId, {
-    full_name: values.fullName.trim(),
-    full_name_en: orNull(values.fullNameEn),
+    full_name: cleanPersonName(values.fullName),
+    full_name_en: orNullPersonName(values.fullNameEn),
     phone: orNull(values.phone),
   });
 }
@@ -324,8 +330,8 @@ export async function createStaff(orgId: string, input: StaffInput): Promise<str
     await db.rpc("create_staff_member", {
       _org: orgId,
       _branch: input.branchId || null,
-      _full_name: input.fullName.trim(),
-      _full_name_en: orNull(input.fullNameEn),
+      _full_name: cleanPersonName(input.fullName),
+      _full_name_en: orNullPersonName(input.fullNameEn),
       _staff_type: input.staffType,
       _department: input.departmentId || null,
       _position: null,

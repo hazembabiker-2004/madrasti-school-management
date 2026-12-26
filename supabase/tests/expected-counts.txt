@@ -66,3 +66,11 @@ pentest3 41
 # guards, invite renewal/rate-limit/list cap, decline expired and
 # inactive invitations, owner person immunity).
 pentest4_sql 32
+# Pentest5 SQL corrective (20261226190000, wave339): suite
+# pentest5_sql.sql, 41 assertions (PT5a..PT5ao: branch-deny scope,
+# shared-person edit, archived-revival authority, temporary
+# destruction remainder, override expiry cap, registration-code
+# rate/revoke/redeem cap, stale owner overrides, last owner /
+# platform admin floors, suspended self surfaces, audit gaps +
+# correlation, field bounds, search/report/export rate limits).
+pentest5_sql 41

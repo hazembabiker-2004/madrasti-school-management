@@ -125,19 +125,49 @@ async function listOrganizations(): Promise<Organization[]> {
   }
 }
 
+// Paginated listing (wave337 pentest-5): the old single page of 100
+// silently truncated larger folders, so orphans past the cap were
+// never planned and the sweep reported clean. Pages are walked by
+// offset in stable name order until a short page, duplicates across
+// pages (a concurrent insert shifting offsets) are de-duplicated,
+// and a hard cap fails the organization closed instead of planning
+// from a partial listing.
+const LOGO_PAGE_SIZE = 100;
+const LOGO_LIST_CAP = 1000;
 async function listLogoObjects(orgId: string): Promise<LogoObjectEntry[]> {
-  const entries = await fetchJson<{ name: string; created_at: string | null }[]>(
-    `/storage/v1/object/list/${BUCKET}`,
-    {
-      method: "POST",
-      body: JSON.stringify({
-        prefix: orgId,
-        limit: 100,
-        sortBy: { column: "created_at", order: "asc" },
-      }),
-    },
-  );
-  return entries.map((entry) => ({ name: entry.name, created_at: entry.created_at }));
+  const byName = new Map<string, LogoObjectEntry>();
+  for (let offset = 0; ; offset += LOGO_PAGE_SIZE) {
+    const entries = await fetchJson<{ name: string; created_at: string | null }[]>(
+      `/storage/v1/object/list/${BUCKET}`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          prefix: orgId,
+          limit: LOGO_PAGE_SIZE,
+          offset,
+          sortBy: { column: "name", order: "asc" },
+        }),
+      },
+    );
+    if (!Array.isArray(entries)) throw new Error("storage list returned no array");
+    for (const entry of entries) {
+      // A name is one path segment; anything else is not planned.
+      if (
+        typeof entry.name !== "string" ||
+        entry.name.includes("/") ||
+        entry.name.includes("\\") ||
+        entry.name === "." ||
+        entry.name === ".." ||
+        entry.name === ""
+      )
+        throw new Error("storage list returned an invalid object name; refusing to plan");
+      if (!byName.has(entry.name))
+        byName.set(entry.name, { name: entry.name, created_at: entry.created_at });
+    }
+    if (byName.size > LOGO_LIST_CAP)
+      throw new Error(`logo folder exceeds ${LOGO_LIST_CAP} objects; refusing partial sweep`);
+    if (entries.length < LOGO_PAGE_SIZE) return [...byName.values()];
+  }
 }
 
 async function currentLogoPath(orgId: string): Promise<string | null> {
@@ -177,6 +207,15 @@ for (const organization of await listOrganizations()) {
     let removed: string[] = [];
     let unconfirmed: string[] = [];
     if (apply && plan.orphans.length > 0) {
+      // Race guard (pentest-5): re-read the referenced logo_path
+      // again immediately before deleting. If it changed since
+      // planning — in particular if it now references a planned
+      // orphan — abort this organization rather than delete the
+      // live logo; the next scheduled run re-plans from fresh state.
+      const logoPathNow = await currentLogoPath(organization.id);
+      if (logoPathNow !== logoPath || (logoPathNow && plan.orphans.includes(logoPathNow))) {
+        throw new Error("referenced logo_path changed during sweep; aborting organization");
+      }
       removed = await removeObjects(plan.orphans);
       unconfirmed = plan.orphans.filter((path) => !removed.includes(path));
       if (unconfirmed.length > 0) failures += 1;

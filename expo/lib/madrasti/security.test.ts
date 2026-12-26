@@ -93,6 +93,10 @@ describe("password change", () => {
   function fakeAuth(overrides: Partial<PasswordAuth> = {}) {
     const calls: string[] = [];
     const auth: PasswordAuth = {
+      getSession: async () => ({
+        data: { session: { user: { id: "user-1" } } },
+        error: null,
+      }),
       signInWithPassword: async () => {
         calls.push("reauth");
         return { data: { user: { id: "user-1" } }, error: null };

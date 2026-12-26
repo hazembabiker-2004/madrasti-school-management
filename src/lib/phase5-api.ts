@@ -15,6 +15,7 @@ import {
   type SchemeInput,
 } from "@/lib/phase5";
 import { reencodeLogoFile } from "@/lib/org-api";
+import { stripBidiControls } from "@/lib/notifications";
 import { fetchAllRows } from "@/lib/pagination";
 import { likeTerm, PAGE_SIZE, unwrap } from "@/lib/session";
 
@@ -140,8 +141,8 @@ export function registrationCodesOptions(orgId: string) {
 export function personsOptions(orgId: string) {
   return queryOptions({
     queryKey: ["org", orgId, "persons-lite"],
-    queryFn: async () =>
-      fetchAllRows<{ id: string; full_name: string }>((from, to) =>
+    queryFn: async () => {
+      const rows = await fetchAllRows<{ id: string; full_name: string }>((from, to) =>
         supabase
           .from("persons")
           .select("id, full_name")
@@ -150,7 +151,11 @@ export function personsOptions(orgId: string) {
           .order("full_name", { ascending: true })
           .order("id", { ascending: true })
           .range(from, to),
-      ),
+      );
+      // Read-boundary bidi stripping (pentest5), as in
+      // school-persons-api: legacy stored controls never render.
+      return rows.map((row) => ({ ...row, full_name: stripBidiControls(row.full_name) }));
+    },
     staleTime: 60_000,
   });
 }

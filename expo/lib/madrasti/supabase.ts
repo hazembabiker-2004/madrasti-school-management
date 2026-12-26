@@ -8,7 +8,7 @@ import { AppState, Platform } from "react-native";
 import { assertSupabaseProject } from "../../integrations/supabase/project-guard";
 import type { Database } from "../../integrations/supabase/types";
 import { assertPublicSupabaseKey } from "./key-guard";
-import { createRequestTracker } from "./offline-core";
+import { createAuthTimeoutFetch, createRequestTracker } from "./offline-core";
 import { createAtomicStorage } from "./secure-storage";
 
 export { assertPublicSupabaseKey };
@@ -26,7 +26,10 @@ const publishableKey = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "";
 function checkConfigured(): boolean {
   if (!url && !publishableKey) return false;
   if (publishableKey) assertPublicSupabaseKey(publishableKey);
-  assertSupabaseProject({ url, key: publishableKey });
+  // Production builds refuse localhost outright (pentest5): a release
+  // bundle must never send session traffic to a loopback listener.
+  const production = typeof __DEV__ === "undefined" || !__DEV__;
+  assertSupabaseProject({ url, key: publishableKey, production });
   return publishableKey.length > 10;
 }
 
@@ -56,7 +59,9 @@ const secureStorage: SupportedStorage = createAtomicStorage({
  * token-refresh mid-flight would break the session change itself.
  */
 const requestTracker = createRequestTracker(
-  (input, init) => fetch(input as string, init),
+  // Auth calls bypass the abort tracker but get a hard deadline with
+  // real cancellation (pentest5) instead of hanging forever.
+  createAuthTimeoutFetch((input, init) => fetch(input as string, init)),
   (requestUrl) => !requestUrl.includes("/auth/v1/"),
 );
 

@@ -236,7 +236,7 @@ function identityChangedError(): Error & { code: string } {
  * identity — and the identity itself is zeroed, so a late enqueue or
  * read resolution cannot re-create data under the signed-out user.
  */
-export function clearOfflineData(): void {
+export async function clearOfflineData(): Promise<void> {
   identityGeneration += 1;
   currentUserId = null;
   currentOrgId = null;
@@ -244,6 +244,11 @@ export function clearOfflineData(): void {
   staleNotices.clear();
   persistFailed = false;
   emit();
+  // Deletion is proven, not just issued (pentest5): wait (bounded)
+  // for the IndexedDB tombstones to commit before sign-out proceeds.
+  // A synchronous witness already stands per key, so even a timeout
+  // here cannot resurrect the purged data on the next load.
+  await store.flushDeletes?.();
 }
 
 /** Unsent entries + quarantined payloads for the current user, all orgs. */

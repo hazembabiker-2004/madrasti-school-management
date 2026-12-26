@@ -1,6 +1,7 @@
 import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
+import { credentialScrubbedUrlForFailure } from "./lib/device-security";
 import { renderErrorPage } from "./lib/error-page";
 import { createCspNonce, withSecurityHeaders } from "./lib/security-headers";
 
@@ -24,7 +25,10 @@ async function getServerEntry(): Promise<ServerEntry> {
 
 // h3 swallows in-handler throws into a normal 500 Response with body
 // {"unhandled":true,"message":"HTTPError"} — try/catch alone never fires for those.
-async function normalizeCatastrophicSsrResponse(response: Response): Promise<Response> {
+async function normalizeCatastrophicSsrResponse(
+  request: Request,
+  response: Response,
+): Promise<Response> {
   if (response.status < 500) return response;
   const contentType = response.headers.get("content-type") ?? "";
   if (!contentType.includes("application/json")) return response;
@@ -33,7 +37,7 @@ async function normalizeCatastrophicSsrResponse(response: Response): Promise<Res
   if (!isH3SwallowedErrorBody(body)) return response;
 
   console.error(consumeLastCapturedError() ?? new Error(`h3 swallowed SSR error: ${body}`));
-  return new Response(renderErrorPage(), {
+  return new Response(renderErrorPage(credentialScrubbedUrlForFailure(request.url)), {
     status: 500,
     headers: { "content-type": "text/html; charset=utf-8" },
   });
@@ -66,14 +70,18 @@ export default {
       const response = await handler.fetch(request, { context: { nonce } });
       // Phase 14: every response — page, API, or normalized 500 — leaves
       // with the security headers from lib/security-headers.ts.
-      return withSecurityHeaders(request, await normalizeCatastrophicSsrResponse(response), {
-        nonce,
-      });
+      return withSecurityHeaders(
+        request,
+        await normalizeCatastrophicSsrResponse(request, response),
+        {
+          nonce,
+        },
+      );
     } catch (error) {
       console.error(error);
       return withSecurityHeaders(
         request,
-        new Response(renderErrorPage(), {
+        new Response(renderErrorPage(credentialScrubbedUrlForFailure(request.url)), {
           status: 500,
           headers: { "content-type": "text/html; charset=utf-8" },
         }),
