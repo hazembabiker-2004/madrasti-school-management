@@ -2,9 +2,10 @@
 // assets. Mounts the real route components in Arabic with the same
 // router stand-in as routes-render.test.tsx, proves the ar/en `public`
 // locale keys mirror each other exactly, and checks the manifest,
-// service worker and build-generated icons on disk. The APK URL is
-// still null, so the download page must show the honest "in
-// preparation" state and no download link at all.
+// service worker and build-generated icons on disk. Both Android
+// variants are published (1.2.0), so the download page must show the
+// two download buttons and present-tense published copy, never the
+// pre-publication "no download button yet" wording.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -81,8 +82,12 @@ describe("public pages render in Arabic, signed out", () => {
     expect(screen.getByText(/قد تبدو النسخة الخفيفة أكبر حجماً/)).toBeInTheDocument();
     expect(screen.getByText(/حول الهاتف/)).toBeInTheDocument();
     expect(screen.getByText(/قد يكون مزيفاً/)).toBeInTheDocument();
+    expect(screen.getByText(/بصمة الملف وبصمة شهادة التوقيع منشورتان هنا/)).toBeInTheDocument();
     // Sideload guidance, Play Protect without disabling protection.
-    expect(screen.getByRole("heading", { name: "خطوات التثبيت عند النشر" })).toBeInTheDocument();
+    // Published-state copy: no pre-publication wording anywhere.
+    expect(screen.getByRole("heading", { name: "خطوات التثبيت" })).toBeInTheDocument();
+    expect(screen.getByText(/النسختان منشورتان الآن بزرَّي تنزيل/)).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/عند النشر|لا زر تنزيل بعد|ستُنشر هنا/);
     expect(screen.getByText(/Play Protect/)).toBeInTheDocument();
     expect(screen.getByText(/Android 8.0 فأحدث/)).toBeInTheDocument();
     expect(screen.getByText(/Android 11 فأحدث/)).toBeInTheDocument();
@@ -188,9 +193,14 @@ describe("public pages render in Arabic, signed out", () => {
     expect(container.innerHTML).toMatch(/madrasti-lite-1\.2\.0\.apk/);
     expect(container.innerHTML).toMatch(/madrasti-modern-1\.2\.0\.apk/);
     expect(container.innerHTML).not.toMatch(/\.ipa/i);
+    expect(screen.getByRole("heading", { name: "Install steps" })).toBeInTheDocument();
+    expect(screen.getByText(/Both versions are published now/)).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: "Install steps once published" }),
+      screen.getByText(/fingerprint are published here beside the download button/),
     ).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(
+      /once published|no download button yet|will be published here/i,
+    );
   });
 });
 

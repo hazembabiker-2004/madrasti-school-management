@@ -2414,10 +2414,10 @@ export const en = {
       variantChooseHint:
         "Don't know your Android version? Open Settings, then About phone, then Android version. If in doubt, choose the lite version; it also runs on modern phones, with lighter effects only.",
       fakeLinkWarning:
-        "Warning: once the two versions are published, download Madrasti only from this page. A download link from anywhere else may be fake; the file fingerprint and the signing-certificate fingerprint will be published here beside the download button for you to compare before installing, and never disable your device's protection.",
-      installTitle: "Install steps once published",
+        "Warning: download Madrasti only from this page. A download link from anywhere else may be fake; the file fingerprint and the signing-certificate fingerprint are published here beside the download button, so compare them before installing, and never disable your device's protection.",
+      installTitle: "Install steps",
       installIntro:
-        "There is no download button yet. Once the two versions are published and the button appears here, installing from your browser will go like this:",
+        "Both versions are published now, with download buttons on this page. Choose the version that fits your phone, then follow these install steps:",
       installStep1:
         "Download the version that fits your phone using the download button on this page only; never accept the file from any other source.",
       installStep2:
