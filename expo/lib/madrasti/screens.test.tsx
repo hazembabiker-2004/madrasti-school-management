@@ -194,16 +194,20 @@ const screens: [string, string][] = [
   ["developer", "../../app/developer"],
   ["tabs layout", "../../app/(tabs)/_layout"],
   ["dashboard", "../../app/(tabs)/index"],
+  ["my page", "../../app/(tabs)/me"],
   ["attendance", "../../app/(tabs)/attendance"],
   ["timetable", "../../app/(tabs)/timetable"],
   ["results", "../../app/(tabs)/results"],
   ["notifications", "../../app/(tabs)/notifications"],
   ["more", "../../app/(tabs)/more"],
+  ["invitations", "../../app/invitations"],
+  ["family index", "../../app/family/index"],
+  ["family child", "../../app/family/[studentId]"],
 ];
 
 describe("every Expo screen renders its first frame", () => {
-  test("covers all 19 screen/layout files", () => {
-    expect(screens).toHaveLength(19);
+  test("covers all 23 screen/layout files", () => {
+    expect(screens).toHaveLength(23);
   });
 
   for (const [name, path] of screens) {
@@ -277,6 +281,14 @@ describe("every Expo screen renders its first frame", () => {
     for (const label of ["تنزيل التطبيق", "عن مدرستي", "الخصوصية والحماية", "عن المطور"]) {
       expect(loginHtml).toContain(label);
     }
+    const meHtml = await render("../../app/(tabs)/me");
+    expect(meHtml).toContain("صفحتي");
+    expect(meHtml).toContain("فتح الإشعارات");
+    // First frame is the family register loading (mosaic), with the
+    // notifications that truly reach the account beside it; the
+    // honest unavailable/no-link state follows the fetch, never an
+    // invented child on frame one.
+    expect(meHtml).toContain("جارٍ التحميل");
     const moreHtml = await render("../../app/(tabs)/more");
     expect(moreHtml).toContain("صفحات عامة");
     for (const label of ["تنزيل التطبيق", "عن مدرستي", "الخصوصية والحماية", "عن المطور"]) {

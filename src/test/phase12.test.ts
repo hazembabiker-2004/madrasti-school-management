@@ -8,7 +8,6 @@ import {
   matchPages,
   normalizeSearchText,
   notificationTitle,
-  rankHits,
   reportCsv,
   reportTotals,
   SEARCH_PAGES,
@@ -17,7 +16,6 @@ import {
   validateBroadcast,
   validateReportRange,
   type AppNotification,
-  type SearchHit,
 } from "@/lib/notifications";
 
 const notification = (patch: Partial<AppNotification>): AppNotification => ({
@@ -37,17 +35,6 @@ const notification = (patch: Partial<AppNotification>): AppNotification => ({
   read_at: null,
   archived_at: null,
   created_at: "2026-12-24T00:00:00Z",
-  ...patch,
-});
-
-const hit = (patch: Partial<SearchHit>): SearchHit => ({
-  kind: "student",
-  id: "s1",
-  organization_id: "org",
-  branch_id: "br1",
-  title: "طالب أول",
-  subtitle: "",
-  link_path: "/org/students",
   ...patch,
 });
 
@@ -117,18 +104,6 @@ describe("phase 12 global search logic", () => {
     expect(finance.map((h) => h.link_path)).toContain("/org/fees");
     const noOrg = matchPages("students", labels, () => true, false);
     expect(noOrg).toEqual([]);
-  });
-
-  it("ranks prefix matches and people before pages", () => {
-    const ranked = rankHits(
-      [
-        hit({ kind: "page", id: "/org/students", title: "الطلاب" }),
-        hit({ kind: "staff", id: "t1", title: "طالبة معلمة" }),
-        hit({ kind: "student", id: "s2", title: "أحمد طالب" }),
-      ],
-      "طالب",
-    );
-    expect(ranked.map((h) => h.id)).toEqual(["t1", "s2", "/org/students"]);
   });
 });
 

@@ -6,17 +6,37 @@ import { useFonts } from "expo-font";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useState } from "react";
-import { AppState, Text, View } from "react-native";
+import { AppState, Text, useColorScheme, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
+import { OpeningMosaic } from "@/components/madrasti/mosaic-welcome";
+import { FirstRunWelcome } from "@/components/madrasti/onboarding";
 import { useMadrastiColors } from "@/components/madrasti/ui";
+import { resolvePaletteName } from "@/lib/madrasti/comfort";
+import { ComfortProvider, useComfort } from "@/lib/madrasti/comfort-provider";
 import { DirectionProvider, resolveDirection } from "@/lib/madrasti/direction";
+import { t } from "@/lib/madrasti/i18n";
 import { OfflineBanner } from "@/lib/madrasti/offline-banner";
+import { openingName, shouldShowOpening } from "@/lib/madrasti/opening";
 import { SessionProvider, useSession } from "@/lib/madrasti/session";
 import { ReduceMotionSync } from "@/lib/motion";
 
 export default function RootLayout() {
+  // Comfort (font size, simple mode, sun contrast, manual appearance)
+  // wraps everything, including the opening mosaic and login: a
+  // person who needs large text needs it before signing in too.
+  return (
+    <ComfortProvider>
+      <RootLayoutInner />
+    </ComfortProvider>
+  );
+}
+
+function RootLayoutInner() {
   const colors = useMadrastiColors();
+  const systemScheme = useColorScheme();
+  const { preferences } = useComfort();
+  const paletteName = resolvePaletteName(preferences, systemScheme);
   // Arabic font from @expo-google-fonts/noto-sans-arabic (OFL-1.1, see
   // assets/fonts/README.md), registered under the family names used by
   // components/madrasti/ui.tsx. If loading fails the app still renders
@@ -28,14 +48,21 @@ export default function RootLayout() {
   });
 
   if (!fontsLoaded && !fontError) {
-    return <View style={{ flex: 1, backgroundColor: colors.bg }} />;
+    // First thing on screen, before anything else can render: دفتر
+    // waves while «مدرستي» assembles as mosaic (platform font until
+    // the Arabic font lands; no school name before sign-in, ever).
+    return (
+      <View style={{ flex: 1, backgroundColor: colors.bg }}>
+        <OpeningMosaic locale="ar" name={t("ar", "appName")} />
+      </View>
+    );
   }
 
   return (
     <SafeAreaProvider>
       <SessionProvider>
         <ReduceMotionSync />
-        <StatusBar style="auto" />
+        <StatusBar style={paletteName === "dark" ? "light" : "dark"} />
         <RootStack />
       </SessionProvider>
     </SafeAreaProvider>
@@ -49,7 +76,7 @@ export default function RootLayout() {
  */
 function RootStack() {
   const colors = useMadrastiColors();
-  const { locale } = useSession();
+  const { locale, ready, session, ctx, error, cachedOrgName } = useSession();
   const dir = resolveDirection(locale);
   // App-switcher privacy cover: when the app leaves the foreground an
   // opaque cover replaces the school data in the task snapshot. This
@@ -65,6 +92,20 @@ function RootStack() {
     });
     return () => subscription.remove();
   }, []);
+  // Opening mosaic: covers session restore and the context load
+  // right after sign-in (school name from the local cache), then
+  // lifts immediately. The first-run welcome waits underneath it.
+  const opening = shouldShowOpening({
+    ready,
+    signedIn: session !== null,
+    contextReady: ctx !== null,
+    contextError: error,
+  });
+  const openingTitle = openingName({
+    signedIn: session !== null,
+    cachedOrgName,
+    appName: t(locale, "appName"),
+  });
   return (
     <DirectionProvider locale={locale}>
       <View style={{ flex: 1, backgroundColor: colors.bg }}>
@@ -83,11 +124,19 @@ function RootStack() {
             <Stack.Screen name="index" />
             <Stack.Screen name="login" />
             <Stack.Screen name="set-password" />
+            <Stack.Screen name="invitations" />
+            <Stack.Screen name="family/index" />
+            <Stack.Screen name="family/[studentId]" />
             <Stack.Screen name="(tabs)" />
             <Stack.Screen name="search" options={{ headerShown: true, title: "" }} />
             <Stack.Screen name="invoices" options={{ headerShown: true, title: "" }} />
           </Stack>
         </View>
+        {opening ? (
+          <OpeningMosaic locale={locale} name={openingTitle} />
+        ) : (
+          <FirstRunWelcome locale={locale} />
+        )}
         {covered ? (
           <View
             accessibilityElementsHidden
@@ -101,9 +150,10 @@ function RootStack() {
               backgroundColor: colors.bg,
               alignItems: "center",
               justifyContent: "center",
+              zIndex: 50,
             }}
           >
-            <Text style={{ color: colors.ink, fontSize: 28, fontWeight: "800" }}>
+            <Text style={{ color: colors.ink, fontSize: 28, lineHeight: 44, fontWeight: "800" }}>
               {locale === "ar" ? "مدرستي" : "Madrasti"}
             </Text>
           </View>

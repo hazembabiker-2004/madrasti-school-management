@@ -1,6 +1,7 @@
 import { create } from "zustand";
 
 import i18n from "@/lib/i18n";
+import { applyUxPreferences, loadUxPreferences } from "@/lib/ux/preferences";
 
 export type Lang = "ar" | "en";
 export type Theme = "light" | "dark";
@@ -62,6 +63,11 @@ export const usePrefs = create<Prefs>((set, get) => ({
           ? "dark"
           : "light";
     apply(lang, theme);
+    // Reading comfort (font size / simple mode / sun contrast) applies
+    // at boot with language and theme; the pre-paint script in
+    // __root.tsx already set the same attributes, this re-applies the
+    // validated values (and the inline sun palette) identically.
+    applyUxPreferences(loadUxPreferences());
     set({ lang, theme });
   },
 }));

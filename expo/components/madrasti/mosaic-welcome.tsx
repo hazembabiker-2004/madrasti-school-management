@@ -5,7 +5,8 @@ import Svg, { Circle, Path } from "react-native-svg";
 import { fontFamily, useMadrastiColors } from "./theme";
 import { resolveDirection } from "@/lib/madrasti/direction";
 import { t } from "@/lib/madrasti/i18n";
-import { mosaicTiles, type Locale } from "@/lib/madrasti/logic";
+import { mosaicTiles, stripBidiControls, type Locale } from "@/lib/madrasti/logic";
+import { filledTiles } from "@/lib/madrasti/opening";
 import { useReduceMotion } from "@/lib/motion";
 
 /**
@@ -149,7 +150,7 @@ export function MosaicName({ name, fontSize = 24 }: { name: string; fontSize?: n
     <View
       accessible
       accessibilityLabel={name}
-      style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center" }}
+      style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 8 }}
     >
       {tiles.map((tile, i) => (
         <MosaicTile
@@ -219,6 +220,268 @@ export function WelcomeMosaic({
           <MosaicName name={name} fontSize={compact ? 19 : 26} />
           {hint ? <Text style={[muted, dir.align]}>{hint}</Text> : null}
         </View>
+      </View>
+    </View>
+  );
+}
+
+/**
+ * دفتر waving: one gentle rock of the whole register on the native
+ * driver (transform only, cheap on a weak phone), stilled completely
+ * under reduced motion. Used by the opening mosaic and the first-run
+ * welcome; the compact loading sheet keeps the still mascot.
+ */
+export function WavingDaftar({ size = 96 }: { size?: number }) {
+  const reduceMotion = useReduceMotion();
+  const rock = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (reduceMotion) {
+      rock.setValue(0);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(rock, { toValue: 1, duration: 520, useNativeDriver: true }),
+        Animated.timing(rock, { toValue: -1, duration: 640, useNativeDriver: true }),
+        Animated.timing(rock, { toValue: 0, duration: 420, useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [reduceMotion, rock]);
+  return (
+    <Animated.View
+      style={{
+        transform: [
+          {
+            rotate: rock.interpolate({
+              inputRange: [-1, 1],
+              outputRange: ["-3deg", "3deg"],
+            }),
+          },
+          {
+            translateY: rock.interpolate({
+              inputRange: [-1, 0, 1],
+              outputRange: [0, -3, 0],
+            }),
+          },
+        ],
+      }}
+    >
+      <DaftarMascot size={size} />
+    </Animated.View>
+  );
+}
+
+const PROGRESS_TILES = 12;
+
+/**
+ * Progress in the mosaic language: ruled register segments filling
+ * tile by tile. With a real ratio (sync counts) the filled tiles and
+ * the progressbar value are exact; with `ratio: null` the tiles pulse
+ * in turn — indeterminate, claiming no percentage it does not know.
+ * Opacity only, native driver, still under reduced motion.
+ */
+export function MosaicProgress({ ratio, label }: { ratio: number | null; label: string }) {
+  const colors = useMadrastiColors();
+  const reduceMotion = useReduceMotion();
+  const pulse = useRef(new Animated.Value(0)).current;
+  const indeterminate = ratio === null;
+  useEffect(() => {
+    if (!indeterminate || reduceMotion) {
+      pulse.setValue(0);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.timing(pulse, { toValue: 1, duration: 1080, useNativeDriver: true }),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [indeterminate, pulse, reduceMotion]);
+  const filled = indeterminate ? 0 : filledTiles(ratio, PROGRESS_TILES);
+  return (
+    <View
+      accessible
+      accessibilityRole="progressbar"
+      accessibilityLabel={label}
+      {...(indeterminate
+        ? {}
+        : {
+            accessibilityValue: {
+              min: 0,
+              max: 100,
+              now: Math.round(Math.min(1, Math.max(0, ratio)) * 100),
+            },
+          })}
+      style={{ flexDirection: "row", gap: 4, alignSelf: "stretch" }}
+    >
+      {Array.from({ length: PROGRESS_TILES }, (_, i) => {
+        const at = i / PROGRESS_TILES;
+        return (
+          <Animated.View
+            key={i}
+            style={{
+              flex: 1,
+              height: 6,
+              borderRadius: 2,
+              backgroundColor: !indeterminate && i < filled ? colors.primary : colors.border,
+              opacity: indeterminate
+                ? reduceMotion
+                  ? 0.55
+                  : pulse.interpolate({
+                      inputRange: [Math.max(0, at - 0.18), at, Math.min(1, at + 0.18)],
+                      outputRange: [0.3, 1, 0.3],
+                      extrapolate: "clamp",
+                    })
+                : 1,
+            }}
+          />
+        );
+      })}
+    </View>
+  );
+}
+
+/**
+ * The one loading language of the app — opening, screen loads and
+ * sync all speak it: دفتر beside the name assembling as mosaic, a
+ * plain hint, and the ruled-tile progress. Compact sheet form; the
+ * full-screen opening below is the same sheet grown to a cover.
+ */
+export function MosaicLoading({
+  locale,
+  orgName,
+  message,
+  progressRatio = null,
+  progressLabel,
+}: {
+  locale: Locale;
+  orgName?: string | undefined;
+  message?: string | undefined;
+  /** Exact ratio when counts are known (sync); null = indeterminate. */
+  progressRatio?: number | null;
+  progressLabel?: string | undefined;
+}) {
+  const colors = useMadrastiColors();
+  const dir = resolveDirection(locale);
+  const name = orgName ? stripBidiControls(orgName) : t(locale, "appName");
+  const hint = message ?? t(locale, "loading");
+  const margin =
+    dir.marginEdge === "right"
+      ? { borderRightWidth: 3, borderRightColor: colors.margin }
+      : { borderLeftWidth: 3, borderLeftColor: colors.margin };
+  return (
+    <View
+      accessibilityLiveRegion="polite"
+      accessibilityState={{ busy: true }}
+      style={[
+        {
+          backgroundColor: colors.card,
+          borderRadius: 10,
+          borderWidth: 1,
+          borderColor: colors.border,
+          padding: 12,
+          gap: 10,
+          direction: dir.direction,
+        },
+        margin,
+      ]}
+    >
+      <View style={[dir.row, { alignItems: "center", gap: 12 }]}>
+        <DaftarMascot size={44} />
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <MosaicName name={name} fontSize={19} />
+          <Text
+            style={[
+              {
+                color: colors.muted,
+                fontSize: 14,
+                lineHeight: 23,
+                fontFamily: fontFamily.regular,
+              },
+              dir.align,
+            ]}
+          >
+            {hint}
+          </Text>
+        </View>
+      </View>
+      <MosaicProgress ratio={progressRatio} label={progressLabel ?? hint} />
+    </View>
+  );
+}
+
+/**
+ * The opening cover, first thing on screen: دفتر waves while the name
+ * — «مدرستي» before sign-in, the school's name from the local cache
+ * after it — assembles as mosaic over the register's double rule.
+ * Purely local (SVG + Animated native driver), so it works offline
+ * and on weak phones; the caller lifts it the moment the app is
+ * ready. It covers the whole screen and takes every touch, so no tap
+ * lands on a half-ready screen underneath.
+ */
+export function OpeningMosaic({ locale, name }: { locale: Locale; name: string }) {
+  const colors = useMadrastiColors();
+  const dir = resolveDirection(locale);
+  const shown = stripBidiControls(name);
+  const margin =
+    dir.marginEdge === "right"
+      ? { borderRightWidth: 4, borderRightColor: colors.margin }
+      : { borderLeftWidth: 4, borderLeftColor: colors.margin };
+  return (
+    <View
+      accessibilityLiveRegion="polite"
+      accessibilityState={{ busy: true }}
+      style={[
+        {
+          position: "absolute",
+          top: 0,
+          right: 0,
+          bottom: 0,
+          left: 0,
+          backgroundColor: colors.bg,
+          alignItems: "center",
+          justifyContent: "center",
+          paddingHorizontal: 32,
+          gap: 14,
+          direction: dir.direction,
+          zIndex: 40,
+        },
+        margin,
+      ]}
+    >
+      <WavingDaftar size={112} />
+      <Text
+        style={{
+          color: colors.muted,
+          fontSize: 15,
+          lineHeight: 24,
+          fontFamily: fontFamily.regular,
+          textAlign: "center",
+        }}
+      >
+        {t(locale, "welcomeTo")}
+      </Text>
+      <View style={{ alignItems: "center" }}>
+        <MosaicName name={shown} fontSize={34} />
+      </View>
+      <View style={{ alignSelf: "stretch", gap: 3 }}>
+        <View style={{ height: 3, backgroundColor: colors.primary }} />
+        <View style={{ height: 1, backgroundColor: colors.brass }} />
+      </View>
+      <Text
+        style={{
+          color: colors.muted,
+          fontSize: 14,
+          lineHeight: 23,
+          fontFamily: fontFamily.regular,
+          textAlign: "center",
+        }}
+      >
+        {t(locale, "openingHint")}
+      </Text>
+      <View style={{ alignSelf: "stretch", maxWidth: 280, width: "100%" }}>
+        <MosaicProgress ratio={null} label={t(locale, "openingHint")} />
       </View>
     </View>
   );

@@ -2361,6 +2361,193 @@ export type Database = {
           },
         ]
       }
+      portal_account_links: {
+        Row: {
+          created_at: string
+          guardian_id: string | null
+          id: string
+          invitation_id: string | null
+          link_kind: string
+          linked_at: string
+          organization_id: string
+          status: string
+          status_changed_at: string
+          status_changed_by: string | null
+          student_id: string | null
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          guardian_id?: string | null
+          id?: string
+          invitation_id?: string | null
+          link_kind: string
+          linked_at?: string
+          organization_id: string
+          status?: string
+          status_changed_at?: string
+          status_changed_by?: string | null
+          student_id?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          guardian_id?: string | null
+          id?: string
+          invitation_id?: string | null
+          link_kind?: string
+          linked_at?: string
+          organization_id?: string
+          status?: string
+          status_changed_at?: string
+          status_changed_by?: string | null
+          student_id?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "portal_account_links_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "portal_account_links_organization_id_guardian_id_fkey"
+            columns: ["organization_id", "guardian_id"]
+            isOneToOne: false
+            referencedRelation: "guardians"
+            referencedColumns: ["organization_id", "id"]
+          },
+          {
+            foreignKeyName: "portal_account_links_organization_id_invitation_id_fkey"
+            columns: ["organization_id", "invitation_id"]
+            isOneToOne: false
+            referencedRelation: "portal_link_invitations"
+            referencedColumns: ["organization_id", "id"]
+          },
+          {
+            foreignKeyName: "portal_account_links_organization_id_status_changed_by_fkey"
+            columns: ["organization_id", "status_changed_by"]
+            isOneToOne: false
+            referencedRelation: "organization_memberships"
+            referencedColumns: ["organization_id", "id"]
+          },
+          {
+            foreignKeyName: "portal_account_links_organization_id_student_id_fkey"
+            columns: ["organization_id", "student_id"]
+            isOneToOne: false
+            referencedRelation: "students"
+            referencedColumns: ["organization_id", "id"]
+          },
+          {
+            foreignKeyName: "portal_account_links_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "user_accounts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      portal_link_invitations: {
+        Row: {
+          consumed_at: string | null
+          consumed_by: string | null
+          created_at: string
+          created_by: string | null
+          expires_at: string
+          guardian_id: string | null
+          id: string
+          link_kind: string
+          organization_id: string
+          revoked_at: string | null
+          revoked_by: string | null
+          student_id: string | null
+          token_hash: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          consumed_at?: string | null
+          consumed_by?: string | null
+          created_at?: string
+          created_by?: string | null
+          expires_at: string
+          guardian_id?: string | null
+          id?: string
+          link_kind: string
+          organization_id: string
+          revoked_at?: string | null
+          revoked_by?: string | null
+          student_id?: string | null
+          token_hash: string
+          updated_at?: string
+        }
+        Update: {
+          consumed_at?: string | null
+          consumed_by?: string | null
+          created_at?: string
+          created_by?: string | null
+          expires_at?: string
+          guardian_id?: string | null
+          id?: string
+          link_kind?: string
+          organization_id?: string
+          revoked_at?: string | null
+          revoked_by?: string | null
+          student_id?: string | null
+          token_hash?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "portal_link_invitations_consumed_by_fkey"
+            columns: ["consumed_by"]
+            isOneToOne: false
+            referencedRelation: "user_accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "portal_link_invitations_organization_id_created_by_fkey"
+            columns: ["organization_id", "created_by"]
+            isOneToOne: false
+            referencedRelation: "organization_memberships"
+            referencedColumns: ["organization_id", "id"]
+          },
+          {
+            foreignKeyName: "portal_link_invitations_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "portal_link_invitations_organization_id_guardian_id_fkey"
+            columns: ["organization_id", "guardian_id"]
+            isOneToOne: false
+            referencedRelation: "guardians"
+            referencedColumns: ["organization_id", "id"]
+          },
+          {
+            foreignKeyName: "portal_link_invitations_organization_id_revoked_by_fkey"
+            columns: ["organization_id", "revoked_by"]
+            isOneToOne: false
+            referencedRelation: "organization_memberships"
+            referencedColumns: ["organization_id", "id"]
+          },
+          {
+            foreignKeyName: "portal_link_invitations_organization_id_student_id_fkey"
+            columns: ["organization_id", "student_id"]
+            isOneToOne: false
+            referencedRelation: "students"
+            referencedColumns: ["organization_id", "id"]
+          },
+        ]
+      }
       registration_codes: {
         Row: {
           code: string
@@ -4057,6 +4244,16 @@ export type Database = {
         }
         Returns: string
       }
+      create_portal_link_invitation: {
+        Args: {
+          _expires_in_hours?: number
+          _guardian_id?: string
+          _link_kind: string
+          _org: string
+          _student_id?: string
+        }
+        Returns: NonNullable<Json>
+      }
       create_organization: {
         Args: {
           _country: string
@@ -4493,7 +4690,19 @@ export type Database = {
         }
         Returns: undefined
       }
+      list_portal_account_links: {
+        Args: {
+          _guardian_id?: string
+          _org: string
+          _student_id?: string
+        }
+        Returns: NonNullable<Json>
+      }
       my_context: {
+        Args: Record<PropertyKey, never>
+        Returns: NonNullable<Json>
+      }
+      my_portal_links: {
         Args: Record<PropertyKey, never>
         Returns: NonNullable<Json>
       }
@@ -4522,6 +4731,12 @@ export type Database = {
           title_ar: string
           title_en: string
         }[]
+      }
+      my_portal_page: {
+        Args: {
+          _org: string
+        }
+        Returns: NonNullable<Json>
       }
       my_org_ids: {
         Args: Record<PropertyKey, never>
@@ -4708,6 +4923,45 @@ export type Database = {
         }
         Returns: string
       }
+      portal_target_grantable: {
+        Args: {
+          _guardian_id: string
+          _link_kind: string
+          _org: string
+          _student_id: string
+        }
+        Returns: boolean
+      }
+      portal_target_manageable: {
+        Args: {
+          _guardian_id: string
+          _link_kind: string
+          _org: string
+          _student_id: string
+        }
+        Returns: boolean
+      }
+      portal_target_valid: {
+        Args: {
+          _guardian_id: string
+          _link_kind: string
+          _org: string
+          _student_id: string
+        }
+        Returns: boolean
+      }
+      portal_visible_student_ids: {
+        Args: {
+          _org: string
+        }
+        Returns: string[]
+      }
+      redeem_portal_link_invitation: {
+        Args: {
+          _code: string
+        }
+        Returns: NonNullable<Json>
+      }
       redeem_registration_code: {
         Args: {
           _code: string
@@ -4803,6 +5057,12 @@ export type Database = {
           _org: string
         }
         Returns: undefined
+      }
+      revoke_portal_link_invitation: {
+        Args: {
+          _invitation: string
+        }
+        Returns: NonNullable<Json>
       }
       revoke_branch_access: {
         Args: {
@@ -4951,6 +5211,13 @@ export type Database = {
           _title_en: string
         }
         Returns: string
+      }
+      set_portal_account_link_status: {
+        Args: {
+          _link: string
+          _status: string
+        }
+        Returns: NonNullable<Json>
       }
       set_discount_status: {
         Args: {

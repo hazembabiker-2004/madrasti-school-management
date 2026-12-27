@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 
+import { DaftarHelp } from "@/components/madrasti/daftar-help";
 import {
   Card,
   Chip,
@@ -27,6 +28,8 @@ import {
   teacherLoadSummary,
   teacherWeek,
 } from "@/lib/madrasti/logic";
+import { searchArabic } from "@/lib/madrasti/arabic-search";
+import { persona } from "@/lib/madrasti/roles";
 import { useSession } from "@/lib/madrasti/session";
 import { useAsync } from "@/lib/madrasti/use-async";
 
@@ -140,22 +143,38 @@ export default function TimetableScreen() {
   // (or today is one of them), mirroring the web weekend toggle.
   const weekendTaught = entries.some((entry) => entry.day_of_week >= 5);
   const visibleDays = weekendTaught || day >= 5 ? [0, 1, 2, 3, 4, 5, 6] : [0, 1, 2, 3, 4];
-  const visibleSections = (state.data?.sections ?? []).filter(
-    (section) =>
-      section.id === sectionId ||
-      section.name.toLowerCase().includes(sectionQuery.trim().toLowerCase()),
+  // Forgiving Arabic filter (audit item 8): «احمد» finds «أحمد» in
+  // the pickers too, ranked best-first; the selected row always
+  // stays visible so a filter never hides the current choice.
+  const sectionRows = state.data?.sections ?? [];
+  const visibleSections =
+    sectionQuery.trim() === ""
+      ? sectionRows
+      : [
+          ...sectionRows.filter((section) => section.id === sectionId),
+          ...searchArabic(
+            sectionRows.filter((section) => section.id !== sectionId),
+            sectionQuery,
+            (section) => [section.name, branchName(section.branch_id)],
+            { emptyQuery: "all" },
+          ).map((result) => result.item),
+        ];
+  const teacherRows = (state.data?.teachers ?? []).filter(
+    (teacher) =>
+      teacher.status === "active" || entries.some((entry) => entry.teacher_staff_id === teacher.id),
   );
-  const visibleTeachers = (state.data?.teachers ?? [])
-    .filter(
-      (teacher) =>
-        teacher.status === "active" ||
-        entries.some((entry) => entry.teacher_staff_id === teacher.id),
-    )
-    .filter(
-      (teacher) =>
-        teacher.id === teacherId ||
-        teacher.name.toLowerCase().includes(teacherQuery.trim().toLowerCase()),
-    );
+  const visibleTeachers =
+    teacherQuery.trim() === ""
+      ? teacherRows
+      : [
+          ...teacherRows.filter((teacher) => teacher.id === teacherId),
+          ...searchArabic(
+            teacherRows.filter((teacher) => teacher.id !== teacherId),
+            teacherQuery,
+            (teacher) => [teacher.name, branchName(teacher.branchId)],
+            { emptyQuery: "all" },
+          ).map((result) => result.item),
+        ];
   const teacherLabel = (teacher: (typeof visibleTeachers)[number]) =>
     [
       stripBidiControls(teacher.name),
@@ -167,6 +186,12 @@ export default function TimetableScreen() {
 
   return (
     <Screen locale={locale} title={t(locale, "timetable")}>
+      <DaftarHelp
+        screen="timetable"
+        locale={locale}
+        persona={persona(perms)}
+        error={Boolean(state.error)}
+      />
       {state.loading ? (
         <StateView
           locale={locale}

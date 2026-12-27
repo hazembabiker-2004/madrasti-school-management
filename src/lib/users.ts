@@ -9,6 +9,7 @@
 // the database will refuse.
 
 import { stripBidiControls } from "@/lib/notifications";
+import { searchArabic } from "@/lib/ux/arabic-search";
 import { ORG_PERMS, type PermRow } from "@/lib/org";
 
 export const MEMBER_STATUSES = ["invited", "active", "suspended", "archived"] as const;
@@ -381,12 +382,10 @@ export function filterMembers<T extends MemberLike>(
   query: string,
   status: string,
 ): T[] {
-  const q = query.trim().toLowerCase();
-  return members.filter((m) => {
-    if (status !== "all" && m.status !== status) return false;
-    if (!q) return true;
-    return [m.name, m.invite_email].join(" ").toLowerCase().includes(q);
-  });
+  const filtered = members.filter((m) => status === "all" || m.status === status);
+  return searchArabic(filtered, query, (m) => [m.name, m.invite_email], {
+    emptyQuery: "all",
+  }).map((result) => result.item);
 }
 
 export type PermissionLike = {

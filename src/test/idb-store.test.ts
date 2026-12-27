@@ -95,8 +95,9 @@ describe("IndexedDB offline store (multi-day)", () => {
     // hydration brings the queue and cache back.
     storage.data.clear();
     const restarted = createIndexedDbStore(() => t0 + 6 * day);
-    await tick();
-    expect(loadQueue(restarted, id, t0 + 6 * day)).toHaveLength(1);
+    // Hydration is a chain of async IndexedDB callbacks; wait for
+    // the condition, not a fixed delay a loaded machine can miss.
+    await vi.waitFor(() => expect(loadQueue(restarted, id, t0 + 6 * day)).toHaveLength(1));
     expect(readReadCache(restarted, id, "dashboard", t0 + 6 * day)?.data).toEqual({
       students: 42,
     });

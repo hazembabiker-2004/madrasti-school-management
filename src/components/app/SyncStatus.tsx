@@ -1,8 +1,10 @@
 import { CloudOff, RefreshCw, TriangleAlert, Wifi } from "lucide-react";
-import { useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 
+import { MosaicProgress } from "@/components/app/MosaicWelcome";
 import { Button } from "@/components/ui/button";
+import { syncProgress } from "@/lib/mosaic";
 import {
   discardParkedEntries,
   discardQuarantinedQueue,
@@ -73,11 +75,28 @@ export function SyncBanner() {
   const { lang } = usePrefs();
   const snapshot = useOfflineSnapshot();
   const parked = snapshot.queue.failed + snapshot.queue.conflict;
+  // Honest sync progress: the queue reports only what remains, so the
+  // denominator is the peak pending count observed in this sync run.
+  const peakRef = useRef(0);
+  const [peak, setPeak] = useState(0);
+  useEffect(() => {
+    if (snapshot.syncing || snapshot.queue.pending > 0) {
+      if (snapshot.queue.pending > peakRef.current) {
+        peakRef.current = snapshot.queue.pending;
+        setPeak(peakRef.current);
+      }
+    } else if (peakRef.current !== 0) {
+      peakRef.current = 0;
+      setPeak(0);
+    }
+  }, [snapshot.syncing, snapshot.queue.pending]);
+  const progress = snapshot.syncing ? syncProgress(peak, snapshot.queue.pending) : null;
   const showStale = snapshot.staleSince !== null;
   const showPending = snapshot.queue.pending > 0;
   const showCorrupt = snapshot.quarantined > 0;
   if (
     snapshot.online &&
+    !snapshot.syncing &&
     !showStale &&
     !showPending &&
     parked === 0 &&
@@ -132,6 +151,23 @@ export function SyncBanner() {
             <span className="text-muted-foreground">{t("offline.pendingHint")}</span>
           </span>
         ) : null}
+        {snapshot.syncing ? (
+          <span className="inline-flex flex-wrap items-center gap-2">
+            <MosaicProgress
+              label={
+                progress
+                  ? `${t("offline.syncing")} ${progress.done}/${progress.total}`
+                  : t("offline.syncing")
+              }
+              {...(progress ? { percent: progress.percent } : {})}
+            />
+            <span className="font-semibold tabular-nums">
+              {progress
+                ? `${t("offline.syncing")} ${progress.done}/${progress.total}`
+                : t("offline.syncing")}
+            </span>
+          </span>
+        ) : null}
         {snapshot.queue.failed > 0 ? (
           <span className="font-semibold text-destructive">
             {t("offline.failed", { count: snapshot.queue.failed })}
@@ -151,7 +187,10 @@ export function SyncBanner() {
                 size="sm"
                 variant="outline"
                 className="min-h-11"
+                disabled={snapshot.syncing}
+                aria-busy={snapshot.syncing || undefined}
                 onClick={() => {
+                  if (snapshot.syncing) return;
                   retryParkedEntries();
                   void flushOfflineQueue();
                 }}
@@ -164,7 +203,10 @@ export function SyncBanner() {
                 size="sm"
                 variant="ghost"
                 className="min-h-11"
-                onClick={() => discardParkedEntries()}
+                disabled={snapshot.syncing}
+                onClick={() => {
+                  if (!snapshot.syncing) discardParkedEntries();
+                }}
               >
                 {t("offline.discard")}
               </Button>

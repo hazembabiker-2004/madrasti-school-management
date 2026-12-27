@@ -586,6 +586,22 @@ export async function cachedRead<T, S = T>(
  * scope's user is no longer signed in, or when a clear/scope change
  * happened while patching — a patch must never resurrect wiped cache.
  */
+/**
+ * Read-only peek at a cached value: no network, no stale flag, no
+ * writes. For the opening mosaic, which needs the signed-in school's
+ * name from the local cache before the context load lands — and must
+ * never show it once the user is sealed (signed out) or the scope has
+ * moved to someone else.
+ */
+export async function peekCachedValue<T>(scope: OfflineScope, name: string): Promise<T | null> {
+  if (sealedUsers.has(scope.userId)) return null;
+  if (state.scope?.userId !== scope.userId) return null;
+  const hit = await cache.get<T>(scope, name).catch(() => null);
+  if (!hit) return null;
+  if (sealedUsers.has(scope.userId) || state.scope?.userId !== scope.userId) return null;
+  return hit.data;
+}
+
 export async function updateCachedValue<T>(
   scope: OfflineScope,
   name: string,

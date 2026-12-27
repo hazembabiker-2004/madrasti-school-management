@@ -1449,3 +1449,30 @@ describe("wave324: queue expiry, mark-all cutoff, removed-org purge", () => {
     expect([...store.data.keys()].some((key) => key.includes(".org-2."))).toBe(false);
   });
 });
+
+describe("peekCachedValue (opening mosaic school name)", () => {
+  test("reads the current user's cache only, never another user's or a sealed one", async () => {
+    storeModule.initOfflineStore(memoryStore());
+    const noOrgA: OfflineScope = { userId: "user-a", orgId: NO_ORG };
+    storeModule.setOfflineScope(noOrgA);
+    await storeModule.cachedRead({
+      scope: noOrgA,
+      name: "context",
+      ttlMs: 60_000,
+      load: async () => ({ user_id: "user-a", school: "النور" }),
+    });
+    expect(await storeModule.peekCachedValue(noOrgA, "context")).toEqual({
+      user_id: "user-a",
+      school: "النور",
+    });
+    // Scope moved to another user: the previous school must not peek out.
+    storeModule.setOfflineScope({ userId: "user-b", orgId: NO_ORG });
+    expect(await storeModule.peekCachedValue(noOrgA, "context")).toBeNull();
+    // Back as user-a it reads again, until sign-out seals the user.
+    storeModule.setOfflineScope(noOrgA);
+    expect(await storeModule.peekCachedValue(noOrgA, "context")).not.toBeNull();
+    await storeModule.clearOfflineCacheForUser("user-a");
+    expect(await storeModule.peekCachedValue(noOrgA, "context")).toBeNull();
+    storeModule.setOfflineScope(null);
+  });
+});

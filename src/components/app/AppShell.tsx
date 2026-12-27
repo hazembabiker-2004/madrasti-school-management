@@ -1,4 +1,4 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
   Award,
@@ -10,6 +10,7 @@ import {
   CalendarDays,
   ClipboardCheck,
   GraduationCap,
+  HeartHandshake,
   CreditCard,
   GitBranch,
   Hash,
@@ -34,6 +35,9 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Brand } from "@/components/app/Brand";
+import { DaftarHelpBanner, DaftarHelpButton } from "@/components/app/DaftarHelp";
+import { UndoToast } from "@/components/app/UndoToast";
+import { UxComfortButton } from "@/components/app/UxComfort";
 import { CommandSearch } from "@/components/app/CommandSearch";
 import { NotificationCenter } from "@/components/app/NotificationCenter";
 import { SyncBanner, SyncPill } from "@/components/app/SyncStatus";
@@ -46,7 +50,11 @@ import { offlineWorkCount, setOfflineOrg } from "@/lib/offline";
 import { flushOfflineQueue, setSyncInvalidator, startOfflineSync } from "@/lib/offline-sync";
 import { orgName, usePrefs } from "@/lib/prefs";
 import { hasPlatformPerm, PLATFORM_PERMS } from "@/lib/platform";
-import { useCtx, useSignOut } from "@/lib/session";
+import { classifyMemberRole, ORG_NAV_GROUPS, primaryOrgNav, visibleOrgNav } from "@/lib/role-nav";
+import { selfKind } from "@/lib/self-record";
+import { selfIdentityOptions } from "@/lib/self-record-api";
+import { portalLinksOptions } from "@/lib/family-api";
+import { useCtx, useOrgPerms, useSignOut } from "@/lib/session";
 import { trapTabWithin } from "@/lib/focus-trap";
 import { cn } from "@/lib/utils";
 
@@ -94,10 +102,36 @@ function consumeFocusFlag(): boolean {
 }
 type NavGroup = { key: string; items: NavItem[] };
 
+/** Icons for the permission-filtered organization index (role-nav). */
+const ORG_NAV_ICONS: Record<string, typeof LayoutDashboard> = {
+  "/org": Building2,
+  "/org/family": HeartHandshake,
+  "/org/profile": Settings2,
+  "/org/branches": GitBranch,
+  "/org/departments": Network,
+  "/org/users": Users,
+  "/org/roles": KeyRound,
+  "/org/academics": BookOpen,
+  "/org/students": GraduationCap,
+  "/org/staff": School,
+  "/org/enrollments": CalendarCheck,
+  "/org/attendance": ClipboardCheck,
+  "/org/grades": Award,
+  "/org/timetable": CalendarDays,
+  "/org/fees": Wallet,
+  "/org/reports": ChartNoAxesColumn,
+  "/org/notifications": Bell,
+  "/org/registration": Hash,
+  "/org/subscription": CreditCard,
+  "/org/audit": ScrollText,
+  "/org/branding": Palette,
+};
+
 function isActive(item: NavItem, pathname: string) {
   return item.to === "/platform" || item.to === "/org"
     ? pathname === item.to
     : pathname === item.to ||
+        (item.to === "/org/family" && pathname.startsWith("/org/family/")) ||
         (item.to === "/platform/organizations" &&
           pathname.startsWith("/platform/organizations/") &&
           pathname !== "/platform/organizations/new");
@@ -275,52 +309,66 @@ export function AppShell({
       icon: Plus,
     });
   const hasMembership = (ctx.data?.memberships.length ?? 0) > 0;
-  const orgNav: NavItem[] = hasMembership
-    ? [
-        { to: "/org", key: "nav.orgHome", icon: Building2 },
-        { to: "/org/profile", key: "nav.orgProfile", icon: Settings2 },
-        { to: "/org/branches", key: "nav.branches", icon: GitBranch },
-        { to: "/org/departments", key: "nav.departments", icon: Network },
-        { to: "/org/users", key: "nav.users", icon: Users },
-        { to: "/org/roles", key: "nav.roles", icon: KeyRound },
-        { to: "/org/academics", key: "nav.academics", icon: BookOpen },
-        {
-          to: "/org/students",
-          key: "nav.students",
-          shortKey: "nav.studentsShort",
-          icon: GraduationCap,
-        },
-        { to: "/org/staff", key: "nav.staff", icon: School },
-        { to: "/org/enrollments", key: "nav.enrollments", icon: CalendarCheck },
-        {
-          to: "/org/attendance",
-          key: "nav.attendance",
-          shortKey: "nav.attendanceShort",
-          icon: ClipboardCheck,
-        },
-        { to: "/org/grades", key: "nav.grades", icon: Award },
-        { to: "/org/timetable", key: "nav.timetable", icon: CalendarDays },
-        { to: "/org/fees", key: "nav.fees", shortKey: "nav.feesShort", icon: Wallet },
-        { to: "/org/reports", key: "nav.reports", icon: ChartNoAxesColumn },
-        { to: "/org/notifications", key: "nav.notifications", icon: Bell },
-        { to: "/org/registration", key: "nav.registration", icon: Hash },
-        { to: "/org/subscription", key: "nav.subscription", icon: CreditCard },
-        { to: "/org/audit", key: "nav.audit", icon: ScrollText },
-        { to: "/org/branding", key: "nav.branding", icon: Palette },
-      ]
-    : [];
+  // Permission-filtered organization index: each destination mirrors
+  // its route gate, so a student/guardian never sees subscription,
+  // audit, roles or administration, and a teacher sees only their
+  // daily work. Fail-closed while permissions load or fail (only
+  // the always-open home shows); hiding is UX, RLS stays authority.
+  const orgPerms = useOrgPerms(membership?.organization_id ?? "");
+  const permsReady = hasMembership && !orgPerms.loading && !orgPerms.error;
+  const memberRole = permsReady ? classifyMemberRole(orgPerms.rows) : null;
+  // The home destination is named by who the member is: «أبنائي»
+  // for a linked guardian, «لي» for a student (or the family shape
+  // before linking), «لوحة المؤسسة» for staff/admin. The identity
+  // query is shared with the home section and cached.
+  const selfIdentity = useQuery(
+    selfIdentityOptions(membership?.organization_id ?? "", membership?.membership_id ?? ""),
+  );
+  const identityKind = selfKind(selfIdentity.data);
+  const homeKey =
+    identityKind === "guardian"
+      ? "nav.myChildren"
+      : identityKind === "student" || memberRole === "family"
+        ? "nav.myDay"
+        : "nav.orgHome";
+  const toNavItem = (item: ReturnType<typeof visibleOrgNav>[number]): NavItem => ({
+    to: item.to,
+    key: item.to === "/org" ? homeKey : item.key,
+    ...(item.shortKey ? { shortKey: item.shortKey } : {}),
+    icon: ORG_NAV_ICONS[item.to] ?? Building2,
+  });
+  const orgNav = hasMembership ? visibleOrgNav(orgPerms.rows, permsReady) : [];
+
+  // A portal link grants no membership: a pure family account
+  // still gets its «أبنائي / صفحتي» destination from
+  // my_portal_links discovery, fail-closed while it loads or if
+  // the portal RPC is not deployed yet.
+  const portalLinks = useQuery(portalLinksOptions());
+  const hasPortalLink = (portalLinks.data?.length ?? 0) > 0;
+  const portalNav: NavItem[] =
+    hasPortalLink && !hasMembership
+      ? [{ to: "/org/family", key: "nav.family", icon: HeartHandshake }]
+      : [];
 
   const groups: NavGroup[] = [{ key: "nav.overview", items: overviewNav }];
+  if (portalNav.length > 0) groups.push({ key: "nav.family", items: portalNav });
   if (platformNav.length > 0) groups.push({ key: "nav.platform", items: platformNav });
-  if (hasMembership) groups.push({ key: "nav.organization", items: orgNav });
+  if (hasMembership) {
+    for (const { group, key } of ORG_NAV_GROUPS) {
+      const items = orgNav.filter((item) => item.group === group).map(toNavItem);
+      if (items.length > 0) groups.push({ key, items });
+    }
+  }
 
-  // One-thumb destinations for the phone bar; the last slot always
-  // opens the drawer with the complete register index.
+  // One-thumb destinations for the phone bar, by role: a teacher
+  // gets attendance/timetable/grades, finance gets fees, family
+  // gets «لي/أبنائي» -- never a fixed admin trio. The last slot
+  // always opens the drawer with the complete register index.
   const primaryNav: NavItem[] = [
     ...overviewNav.slice(0, 1),
     ...(hasMembership
-      ? orgNav.filter((item) => ["/org/students", "/org/attendance", "/org/fees"].includes(item.to))
-      : platformNav.slice(0, 3)),
+      ? primaryOrgNav(orgPerms.rows, permsReady).map(toNavItem)
+      : [...portalNav, ...platformNav].slice(0, 3)),
   ].slice(0, 4);
 
   return (
@@ -393,6 +441,7 @@ export function AppShell({
             <SyncPill />
             <NotificationCenter />
             <Button
+              data-ux-secondary
               variant="ghost"
               size="sm"
               aria-label={t("common.language")}
@@ -402,6 +451,7 @@ export function AppShell({
               {lang === "ar" ? "EN" : "عربي"}
             </Button>
             <Button
+              data-ux-secondary
               variant="ghost"
               size="icon"
               aria-label={t("common.theme")}
@@ -433,12 +483,35 @@ export function AppShell({
           tabIndex={-1}
           className="mx-auto w-full min-w-0 max-w-6xl scroll-mt-24 px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-5 outline-none sm:px-6 sm:pt-8 md:pb-10 lg:pb-12 print:max-w-none print:px-0 print:pb-0"
         >
-          <div className="double-rule mb-6 pb-4 print:hidden">
-            <h1 className="text-2xl font-bold leading-tight sm:text-3xl">{title}</h1>
-            {subtitle ? (
-              <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">{subtitle}</p>
-            ) : null}
+          <div className="double-rule mb-6 flex flex-wrap items-start justify-between gap-3 pb-4 print:hidden">
+            <div className="min-w-0">
+              <h1 className="text-2xl font-bold leading-tight sm:text-3xl">{title}</h1>
+              {subtitle ? (
+                <p
+                  data-ux-secondary
+                  className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground"
+                >
+                  {subtitle}
+                </p>
+              ) : null}
+            </div>
+            <div className="flex shrink-0 flex-wrap gap-2">
+              <UxComfortButton />
+              <DaftarHelpButton
+                pathname={pathname}
+                role={
+                  onPlatformSurface
+                    ? "admin"
+                    : identityKind === "guardian"
+                      ? "guardian"
+                      : identityKind === "student"
+                        ? "student"
+                        : (memberRole ?? "staff")
+                }
+              />
+            </div>
           </div>
+          <DaftarHelpBanner pathname={pathname} />
           <PrintHeader
             shell
             title={title}
@@ -454,6 +527,7 @@ export function AppShell({
       {/* Phone thumb bar: the register cover's edge, brass-ruled,
           primary destinations within reach and the index at the end. */}
       <nav
+        data-ux-primary-nav
         aria-label={t("nav.primary")}
         aria-hidden={drawerOpen || undefined}
         inert={drawerOpen}
@@ -498,6 +572,7 @@ export function AppShell({
           </li>
         </ul>
       </nav>
+      <UndoToast />
       <ConfirmAction
         open={signOutConfirm !== null}
         onOpenChange={(open) => {
@@ -593,6 +668,7 @@ function SidebarBody({
         ))}
       </nav>
       <div
+        data-ux-secondary
         className={cn(
           "border-t border-sidebar-border px-5 py-4 text-xs text-sidebar-foreground/70",
           drawer ? "block" : "hidden lg:block",

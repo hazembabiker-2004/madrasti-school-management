@@ -360,20 +360,29 @@ export function validateNewPassword(password: string, confirmation: string): New
   return null;
 }
 
-/** Deep link the password-reset email must return to (allowlist it in Auth). */
-export const SET_PASSWORD_REDIRECT = "madrasti://set-password";
-
 /**
- * Verified-link host prepared for App Links / Universal Links. The
- * client config (app.json associatedDomains + autoVerify intent
- * filter) is only half of the mechanism: the domain must also serve
- * /.well-known/assetlinks.json and apple-app-site-association, which
- * is a server/operator step outside this app -- until then these
- * https links simply open the website, and nothing here claims the
- * association is live.
+ * Verified-link host for App Links / Universal Links. The domain
+ * serves /.well-known/assetlinks.json (release signing fingerprint)
+ * and apple-app-site-association from public/; app.json carries the
+ * matching associatedDomains + autoVerify intent filters. Until a
+ * build with that config is installed and the files are deployed,
+ * these https links simply open the website — nothing here claims
+ * the association is live on a given device.
  */
 export const SET_PASSWORD_HTTPS_HOST = "madrasti-azure.vercel.app";
 export const SET_PASSWORD_HTTPS_REDIRECT = `https://${SET_PASSWORD_HTTPS_HOST}/set-password`;
+
+/**
+ * Where invite/recovery email links return: the verified https App
+ * Link, never the hijackable custom scheme alone — any app can
+ * claim madrasti:// and intercept a credential link, while the
+ * https link opens this app only through the domain association
+ * (and the website otherwise). Allowlist this exact URL in Auth.
+ * The scheme form stays parseable for links already in flight,
+ * behind the same explicit confirmation, and fragment bearer
+ * tokens are refused in every form.
+ */
+export const SET_PASSWORD_REDIRECT = SET_PASSWORD_HTTPS_REDIRECT;
 
 export type AuthLinkType = "invite" | "recovery";
 

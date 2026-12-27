@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { NotificationRow } from "@/components/app/NotificationCenter";
+import { runWithUndo } from "@/components/app/undo-store";
 import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
 import { ConfirmAction } from "@/components/org/shared";
 import { RequireOrg } from "@/components/org/RequireOrg";
@@ -17,6 +18,8 @@ import { Label } from "@/components/ui/label";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { errorKey } from "@/lib/errors";
+import { familyNotificationTarget, parseFamilyDeepLink } from "@/lib/family";
+import { classifyMemberRole } from "@/lib/role-nav";
 import {
   EMPTY_BROADCAST,
   isBroadcastDirty,
@@ -113,8 +116,22 @@ function Notifications({ orgId }: { orgId: string }) {
 
   const openNotification = (n: AppNotification) => {
     state.mutate({ id: n.id, read: true, archived: null });
-    const path = safeInternalPath(n.link_path);
-    if (path) void navigate({ to: path });
+    // A family notification opens the exact child+section it
+    // concerns; other notifications keep their stored safe path.
+    const familyTarget =
+      classifyMemberRole(perms.rows) === "family" ? familyNotificationTarget(n) : null;
+    const parsed = familyTarget ? parseFamilyDeepLink(familyTarget) : null;
+    if (parsed?.studentId)
+      void navigate({
+        to: "/org/family/$studentId",
+        params: { studentId: parsed.studentId },
+        search: { tab: parsed.tab },
+      });
+    else if (parsed) void navigate({ to: "/org/family", search: { tab: parsed.tab } });
+    else {
+      const path = safeInternalPath(n.link_path);
+      if (path) void navigate({ to: path });
+    }
   };
 
   const submitBroadcast = () => {
@@ -186,9 +203,15 @@ function Notifications({ orgId }: { orgId: string }) {
                     <NotificationRow
                       notification={n}
                       onOpen={openNotification}
-                      onArchive={(item) =>
-                        state.mutate({ id: item.id, read: null, archived: true })
-                      }
+                      onArchive={(item) => {
+                        void runWithUndo({
+                          label: t("ux.undo.notificationArchived"),
+                          actionLabel: t("ux.undo.action"),
+                          run: () => setNotificationState(item.id, null, true),
+                          reverse: () => setNotificationState(item.id, null, false),
+                          onDone: invalidate,
+                        }).catch((error: unknown) => setFormError(t(errorKey(error))));
+                      }}
                     />
                   </div>
                   {n.archived_at ? (

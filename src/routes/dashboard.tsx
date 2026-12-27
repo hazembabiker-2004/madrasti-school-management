@@ -1,5 +1,13 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Building2, KeyRound, LayoutDashboard, Plus, Settings2, UserRound } from "lucide-react";
+import {
+  Building2,
+  HeartHandshake,
+  KeyRound,
+  LayoutDashboard,
+  Plus,
+  Settings2,
+  UserRound,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { AppShell } from "@/components/app/AppShell";
@@ -18,7 +26,9 @@ import { initials } from "@/lib/dashboard";
 import { useCurrentOrgStore } from "@/lib/current-org";
 import { orgName, usePrefs } from "@/lib/prefs";
 import { hasPlatformPerm, PLATFORM_PERMS } from "@/lib/platform";
+import { portalLinksOptions } from "@/lib/family-api";
 import { useCtx } from "@/lib/session";
+import { useQuery } from "@tanstack/react-query";
 
 export const Route = createFileRoute("/dashboard")({
   head: () => ({ meta: [{ title: "لوحة البداية | مدرستي" }] }),
@@ -55,6 +65,9 @@ function DashboardPage() {
   const { t } = useTranslation();
   const { lang } = usePrefs();
   const ctx = useCtx();
+  // Portal-linked family accounts have no membership; their
+  // school(s) come from my_portal_links, fail-closed on error.
+  const portalLinks = useQuery(portalLinksOptions());
   const setOrg = useCurrentOrgStore((s) => s.setOrg);
   const data = ctx.data;
   const name = data?.account?.display_name || data?.account?.email || "";
@@ -96,6 +109,41 @@ function DashboardPage() {
           />
 
           <PendingInvitations />
+
+          {(portalLinks.data?.length ?? 0) > 0 ? (
+            <Card icon={HeartHandshake} title={t("family.navLabel")}>
+              <ul className="grid gap-4 sm:grid-cols-2">
+                {portalLinks.data
+                  ?.filter(
+                    (link, index, all) =>
+                      all.findIndex((other) => other.organizationId === link.organizationId) ===
+                      index,
+                  )
+                  .map((link) => (
+                    <li key={link.linkId}>
+                      <Link
+                        to="/org/family"
+                        className="block rounded-xl border bg-background p-5 transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <p className="truncate font-bold">
+                          {lang === "en" && link.organizationNameEn
+                            ? link.organizationNameEn
+                            : link.organizationName}
+                        </p>
+                        <p className="mt-1 text-sm text-muted-foreground">
+                          {link.kind === "guardian"
+                            ? t("family.childrenTitle")
+                            : t("family.myPageTitle")}
+                          {link.status === "suspended"
+                            ? ` · ${t("family.adminStateSuspended")}`
+                            : ""}
+                        </p>
+                      </Link>
+                    </li>
+                  ))}
+              </ul>
+            </Card>
+          ) : null}
 
           <div className="grid gap-6 xl:grid-cols-2">
             <Card icon={UserRound} title={t("dashboard.account")}>

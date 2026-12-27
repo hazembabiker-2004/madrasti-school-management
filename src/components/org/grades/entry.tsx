@@ -3,6 +3,8 @@ import { Archive, Lock, Plus, RotateCcw, Save, Send, ShieldCheck } from "lucide-
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
+import { DraftRestoreBanner, DraftSavedNote } from "@/components/app/DraftBanner";
+import { useFormDraft } from "@/components/app/use-form-draft";
 import { ConfirmAction } from "@/components/org/shared";
 import { SelectField, TableCard, TextField } from "@/components/school/shared";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -58,11 +60,34 @@ import {
 } from "@/lib/grades-api";
 import { ORG_PERMS, type OrgPerm } from "@/lib/org";
 import { enrollmentsOptions } from "@/lib/school-api";
-import { useOrgPerms } from "@/lib/session";
+import { useCtx, useOrgPerms } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { CreateDialog, CorrectionDialog } from "@/components/org/grades/dialogs";
 import { useSchoolNames, type PickerProps } from "@/components/org/grades/helpers";
 import { SectionTermPicker } from "@/components/org/grades/section-term-picker";
+
+type GradesDraftData = { rows: ScoreDraft[] };
+
+/** A restored grades draft must still match the sheet's row shape. */
+function isGradesDraftData(data: unknown): data is GradesDraftData {
+  if (typeof data !== "object" || data === null) return false;
+  const rows = (data as { rows?: unknown }).rows;
+  return (
+    Array.isArray(rows) &&
+    rows.every(
+      (row) =>
+        typeof row === "object" &&
+        row !== null &&
+        typeof (row as ScoreDraft).studentId === "string" &&
+        ((row as ScoreDraft).status === null ||
+          (row as ScoreDraft).status === "scored" ||
+          (row as ScoreDraft).status === "absent" ||
+          (row as ScoreDraft).status === "excused") &&
+        typeof (row as ScoreDraft).score === "string" &&
+        typeof (row as ScoreDraft).note === "string",
+    )
+  );
+}
 
 export function Entry({
   orgId,
@@ -76,6 +101,7 @@ export function Entry({
   const { t } = useTranslation();
   const { lang } = usePrefs();
   const perms = useOrgPerms(orgId);
+  const account = useCtx();
   const queryClient = useQueryClient();
   const names = useSchoolNames(orgId);
   const { studentName } = names;
@@ -196,6 +222,22 @@ export function Entry({
   const totals = entryTotals(drafts, maxScore);
   const errors = draftErrors(drafts, maxScore);
 
+  // On-device draft (UX wave): only the dirty rows, isolated by
+  // user+organization+assessment, autosaved while typing and offered
+  // back through the announced restore banner. Deleted only after a
+  // successful save/close or an explicit discard below.
+  const formDraft = useFormDraft<GradesDraftData>({
+    identity: account.data ? { userId: account.data.user_id, orgId } : null,
+    scope: assessment ? `grades:${assessment.id}` : "",
+    value: { rows: drafts.filter((draft) => dirtyIds.has(draft.studentId)) },
+    dirty: isDirty && editable,
+    validate: isGradesDraftData,
+    onRestore: (data) => {
+      const restored = new Map(data.rows.map((row) => [row.studentId, row]));
+      setDrafts((prev) => prev.map((draft) => restored.get(draft.studentId) ?? draft));
+    },
+  });
+
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ["org", orgId, "grades"] });
   const fail = (error: unknown) => {
     setConfirm(null);
@@ -211,7 +253,10 @@ export function Entry({
 
   const saveMutation = useMutation({
     mutationFn: () => saveScores(assessment?.id ?? "", drafts),
-    onSuccess: () => done(t("grades.saved")),
+    onSuccess: () => {
+      formDraft.clearDraft();
+      return done(t("grades.saved"));
+    },
     onError: fail,
   });
   const transitionMutation = useMutation({
@@ -232,7 +277,11 @@ export function Entry({
               ? reopenAssessment(id, reason)
               : archiveAssessment(id, reason);
     },
-    onSuccess: () => done(t("grades.saved")),
+    onSuccess: (_data, kind) => {
+      // Closing persisted the scores first; its draft is done too.
+      if (kind === "close") formDraft.clearDraft();
+      return done(t("grades.saved"));
+    },
     onError: fail,
   });
 
@@ -425,7 +474,9 @@ export function Entry({
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-3 sm:grid-cols-6">
+              <DraftRestoreBanner draft={formDraft} />
+              <DraftSavedNote draft={formDraft} />
+              <div data-ux-secondary className="grid grid-cols-3 gap-3 sm:grid-cols-6">
                 {(
                   [
                     ["scored", totals.scored],
@@ -449,7 +500,7 @@ export function Entry({
                   <p className="text-xs text-muted-foreground">{t("grades.average")}</p>
                 </div>
               </div>
-              <p className="text-sm text-muted-foreground">
+              <p data-ux-secondary className="text-sm text-muted-foreground">
                 {t("grades.highest")}:{" "}
                 <span className="font-semibold tabular-nums">{totals.highest ?? "—"}</span> ·{" "}
                 {t("grades.lowest")}:{" "}
@@ -683,6 +734,7 @@ export function Entry({
         pending={false}
         onConfirm={() => {
           setDiscardOpen(false);
+          formDraft.clearDraft();
           setDrafts([]);
           pendingChange.current?.();
           pendingChange.current = null;

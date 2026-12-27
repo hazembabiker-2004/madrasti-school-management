@@ -18,7 +18,6 @@ import { Input } from "@/components/ui/input";
 import { useCurrentOrg } from "@/lib/current-org";
 import {
   matchPages,
-  rankHits,
   safeInternalPath,
   SEARCH_PAGES,
   type SearchHit,
@@ -26,6 +25,7 @@ import {
 } from "@/lib/notifications";
 import { globalSearchOptions, SEARCH_MAX_QUERY_LENGTH } from "@/lib/notifications-api";
 import { useOrgPerms } from "@/lib/session";
+import { rerankSearchHits } from "@/lib/search-rerank";
 import { cn } from "@/lib/utils";
 
 const KIND_ICONS: Record<SearchKind, typeof Search> = {
@@ -40,7 +40,10 @@ const KIND_ICONS: Record<SearchKind, typeof Search> = {
 /**
  * Real ⌘K command search: students, staff, sections, branches and
  * organizations come from the permission-gated global_search RPC;
- * pages are matched locally against the caller's permissions.
+ * pages are matched locally against the caller's permissions, and
+ * the combined hits are re-ranked on the client with forgiving
+ * Arabic matching (rerankSearchHits) while the server search itself
+ * remains literal — stated in the dialog footer, not hidden.
  * Arrow keys move, Enter opens, Escape closes.
  */
 export function CommandSearch({ disabled = false }: { disabled?: boolean }) {
@@ -96,7 +99,7 @@ export function CommandSearch({ disabled = false }: { disabled?: boolean }) {
     if (debounced.length < 2) return [];
     const labels = new Map(SEARCH_PAGES.map((page) => [page.to, t(page.labelKey)]));
     const pages = matchPages(debounced, labels, perms.can, memberships.length > 0);
-    return rankHits([...(remote.data ?? []), ...pages], debounced).slice(0, 30);
+    return rerankSearchHits([...(remote.data ?? []), ...pages], debounced).slice(0, 30);
   }, [debounced, remote.data, perms, memberships.length, t]);
 
   useEffect(() => {
@@ -139,6 +142,7 @@ export function CommandSearch({ disabled = false }: { disabled?: boolean }) {
         <Search className="size-4 shrink-0" aria-hidden />
         <span className="truncate">{t("common.search")}</span>
         <kbd
+          data-ux-secondary
           className="ms-auto hidden rounded border bg-muted px-1.5 text-[11px] sm:inline"
           dir="ltr"
         >
@@ -184,9 +188,12 @@ export function CommandSearch({ disabled = false }: { disabled?: boolean }) {
                 {t("search.error")}
               </p>
             ) : hits.length === 0 && !remote.isFetching ? (
-              <p className="px-3 py-8 text-center text-sm text-muted-foreground">
-                {t("search.empty", { query: debounced })}
-              </p>
+              <div className="px-3 py-8 text-center">
+                <p className="text-sm text-muted-foreground">
+                  {t("search.empty", { query: debounced })}
+                </p>
+                <p className="mt-1 text-sm text-muted-foreground">{t("search.emptyHint")}</p>
+              </div>
             ) : (
               <>
                 {remote.isError ? (
@@ -236,9 +243,10 @@ export function CommandSearch({ disabled = false }: { disabled?: boolean }) {
               </>
             )}
           </div>
-          <p className="border-t px-4 py-2 text-[11px] text-muted-foreground">
-            {t("search.keyboardHint")}
-          </p>
+          <div className="border-t px-4 py-2 text-[11px] leading-5 text-muted-foreground">
+            {debounced.length >= 2 ? <p>{t("search.clientRerankNote")}</p> : null}
+            <p data-ux-secondary>{t("search.keyboardHint")}</p>
+          </div>
         </DialogContent>
       </Dialog>
     </>

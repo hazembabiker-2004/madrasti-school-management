@@ -4,8 +4,8 @@ import { Archive, Hash, Pencil, Plus, Users } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
+import { runWithUndo } from "@/components/app/undo-store";
 import { RequireOrg } from "@/components/org/RequireOrg";
-import { ConfirmAction } from "@/components/org/shared";
 import {
   FilterSelect,
   Pagination,
@@ -43,6 +43,7 @@ import {
   updateStudentRecord,
 } from "@/lib/school-api";
 import { PAGE_SIZE, useCtx, useOrgPerms } from "@/lib/session";
+import { FamilyAdmin } from "@/components/family/FamilyAdmin";
 import { GuardianLinksDialog } from "@/components/org/students/guardian-links";
 import { StudentDialog } from "@/components/org/students/student-dialog";
 
@@ -82,7 +83,6 @@ function Students({ orgId }: { orgId: string }) {
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<Student | null>(null);
   const [creating, setCreating] = useState(false);
-  const [confirm, setConfirm] = useState<Student | null>(null);
   const [guardianStudent, setGuardianStudent] = useState<Student | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -134,24 +134,33 @@ function Students({ orgId }: { orgId: string }) {
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ["org", orgId, "school"] });
 
-  const archiveMutation = useMutation({
-    mutationFn: (student: Student) =>
+  // Reversible archive: immediate, with shell undo back to the exact
+  // previous status instead of a confirmation dialog.
+  const archiveStudent = (student: Student) => {
+    const setStatus = (status: string) =>
       updateStudentRecord(student, {
         branchId: student.branch_id,
-        status: "archived",
+        status,
         previousSchool: student.previous_school ?? "",
         notes: student.notes ?? "",
+      });
+    void runWithUndo({
+      label: t("ux.undo.archived", {
+        name: personById.get(student.person_id)?.full_name ?? "",
       }),
-    onSuccess: async () => {
-      setConfirm(null);
-      setNotice(t("school.saved"));
-      await invalidate();
-    },
-    onError: (error) => {
-      setConfirm(null);
-      setActionError(t(errorKey(error)));
-    },
-  });
+      actionLabel: t("ux.undo.action"),
+      run: async () => {
+        await setStatus("archived");
+      },
+      reverse: async () => {
+        await setStatus(student.status);
+      },
+      onDone: async () => {
+        setActionError(null);
+        await invalidate();
+      },
+    }).catch((error: unknown) => setActionError(t(errorKey(error))));
+  };
 
   const issueMutation = useMutation({
     mutationFn: (student: Student) => {
@@ -185,6 +194,15 @@ function Students({ orgId }: { orgId: string }) {
         <Alert variant="destructive">
           <AlertDescription>{actionError}</AlertDescription>
         </Alert>
+      ) : null}
+
+      {canManage ? (
+        <FamilyAdmin
+          orgId={orgId}
+          students={students.data ?? []}
+          guardians={guardians.data ?? []}
+          personById={personById}
+        />
       ) : null}
 
       <div className="flex flex-wrap items-center gap-3">
@@ -336,7 +354,7 @@ function Students({ orgId }: { orgId: string }) {
                                 <Button
                                   variant="ghost"
                                   size="sm"
-                                  onClick={() => setConfirm(student)}
+                                  onClick={() => archiveStudent(student)}
                                 >
                                   <Archive className="size-4" aria-hidden />
                                   {t("school.archive")}
@@ -433,22 +451,6 @@ function Students({ orgId }: { orgId: string }) {
           await unlinkGuardian(link.id);
           setNotice(t("school.guardianUnlinked"));
           await invalidate();
-        }}
-      />
-
-      <ConfirmAction
-        open={confirm !== null}
-        onOpenChange={(open) => {
-          if (!open) setConfirm(null);
-        }}
-        title={t("school.archiveTitle", {
-          name: confirm ? (personById.get(confirm.person_id)?.full_name ?? "") : "",
-        })}
-        body={t("school.archiveBody")}
-        confirmLabel={t("school.archive")}
-        pending={archiveMutation.isPending}
-        onConfirm={() => {
-          if (confirm) archiveMutation.mutate(confirm);
         }}
       />
     </div>

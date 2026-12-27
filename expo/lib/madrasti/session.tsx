@@ -15,7 +15,13 @@ import {
 } from "react";
 import { AppState, Platform } from "react-native";
 
-import { fetchContext, fetchPermissions, type Ctx, type Membership } from "./api";
+import {
+  cachedOrganizationName,
+  fetchContext,
+  fetchPermissions,
+  type Ctx,
+  type Membership,
+} from "./api";
 import { applyDocumentLocale } from "./document-locale";
 import { DirectionProvider } from "./direction";
 import {
@@ -51,6 +57,8 @@ import {
   setOfflineScope,
   wipeAllOfflineData,
 } from "./offline-store";
+import { COMFORT_STORAGE_KEY, HELP_STORAGE_KEY } from "./comfort";
+import { ONBOARDING_SEEN_KEY } from "./opening";
 import type { KeyValueStore } from "./secure-storage";
 import { createSqliteStore } from "./sqlite-store";
 import { abortInFlightRequests, isConfigured, supabase } from "./supabase";
@@ -206,6 +214,13 @@ type SessionState = {
   session: Session | null;
   ctx: Ctx | null;
   org: Membership | null;
+  /**
+   * Active organization's name from the local context cache, for the
+   * opening mosaic right after sign-in (before ctx lands). Null
+   * before sign-in and cleared the moment the user changes, so a
+   * previous school never shows on a shared device.
+   */
+  cachedOrgName: string | null;
   perms: PermRow[];
   locale: Locale;
   error: boolean;
@@ -230,6 +245,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [ctx, setCtx] = useState<Ctx | null>(null);
   const [org, setOrgState] = useState<Membership | null>(null);
+  const [cachedOrgName, setCachedOrgName] = useState<string | null>(null);
   const [perms, setPerms] = useState<PermRow[]>([]);
   const [locale, setLocale] = useState<Locale>("ar");
   const [error, setError] = useState(false);
@@ -312,6 +328,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setError(commit.error);
   }, []);
 
+  // Opening-mosaic name from the local cache (no network): read once
+  // a session exists, identity-guarded so a late answer for a previous
+  // user is dropped, and cleared with the context on user change.
+  const localeRef = useRef(locale);
+  localeRef.current = locale;
+  const refreshCachedOrgName = useCallback((userId: string) => {
+    void cachedOrganizationName(localeRef.current)
+      .then((name) => {
+        if (sessionUserId.current === userId) setCachedOrgName(name);
+      })
+      .catch(() => undefined);
+  }, []);
+
   useEffect(() => {
     applyDocumentLocale(locale);
   }, [locale]);
@@ -345,6 +374,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       // cached context/permissions and enter the app fully offline.
       if (data.session) setOfflineScope({ userId: data.session.user.id, orgId: NO_ORG });
       setSession(data.session);
+      if (data.session) refreshCachedOrgName(data.session.user.id);
       if (data.session && isConfigured) {
         // A restored session never claims invitations automatically
         // (wave324 vuln 7/8): consent is explicit per organization.
@@ -368,6 +398,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         generation.current += 1;
         setCtx(null);
         setOrgState(null);
+        setCachedOrgName(null);
         setPerms([]);
         // A different user (or sign-out) seals the previous scope: its
         // cached reads are wiped, and its queued writes stay persisted
@@ -377,6 +408,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         setOfflineScope(next ? { userId: next.user.id, orgId: NO_ORG } : null);
       }
       setSession(next);
+      if (next) refreshCachedOrgName(next.user.id);
       if (next && isConfigured) {
         // Sign-in never claims invitations automatically (wave324
         // vuln 7); context loads directly for every event.
@@ -384,7 +416,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       }
     });
     return () => listener.subscription.unsubscribe();
-  }, [loadContext]);
+  }, [loadContext, refreshCachedOrgName]);
 
   // Permissions/memberships revalidate while the app lives: on return
   // to the foreground (throttled) and every 15 minutes, so a revoked
@@ -414,6 +446,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       session,
       ctx,
       org,
+      cachedOrgName,
       perms,
       locale,
       error,
@@ -526,9 +559,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             }
           }
           await SecureStore.deleteItemAsync(LOCALE_KEY).catch(() => undefined);
+          // Comfort choices and help state live in SecureStore on
+          // native and AsyncStorage on web (local-prefs.ts); wipe-all
+          // removes both copies, like the locale and seen-flags.
+          await SecureStore.deleteItemAsync(COMFORT_STORAGE_KEY).catch(() => undefined);
+          await SecureStore.deleteItemAsync(HELP_STORAGE_KEY).catch(() => undefined);
           await AsyncStorage.multiRemove([
             LEGACY_ORG_KEY,
             "madrasti.entrance.seen",
+            ONBOARDING_SEEN_KEY,
+            COMFORT_STORAGE_KEY,
+            HELP_STORAGE_KEY,
             "lov.notifications.primer",
           ]).catch(() => undefined);
         } else if (userId) {
@@ -567,6 +608,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           generation.current += 1;
           setCtx(null);
           setOrgState(null);
+          setCachedOrgName(null);
           setPerms([]);
           setSession(null);
         }
@@ -587,7 +629,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         };
       },
     }),
-    [ready, session, ctx, org, perms, locale, error, loadContext],
+    [ready, session, ctx, org, cachedOrgName, perms, locale, error, loadContext],
   );
 
   return (

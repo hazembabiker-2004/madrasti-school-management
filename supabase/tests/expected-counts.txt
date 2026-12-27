@@ -74,3 +74,12 @@ pentest4_sql 32
 # platform admin floors, suspended self surfaces, audit gaps +
 # correlation, field bounds, search/report/export rate limits).
 pentest5_sql 41
+# Family portal links (20261226200000): suite family_portal.sql, 52
+# assertions (T4160..T4211: hashed one-time invitations, durable
+# branch authority, redeem/replay/expiry/revoke/replace, guardian
+# children-only and student self-only page scope across attendance,
+# published results, timetable, fees and notifications, RLS/anon
+# denies, suspend/reactivate/revoke lifecycle, cross-tenant and
+# archived targets, suspended/unconfirmed redeemers, redeem rate
+# cap, finance feature gate, audit without code/hash).
+family_portal 52

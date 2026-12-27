@@ -10,11 +10,12 @@ import {
   Scripts,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import appCss from "../styles.css?url";
-import { DaftarMascot } from "@/components/app/MosaicWelcome";
+import { DaftarMascot, OpeningSplash } from "@/components/app/MosaicWelcome";
+import { FirstRunWelcome } from "@/components/app/WelcomeFlow";
 import { Button } from "@/components/ui/button";
 import { CREDENTIAL_SCRUB_BOOT_SCRIPT, scrubCredentialUrlAnyPath } from "@/lib/device-security";
 import "@/lib/i18n";
@@ -113,11 +114,11 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   errorComponent: ErrorComponent,
 });
 
-// Applied before first paint so a saved English/dark preference never
+// Applied before first paint so a saved English/dark/reading-comfort preference never
 // flashes Arabic/light while SSR hydrates. Mirrors usePrefs.hydrate:
 // same storage keys, same system-scheme fallback, storage failures
 // ignored. The React store re-applies the identical values on mount.
-const PREFS_BOOT_SCRIPT = `(function(){try{var lang=localStorage.getItem("madrasti.lang")==="en"?"en":"ar";var saved=localStorage.getItem("madrasti.theme");var dark=saved==="dark"||(saved!=="light"&&window.matchMedia("(prefers-color-scheme: dark)").matches);var root=document.documentElement;root.lang=lang;root.dir=lang==="ar"?"rtl":"ltr";root.classList.toggle("dark",dark);root.style.colorScheme=dark?"dark":"light";}catch(e){}})();`;
+const PREFS_BOOT_SCRIPT = `(function(){try{var lang=localStorage.getItem("madrasti.lang")==="en"?"en":"ar";var saved=localStorage.getItem("madrasti.theme");var dark=saved==="dark"||(saved!=="light"&&window.matchMedia("(prefers-color-scheme: dark)").matches);var root=document.documentElement;root.lang=lang;root.dir=lang==="ar"?"rtl":"ltr";root.classList.toggle("dark",dark);root.style.colorScheme=dark?"dark":"light";var ux=null;try{ux=JSON.parse(localStorage.getItem("madrasti.ux.v1")||"null");}catch(e2){}if(ux&&typeof ux==="object"){var simple=ux.simpleMode===true;var size=ux.fontSize==="xlarge"?"xlarge":ux.fontSize==="large"||simple?"large":"normal";root.dataset.uxFontSize=size;root.dataset.uxSimple=simple?"true":"false";root.dataset.uxContrast=ux.sunContrast===true?"sun":"normal";root.style.fontSize=size==="xlarge"?"130%":size==="large"?"115%":"100%";if(ux.sunContrast===true)root.style.colorScheme="light";}}catch(e){}})();`;
 
 function RootShell({ children }: { children: ReactNode }) {
   return (
@@ -145,6 +146,15 @@ function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const hydrate = usePrefs((s) => s.hydrate);
   const href = useRouterState({ select: (s) => s.location.href });
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  // Hydrated = ready: the opening mosaic leaves as soon as the app
+  // is up; before sign-in it assembles «مدرستي», after sign-in the
+  // cached institution name. Server snapshot keeps it shown in SSR.
+  const ready = useSyncExternalStore(
+    () => () => undefined,
+    () => true,
+    () => false,
+  );
   useEffect(() => {
     hydrate();
     // Client-only and production/HTTPS-gated inside; SSR never sees it.
@@ -161,6 +171,8 @@ function RootComponent() {
   }, [href]);
   return (
     <QueryClientProvider client={queryClient}>
+      <OpeningSplash ready={ready} />
+      <FirstRunWelcome enabled={pathname !== "/set-password" && pathname !== "/captcha"} />
       <Outlet />
     </QueryClientProvider>
   );

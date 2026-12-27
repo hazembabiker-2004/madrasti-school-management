@@ -1228,6 +1228,7 @@ describe("ci-rollback destination guard and rehearsal", () => {
   // state. The script's own accounting (order, markers, fingerprint,
   // ledger) is what is under test.
   const rollbackFiles = [
+    "26_family_portal_200000_rollback.sql",
     "25_pentest5_190000_rollback.sql",
     "24_pentest4_180000_rollback.sql",
     "23_pentest3_170000_rollback.sql",
@@ -1319,6 +1320,7 @@ exit 0
       "supabase/tests/expected-counts.txt": "tenant_isolation 7\n",
     };
     const markers = {
+      "26_family_portal_200000_rollback.sql": "ROLLBACK_FAMILY_PORTAL_200000_OK",
       "25_pentest5_190000_rollback.sql": "ROLLBACK_PENTEST5_190000_OK",
       "24_pentest4_180000_rollback.sql": "ROLLBACK_PENTEST4_180000_OK",
       "23_pentest3_170000_rollback.sql": "ROLLBACK_PENTEST3_170000_OK",

@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { Eye, EyeOff, KeyRound, ScrollText, ShieldCheck } from "lucide-react";
-import { useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Brand } from "@/components/app/Brand";
@@ -38,6 +38,9 @@ function LoginPage() {
   const [fieldErrors, setFieldErrors] = useState<LoginErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  // Duplicate-submit guard: the ref closes the gap before the
+  // disabled state re-renders (double tap / Enter repeat).
+  const submittingRef = useRef(false);
   // Shared-device choice: server snapshot is off (no storage there),
   // the client snapshot reads the saved flag after hydration.
   const savedSharedDevice = useSyncExternalStore(
@@ -58,6 +61,7 @@ function LoginPage() {
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
+    if (submittingRef.current) return;
     const errors = validateLogin(email, password);
     setFieldErrors(errors);
     setFormError(null);
@@ -66,6 +70,7 @@ function LoginPage() {
       setFormError(t(captcha.blockedKey));
       return;
     }
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       const { data, error } = await supabase.auth.signInWithPassword({
@@ -93,6 +98,7 @@ function LoginPage() {
         /Missing Supabase environment/i.test(message) ? t("auth.configError") : t(errorKey(error)),
       );
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   }
@@ -225,6 +231,7 @@ function LoginPage() {
               size="lg"
               className="h-11 w-full rounded-xl"
               disabled={submitting}
+              aria-busy={submitting || undefined}
             >
               {submitting ? t("auth.signingIn") : t("auth.signIn")}
             </Button>

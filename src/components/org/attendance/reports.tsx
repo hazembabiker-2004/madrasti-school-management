@@ -31,6 +31,7 @@ import { reportRecordsOptions, reportSessionsOptions, summaryOptions } from "@/l
 import { fmtDate, fmtPercent, usePrefs } from "@/lib/prefs";
 import { paginate } from "@/lib/school";
 import { PAGE_SIZE, useCtx } from "@/lib/session";
+import { searchArabic } from "@/lib/ux/arabic-search";
 import { todayIso, useSchoolNames } from "@/components/org/attendance/helpers";
 
 export function Reports({ orgId, orgName }: { orgId: string; orgName: string }) {
@@ -66,14 +67,13 @@ export function Reports({ orgId, orgName }: { orgId: string; orgName: string }) 
     const rows = (records.data ?? []).filter(
       (r) => r.status !== "present" && (status === "all" || r.status === status),
     );
-    const q = query.trim().toLowerCase();
-    return rows
-      .filter(
-        (r) =>
-          !q ||
-          studentName(r.student_id).toLowerCase().includes(q) ||
-          studentNumber(r.student_id).toLowerCase().includes(q),
-      )
+    return searchArabic(
+      rows,
+      query,
+      (r) => [studentName(r.student_id), studentNumber(r.student_id)],
+      { emptyQuery: "all" },
+    )
+      .map((result) => result.item)
       .sort((a, b) =>
         (sessionById.get(b.session_id)?.session_date ?? "").localeCompare(
           sessionById.get(a.session_id)?.session_date ?? "",

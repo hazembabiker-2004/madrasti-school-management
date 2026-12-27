@@ -104,6 +104,7 @@ function Fees({ orgId, orgName }: { orgId: string; orgName: string }) {
     const personName = new Map((persons.data ?? []).map((p) => [p.id, p.full_name]));
     return {
       orgId,
+      userId: account.data?.user_id ?? "",
       orgName,
       yearName: (years.data ?? []).find((y) => y.id === effectiveYear)?.name ?? "",
       issuedBy: account.data?.account?.display_name ?? account.data?.account?.email ?? undefined,

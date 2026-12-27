@@ -1,5 +1,5 @@
 import { QueryClientContext } from "@tanstack/react-query";
-import { useContext, useSyncExternalStore } from "react";
+import { useCallback, useContext, useRef, useState, useSyncExternalStore } from "react";
 
 import { getOfflineUserId } from "@/lib/offline";
 import { pickCurrentOrg } from "@/lib/org";
@@ -48,4 +48,99 @@ export function useKnownOrgName(): string | null {
     read,
     () => null,
   );
+}
+
+/* ------------------------------------------------------------------ */
+/* Opening splash timing: short, offline, gone the moment the app is  */
+/* ready. The mosaic needs ~0.7s to assemble; reduced motion means    */
+/* no artificial hold at all, and a hard cap means a slow boot can    */
+/* never trap the person behind the greeting.                         */
+/* ------------------------------------------------------------------ */
+
+export const SPLASH_MIN_MS = 700;
+export const SPLASH_MAX_MS = 1600;
+
+export function splashHoldMs(reducedMotion: boolean): number {
+  return reducedMotion ? 0 : SPLASH_MIN_MS;
+}
+
+export function prefersReducedMotion(): boolean {
+  try {
+    return (
+      typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    );
+  } catch {
+    return false;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* First-run welcome: shown once on this device, then never again.    */
+/* Storage failures (private mode, blocked storage) degrade to        */
+/* "already seen" so the flow can never loop or block sign-in.        */
+/* ------------------------------------------------------------------ */
+
+export const WELCOME_SEEN_KEY = "madrasti.welcome.v1";
+
+export function hasSeenWelcome(): boolean {
+  try {
+    if (typeof localStorage === "undefined") return true;
+    return localStorage.getItem(WELCOME_SEEN_KEY) !== null;
+  } catch {
+    return true;
+  }
+}
+
+export function markWelcomeSeen(): void {
+  try {
+    localStorage.setItem(WELCOME_SEEN_KEY, "done");
+  } catch {
+    // Session-only dismissal; the caller also hides it in state.
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Honest sync progress. The queue only reports what remains, so a    */
+/* percentage is only truthful against the peak observed in this      */
+/* sync session: done = peak - remaining. No peak, no percentage —    */
+/* the caller shows an indeterminate mosaic instead of inventing one. */
+/* ------------------------------------------------------------------ */
+
+export type SyncProgress = { done: number; total: number; percent: number };
+
+export function syncProgress(peak: number, remaining: number): SyncProgress | null {
+  if (!Number.isFinite(peak) || !Number.isFinite(remaining) || peak <= 0) return null;
+  const clampedRemaining = Math.min(Math.max(remaining, 0), peak);
+  const done = peak - clampedRemaining;
+  return { done, total: peak, percent: Math.round((done / peak) * 100) };
+}
+
+/**
+ * Duplicate-request guard for buttons that fire work: while the
+ * action runs, further calls are ignored (double tap, Enter repeat,
+ * impatient retry). The caller still disables its button from
+ * `pending`; the ref closes the gap before React re-renders.
+ */
+export function useGuardedAction<Args extends unknown[]>(
+  action: (...args: Args) => Promise<void> | void,
+): { run: (...args: Args) => void; pending: boolean } {
+  const [pending, setPending] = useState(false);
+  const inFlight = useRef(false);
+  const run = useCallback(
+    (...args: Args) => {
+      if (inFlight.current) return;
+      inFlight.current = true;
+      setPending(true);
+      void (async () => {
+        try {
+          await action(...args);
+        } finally {
+          inFlight.current = false;
+          setPending(false);
+        }
+      })();
+    },
+    [action],
+  );
+  return { run, pending };
 }

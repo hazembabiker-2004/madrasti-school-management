@@ -2,9 +2,17 @@ import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import { Text, View } from "react-native";
 
+import { DaftarHelp } from "@/components/madrasti/daftar-help";
 import { PublicPageLinks } from "@/components/madrasti/public-pages";
 import { Btn, Card, Chip, rtl, Screen, useMadrastiStyles } from "@/components/madrasti/ui";
-import { t } from "@/lib/madrasti/i18n";
+import type {
+  ComfortFontSize,
+  ComfortPreferences,
+  ComfortThemeChoice,
+  QuietHoursChoice,
+} from "@/lib/madrasti/comfort";
+import { useComfort } from "@/lib/madrasti/comfort-provider";
+import { t, type MessageKey } from "@/lib/madrasti/i18n";
 import {
   armConfirmation,
   CONFIRMATION_TTL_MS,
@@ -12,13 +20,37 @@ import {
   stripBidiControls,
   type ScopedConfirmation,
 } from "@/lib/madrasti/logic";
+import { canSearch, persona } from "@/lib/madrasti/roles";
 import { useSession } from "@/lib/madrasti/session";
 
 export default function MoreScreen() {
-  const { ctx, org, locale, canAllWithoutDeny, setOrg, toggleLocale, signOut, identityKey } =
+  const { ctx, org, locale, canAllWithoutDeny, perms, setOrg, toggleLocale, signOut, identityKey } =
     useSession();
   const dir = rtl(locale);
   const styles = useMadrastiStyles();
+  const { preferences, effective, update } = useComfort();
+  const [comfortNotice, setComfortNotice] = useState<string | null>(null);
+  // Apply at once; if device storage refused the write, say so
+  // plainly instead of pretending the choice was saved.
+  async function applyComfort(change: Partial<ComfortPreferences>) {
+    const saved = await update(change);
+    setComfortNotice(saved ? null : t(locale, "comfortNotSaved"));
+  }
+  const fontChoices: { value: ComfortFontSize; label: MessageKey }[] = [
+    { value: "normal", label: "fontNormal" },
+    { value: "large", label: "fontLarge" },
+    { value: "xlarge", label: "fontXlarge" },
+  ];
+  const themeChoices: { value: ComfortThemeChoice; label: MessageKey }[] = [
+    { value: "system", label: "themeSystem" },
+    { value: "light", label: "themeLight" },
+    { value: "dark", label: "themeDark" },
+  ];
+  const quietChoices: { value: QuietHoursChoice; label: MessageKey }[] = [
+    { value: "off", label: "quietOff" },
+    { value: "school", label: "quietSchool" },
+    { value: "late", label: "quietLate" },
+  ];
   // Wipe-all deletes every user's offline data on this device, so it is
   // never one tap: the first press only arms this explicit confirmation
   // (which names the other-users consequence), the second executes.
@@ -47,6 +79,7 @@ export default function MoreScreen() {
 
   return (
     <Screen locale={locale} title={t(locale, "more")}>
+      <DaftarHelp screen="more" locale={locale} persona={persona(perms)} />
       <Card>
         <Text style={[styles.strong, dir.align]}>
           {stripBidiControls(ctx?.account?.display_name ?? ctx?.account?.email ?? "")}
@@ -78,13 +111,122 @@ export default function MoreScreen() {
       </Card>
 
       <Card>
-        <Text style={[styles.strong, dir.align]}>{t(locale, "publicPages")}</Text>
-        <PublicPageLinks locale={locale} />
+        <Text style={[styles.strong, dir.align]}>{t(locale, "comfortTitle")}</Text>
+        <Text style={[styles.muted, dir.align]}>{t(locale, "comfortHint")}</Text>
+
+        <Text style={[styles.strong, dir.align]}>{t(locale, "fontSizeLabel")}</Text>
+        <View style={[dir.row, styles.rowWrap]}>
+          {fontChoices.map((choice) => (
+            <Chip
+              key={choice.value}
+              label={t(locale, choice.label)}
+              selected={preferences.fontSize === choice.value}
+              onPress={() => void applyComfort({ fontSize: choice.value })}
+            />
+          ))}
+        </View>
+
+        <Text style={[styles.strong, dir.align]}>{t(locale, "simpleModeLabel")}</Text>
+        <Text style={[styles.muted, dir.align]}>{t(locale, "simpleModeHint")}</Text>
+        <View style={[dir.row, styles.rowWrap]}>
+          <Chip
+            label={`${t(locale, "simpleModeLabel")}: ${t(locale, "onLabel")}`}
+            selected={preferences.simpleMode}
+            onPress={() => void applyComfort({ simpleMode: true })}
+          />
+          <Chip
+            label={`${t(locale, "simpleModeLabel")}: ${t(locale, "offLabel")}`}
+            selected={!preferences.simpleMode}
+            onPress={() => void applyComfort({ simpleMode: false })}
+          />
+        </View>
+
+        <Text style={[styles.strong, dir.align]}>{t(locale, "sunContrastLabel")}</Text>
+        <Text style={[styles.muted, dir.align]}>{t(locale, "sunContrastHint")}</Text>
+        <View style={[dir.row, styles.rowWrap]}>
+          <Chip
+            label={`${t(locale, "sunContrastLabel")}: ${t(locale, "onLabel")}`}
+            selected={preferences.sunContrast}
+            onPress={() => void applyComfort({ sunContrast: true })}
+          />
+          <Chip
+            label={`${t(locale, "sunContrastLabel")}: ${t(locale, "offLabel")}`}
+            selected={!preferences.sunContrast}
+            onPress={() => void applyComfort({ sunContrast: false })}
+          />
+        </View>
+
+        <Text style={[styles.strong, dir.align]}>{t(locale, "themeLabel")}</Text>
+        <View style={[dir.row, styles.rowWrap]}>
+          {themeChoices.map((choice) => (
+            <Chip
+              key={choice.value}
+              label={t(locale, choice.label)}
+              selected={preferences.themeChoice === choice.value}
+              onPress={() => void applyComfort({ themeChoice: choice.value })}
+            />
+          ))}
+        </View>
+
+        <Text style={[styles.strong, dir.align]}>{t(locale, "quietHoursLabel")}</Text>
+        <Text style={[styles.muted, dir.align]}>{t(locale, "quietHint")}</Text>
+        <View style={[dir.row, styles.rowWrap]}>
+          {quietChoices.map((choice) => (
+            <Chip
+              key={choice.value}
+              label={t(locale, choice.label)}
+              selected={preferences.quietHours === choice.value}
+              onPress={() => void applyComfort({ quietHours: choice.value })}
+            />
+          ))}
+        </View>
+
+        {comfortNotice ? (
+          <Text accessibilityRole="alert" style={[styles.muted, dir.align]}>
+            {comfortNotice}
+          </Text>
+        ) : null}
       </Card>
 
+      {/* Simple mode hides secondary surfaces here; the public pages
+          stay reachable from the login screen. */}
+      {!effective.hideSecondary ? (
+        <Card>
+          <Text style={[styles.strong, dir.align]}>{t(locale, "publicPages")}</Text>
+          <PublicPageLinks locale={locale} />
+        </Card>
+      ) : null}
+
       <Card>
-        <Btn label={t(locale, "search")} onPress={() => router.push("/search")} />
-        {canAllWithoutDeny("finance.view") ? (
+        {/* One primary, role-shaped: search only for members it can
+            return hits for, invoices only with the org-wide finance
+            grant, and a family member's page instead of either. */}
+        {persona(perms) === "family" ? (
+          <Btn
+            label={t(locale, "openMyPage")}
+            tone={wipeArmed ? "ghost" : "primary"}
+            onPress={() => router.push("/(tabs)/me")}
+          />
+        ) : canSearch(perms) ? (
+          <Btn
+            label={t(locale, "searchSchool")}
+            tone={wipeArmed ? "ghost" : "primary"}
+            onPress={() => router.push("/search")}
+          />
+        ) : canAllWithoutDeny("finance.view") ? (
+          <Btn
+            label={t(locale, "invoices")}
+            tone={wipeArmed ? "ghost" : "primary"}
+            onPress={() => router.push("/invoices")}
+          />
+        ) : (
+          <Btn
+            label={t(locale, "openNotifications")}
+            tone={wipeArmed ? "ghost" : "primary"}
+            onPress={() => router.push("/(tabs)/notifications")}
+          />
+        )}
+        {canSearch(perms) && canAllWithoutDeny("finance.view") ? (
           <Btn
             label={t(locale, "invoices")}
             tone="ghost"

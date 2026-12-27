@@ -383,13 +383,23 @@ describe("architecture: Arabic lineHeight", () => {
     ];
     for (const path of files) {
       const body = sources.find((f) => f.path === path)?.body ?? "";
-      const sizes = [...body.matchAll(/fontSize:\s*(\d+)/g)];
+      // Comfort-scaled styles write fontSize: fs(16) / lineHeight:
+      // lh(16) (lib/madrasti/comfort.ts, ratio 1.6 at every step);
+      // plain numeric pairs keep the >= 1.5x rule directly.
+      const sizes = [...body.matchAll(/fontSize:\s*(fs\(|scaledFontSize\()?\s*(\d+)/g)];
       expect(sizes.length).toBeGreaterThan(0);
       for (const size of sizes) {
         const window = body.slice(size.index, size.index + 220);
-        const lineHeight = /lineHeight:\s*(\d+)/.exec(window);
-        expect(lineHeight, `${path} fontSize ${size[1]}`).not.toBeNull();
-        expect(Number(lineHeight?.[1])).toBeGreaterThanOrEqual(Math.floor(Number(size[1]) * 1.5));
+        const base = Number(size[2]);
+        if (size[1]) {
+          const scaled = /lineHeight:\s*(?:lh|scaledLineHeight)\(\s*(\d+)/.exec(window);
+          expect(scaled, `${path} scaled fontSize ${base}`).not.toBeNull();
+          expect(Number(scaled?.[1])).toBe(base);
+        } else {
+          const lineHeight = /lineHeight:\s*(\d+)/.exec(window);
+          expect(lineHeight, `${path} fontSize ${base}`).not.toBeNull();
+          expect(Number(lineHeight?.[1])).toBeGreaterThanOrEqual(Math.floor(base * 1.5));
+        }
       }
     }
   });

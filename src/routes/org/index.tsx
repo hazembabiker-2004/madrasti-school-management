@@ -1,6 +1,20 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { GitBranch, Network, Settings2 } from "lucide-react";
+import {
+  Award,
+  Bell,
+  BookOpen,
+  CalendarCheck,
+  CalendarDays,
+  ChartNoAxesColumn,
+  ClipboardCheck,
+  GitBranch,
+  GraduationCap,
+  Network,
+  Users,
+  Wallet,
+  type LucideIcon,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -10,6 +24,7 @@ import {
   type FirstRunStep,
 } from "@/components/app/states";
 import { QuickActions, type QuickAction } from "@/components/app/dashboard-ui";
+import { MyDaySection } from "@/components/org/MyDaySection";
 import { RequireOrg } from "@/components/org/RequireOrg";
 import { OrgStatusBadge, StatCard } from "@/components/platform/shared";
 import { Button } from "@/components/ui/button";
@@ -17,7 +32,8 @@ import { formatPercent, initials, sharePercent } from "@/lib/dashboard";
 import { hasPerm, ORG_PERMS } from "@/lib/org";
 import { branchesOptions, departmentsOptions, orgProfileOptions } from "@/lib/org-api";
 import { orgName, usePrefs } from "@/lib/prefs";
-import { useOrgPerms } from "@/lib/session";
+import { dailyShortcuts } from "@/lib/role-nav";
+import { useOrgPerms, type Membership } from "@/lib/session";
 
 export const Route = createFileRoute("/org/")({
   head: () => ({ meta: [{ title: "لوحة المؤسسة | مدرستي" }] }),
@@ -28,12 +44,25 @@ function OrgHomePage() {
   const { t } = useTranslation();
   return (
     <RequireOrg title={t("org.homeTitle")} subtitle={t("org.homeSubtitle")}>
-      {(orgId) => <OrgHome orgId={orgId} />}
+      {(orgId, membership) => <OrgHome orgId={orgId} membership={membership} />}
     </RequireOrg>
   );
 }
 
-function OrgHome({ orgId }: { orgId: string }) {
+const SHORTCUT_ICONS: Record<string, LucideIcon> = {
+  attendance: ClipboardCheck,
+  timetable: CalendarDays,
+  grades: Award,
+  fees: Wallet,
+  students: GraduationCap,
+  enrollments: CalendarCheck,
+  reports: ChartNoAxesColumn,
+  notifications: Bell,
+  users: Users,
+  academics: BookOpen,
+};
+
+function OrgHome({ orgId, membership }: { orgId: string; membership: Membership }) {
   const { t } = useTranslation();
   const { lang } = usePrefs();
   const perms = useOrgPerms(orgId);
@@ -117,94 +146,80 @@ function OrgHome({ orgId }: { orgId: string }) {
 
       {firstRun ? <FirstRunGuide steps={firstRunSteps} /> : null}
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {canBranches ? (
-          <>
-            <StatCard
-              icon={GitBranch}
-              label={t("org.branchesActive")}
-              value={branchRows.filter((b) => b.status === "active").length}
-              hint={
-                branchRows.length > 0
-                  ? t("org.activeShare", {
-                      percent: formatPercent(
-                        sharePercent(
-                          branchRows.filter((b) => b.status === "active").length,
-                          branchRows.length,
-                        ),
-                        lang,
-                      ),
-                    })
-                  : undefined
-              }
-            />
-            <StatCard icon={GitBranch} label={t("org.branchesTotal")} value={branchRows.length} />
-          </>
-        ) : null}
-        {canDepartments ? (
-          <>
-            <StatCard
-              icon={Network}
-              label={t("org.departmentsActive")}
-              value={departmentRows.filter((d) => d.status === "active").length}
-              hint={
-                departmentRows.length > 0
-                  ? t("org.activeShare", {
-                      percent: formatPercent(
-                        sharePercent(
-                          departmentRows.filter((d) => d.status === "active").length,
-                          departmentRows.length,
-                        ),
-                        lang,
-                      ),
-                    })
-                  : undefined
-              }
-            />
-            <StatCard
-              icon={Network}
-              label={t("org.departmentsTotal")}
-              value={departmentRows.length}
-            />
-          </>
-        ) : null}
-      </div>
+      {/* «لي/أبنائي» for student/guardian members; renders nothing
+          for staff/admin without a self or child link. */}
+      <MyDaySection orgId={orgId} membershipId={membership.membership_id} />
 
+      {/* Daily work by role, one primary action: teacher attendance,
+          finance fees, admin attendance/students -- never a generic
+          «open profile» for everyone. Family members get no staff
+          shortcuts; their section above carries the primary action. */}
       <QuickActions
-        title={t("org.quickActions")}
-        actions={[
-          {
-            key: "profile",
-            icon: Settings2,
-            label: t("org.openProfile"),
-            hint: t("org.profileHint"),
-            to: "/org/profile",
-            primary: true,
-          },
-          ...(canBranches
-            ? [
-                {
-                  key: "branches",
-                  icon: GitBranch,
-                  label: t("org.openBranches"),
-                  hint: t("org.branchesHint"),
-                  to: "/org/branches",
-                } satisfies QuickAction,
-              ]
-            : []),
-          ...(canDepartments
-            ? [
-                {
-                  key: "departments",
-                  icon: Network,
-                  label: t("org.openDepartments"),
-                  hint: t("org.departmentsHint"),
-                  to: "/org/departments",
-                } satisfies QuickAction,
-              ]
-            : []),
-        ]}
+        title={t("roleHome.dailyTitle")}
+        actions={dailyShortcuts(perms.rows).map((shortcut): QuickAction => ({
+          key: shortcut.key,
+          icon: SHORTCUT_ICONS[shortcut.key] ?? ClipboardCheck,
+          label: t(shortcut.labelKey),
+          hint: t(shortcut.hintKey),
+          to: shortcut.to,
+          primary: shortcut.primary,
+        }))}
       />
+
+      {canBranches || canDepartments ? (
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {canBranches ? (
+            <>
+              <StatCard
+                icon={GitBranch}
+                label={t("org.branchesActive")}
+                value={branchRows.filter((b) => b.status === "active").length}
+                hint={
+                  branchRows.length > 0
+                    ? t("org.activeShare", {
+                        percent: formatPercent(
+                          sharePercent(
+                            branchRows.filter((b) => b.status === "active").length,
+                            branchRows.length,
+                          ),
+                          lang,
+                        ),
+                      })
+                    : undefined
+                }
+              />
+              <StatCard icon={GitBranch} label={t("org.branchesTotal")} value={branchRows.length} />
+            </>
+          ) : null}
+          {canDepartments ? (
+            <>
+              <StatCard
+                icon={Network}
+                label={t("org.departmentsActive")}
+                value={departmentRows.filter((d) => d.status === "active").length}
+                hint={
+                  departmentRows.length > 0
+                    ? t("org.activeShare", {
+                        percent: formatPercent(
+                          sharePercent(
+                            departmentRows.filter((d) => d.status === "active").length,
+                            departmentRows.length,
+                          ),
+                          lang,
+                        ),
+                      })
+                    : undefined
+                }
+              />
+              <StatCard
+                icon={Network}
+                label={t("org.departmentsTotal")}
+                value={departmentRows.length}
+              />
+            </>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

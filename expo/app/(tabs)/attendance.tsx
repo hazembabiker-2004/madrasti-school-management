@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 
+import { DaftarHelp } from "@/components/madrasti/daftar-help";
 import {
   Btn,
   Card,
@@ -36,6 +37,8 @@ import {
   type Mark,
 } from "@/lib/madrasti/logic";
 import { isNetworkError, QueueFullError, ScopeChangedError } from "@/lib/madrasti/offline-core";
+import { searchArabic } from "@/lib/madrasti/arabic-search";
+import { persona } from "@/lib/madrasti/roles";
 import { useSession } from "@/lib/madrasti/session";
 import { useAsync } from "@/lib/madrasti/use-async";
 
@@ -63,6 +66,9 @@ export default function AttendanceScreen() {
   const sectionRef = useRef("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  // Display-only forgiving name filter for a long register; marks,
+  // totals and save/close always cover the whole كشف.
+  const [studentQuery, setStudentQuery] = useState("");
   const date = todayIso();
   // Local state is bound to user+organization (wave335 Expo-1), not
   // the organization alone: a session switch inside the SAME
@@ -84,6 +90,7 @@ export default function AttendanceScreen() {
     setRegisterSectionId("");
     setNotice(null);
     setBusy(false);
+    setStudentQuery("");
   }
   useEffect(() => {
     orgRef.current = identityKey;
@@ -105,6 +112,7 @@ export default function AttendanceScreen() {
     setSessionStatus("");
     setRegisterSectionId("");
     setNotice(null);
+    setStudentQuery("");
   }
 
   // Pentest3-5: permission gate BEFORE any fetch (see invoices.tsx).
@@ -281,8 +289,21 @@ export default function AttendanceScreen() {
     selectedSection !== undefined &&
     canIn("attendance.record", selectedSection.branch_id);
 
+  const visibleMarks = searchArabic(
+    marks.map((mark, index) => ({ mark, index })),
+    studentQuery,
+    (entry) => [names.get(entry.mark.studentId) ?? ""],
+    { emptyQuery: "all" },
+  ).map((result) => result.item);
+
   return (
     <Screen locale={locale} title={t(locale, "attendance")}>
+      <DaftarHelp
+        screen="attendance"
+        locale={locale}
+        persona={persona(perms)}
+        error={Boolean(sections.error)}
+      />
       <Card>
         <Text style={[styles.strong, dir.align]}>
           {t(locale, "section")} · {t(locale, "date")} {date}
@@ -334,7 +355,18 @@ export default function AttendanceScreen() {
               : ""}
           </Text>
           {marks.length === 0 ? <StateView locale={locale} kind="empty" /> : null}
-          {marks.map((mark, index) => (
+          {marks.length > 8 || studentQuery ? (
+            <Field
+              label={t(locale, "searchStudents")}
+              value={studentQuery}
+              onChangeText={setStudentQuery}
+              locale={locale}
+            />
+          ) : null}
+          {marks.length > 0 && visibleMarks.length === 0 ? (
+            <StateView locale={locale} kind="empty" />
+          ) : null}
+          {visibleMarks.map(({ mark, index }) => (
             <View key={mark.studentId} style={{ gap: 8 }}>
               <Text style={[styles.strong, dir.align]}>
                 {stripBidiControls(names.get(mark.studentId) ?? mark.studentId.slice(0, 8))}

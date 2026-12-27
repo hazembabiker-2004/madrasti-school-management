@@ -227,7 +227,13 @@ describe("app and eas config posture", () => {
       {
         action: "VIEW",
         autoVerify: true,
-        data: [{ scheme: "https", host: "madrasti-azure.vercel.app", pathPrefix: "/set-password" }],
+        data: [
+          { scheme: "https", host: "madrasti-azure.vercel.app", pathPrefix: "/set-password" },
+          { scheme: "https", host: "madrasti-azure.vercel.app", pathPrefix: "/family" },
+          { scheme: "https", host: "madrasti-azure.vercel.app", pathPrefix: "/invitations" },
+          { scheme: "https", host: "madrasti-azure.vercel.app", pathPrefix: "/join" },
+          { scheme: "https", host: "madrasti-azure.vercel.app", path: "/me" },
+        ],
         category: ["BROWSABLE", "DEFAULT"],
       },
     ]);

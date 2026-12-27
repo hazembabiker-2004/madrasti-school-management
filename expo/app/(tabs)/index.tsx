@@ -1,6 +1,7 @@
 import { router } from "expo-router";
 import { Text, View } from "react-native";
 
+import { DaftarHelp } from "@/components/madrasti/daftar-help";
 import {
   Btn,
   Card,
@@ -18,16 +19,32 @@ import {
   fetchTimetable,
   fetchUnreadCount,
 } from "@/lib/madrasti/api";
-import { t } from "@/lib/madrasti/i18n";
+import { t, type MessageKey } from "@/lib/madrasti/i18n";
 import { dayName, formatNumber, stripBidiControls } from "@/lib/madrasti/logic";
+import { useComfort } from "@/lib/madrasti/comfort-provider";
+import { homeShortcuts, persona, type ShortcutKey } from "@/lib/madrasti/roles";
 import { useSession } from "@/lib/madrasti/session";
 import { useAsync } from "@/lib/madrasti/use-async";
 
+/** Explicit names for today's tasks; the first shortcut is the one
+ *  primary button, the rest stay ghost (audit: one primary per screen). */
+const SHORTCUTS: Record<ShortcutKey, { label: MessageKey; route: string }> = {
+  register: { label: "openRegister", route: "/(tabs)/attendance" },
+  attendance: { label: "viewAttendanceToday", route: "/(tabs)/attendance" },
+  invoices: { label: "invoices", route: "/invoices" },
+  timetable: { label: "openTimetable", route: "/(tabs)/timetable" },
+  results: { label: "openResults", route: "/(tabs)/results" },
+  me: { label: "openMyPage", route: "/(tabs)/me" },
+  notifications: { label: "openNotifications", route: "/(tabs)/notifications" },
+  search: { label: "searchSchool", route: "/search" },
+};
+
 export default function DashboardScreen() {
-  const { ctx, org, locale, can, canAllWithoutDeny, canIn, perms, error, reload } = useSession();
+  const { ctx, org, locale, can, canIn, perms, error, reload } = useSession();
   const dir = rtl(locale);
   const colors = useMadrastiColors();
   const styles = useMadrastiStyles();
+  const { effective } = useComfort();
   const orgId = org?.organization_id ?? "";
   // Pentest3-5: today's lessons are timetable data -- never fetch or
   // serve them from the offline cache without timetable.view.
@@ -92,6 +109,12 @@ export default function DashboardScreen() {
 
   return (
     <Screen locale={locale} title={t(locale, "dashboard")}>
+      <DaftarHelp
+        screen="dashboard"
+        locale={locale}
+        persona={persona(perms)}
+        error={Boolean(state.error)}
+      />
       {/* Register cover: the school's name on paper, stamped if suspended. */}
       {/* Welcome sheet: دفتر greets the person, the organization name
           assembles as mosaic, then their day follows below. */}
@@ -143,58 +166,71 @@ export default function DashboardScreen() {
               </Text>
               <Text style={styles.figure}>{formatNumber(state.data.unread, locale)}</Text>
             </View>
-            <View style={{ height: 1, backgroundColor: colors.border }} />
-            <View style={[dir.row, { justifyContent: "space-between", alignItems: "baseline" }]}>
-              <Text style={[styles.strong, dir.align]}>{t(locale, "section")}</Text>
-              <Text style={styles.figure}>{formatNumber(state.data.sections, locale)}</Text>
-            </View>
+            {canViewTimetable ? (
+              <>
+                <View style={{ height: 1, backgroundColor: colors.border }} />
+                <View
+                  style={[dir.row, { justifyContent: "space-between", alignItems: "baseline" }]}
+                >
+                  <Text style={[styles.strong, dir.align]}>{t(locale, "section")}</Text>
+                  <Text style={styles.figure}>{formatNumber(state.data.sections, locale)}</Text>
+                </View>
+              </>
+            ) : null}
           </Card>
 
-          <Card>
-            <Text style={[styles.strong, dir.align]}>
-              {t(locale, "todayLessons")} · {dayName(state.data.today, locale)}
-            </Text>
-            {state.data.todayLessons.length === 0 ? (
-              <Text style={[styles.muted, dir.align]}>{t(locale, "noLessonsToday")}</Text>
-            ) : (
-              state.data.todayLessons.map((lesson) => (
-                <View
-                  key={lesson.id}
-                  style={[
-                    dir.row,
-                    {
-                      justifyContent: "space-between",
-                      borderTopWidth: 1,
-                      borderTopColor: colors.border,
-                      paddingTop: 8,
-                    },
-                  ]}
-                >
-                  <Text style={[styles.strong, dir.align]}>
-                    {t(locale, "period")} {formatNumber(lesson.period, locale)} · {lesson.subject}
-                  </Text>
-                  <Text style={styles.muted}>{lesson.section}</Text>
-                </View>
-              ))
-            )}
-          </Card>
+          {persona(perms) === "family" ? (
+            <Card>
+              <Text style={[styles.muted, dir.align]}>{t(locale, "familyHomeNote")}</Text>
+            </Card>
+          ) : null}
+
+          {canViewTimetable ? (
+            <Card>
+              <Text style={[styles.strong, dir.align]}>
+                {t(locale, "todayLessons")} · {dayName(state.data.today, locale)}
+              </Text>
+              {state.data.todayLessons.length === 0 ? (
+                <Text style={[styles.muted, dir.align]}>{t(locale, "noLessonsToday")}</Text>
+              ) : (
+                state.data.todayLessons.map((lesson) => (
+                  <View
+                    key={lesson.id}
+                    style={[
+                      dir.row,
+                      {
+                        justifyContent: "space-between",
+                        borderTopWidth: 1,
+                        borderTopColor: colors.border,
+                        paddingTop: 8,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.strong, dir.align]}>
+                      {t(locale, "period")} {formatNumber(lesson.period, locale)} · {lesson.subject}
+                    </Text>
+                    <Text style={styles.muted}>{lesson.section}</Text>
+                  </View>
+                ))
+              )}
+            </Card>
+          ) : null}
 
           <Card>
             <Text style={[styles.strong, dir.align]}>{t(locale, "quickActions")}</Text>
-            {can("attendance.record") ? (
-              <Btn
-                label={t(locale, "openRegister")}
-                onPress={() => router.push("/(tabs)/attendance")}
-              />
-            ) : null}
-            <Btn label={t(locale, "search")} tone="ghost" onPress={() => router.push("/search")} />
-            {canAllWithoutDeny("finance.view") ? (
-              <Btn
-                label={t(locale, "invoices")}
-                tone="ghost"
-                onPress={() => router.push("/invoices")}
-              />
-            ) : null}
+            {homeShortcuts(perms)
+              .filter(
+                (shortcut) =>
+                  !effective.hideSecondary || shortcut.primary || shortcut.key === "notifications",
+              )
+              .map((shortcut) => (
+                <Btn
+                  key={shortcut.key}
+                  label={t(locale, SHORTCUTS[shortcut.key].label)}
+                  tone={shortcut.primary ? "primary" : "ghost"}
+                  onPress={() => router.push(SHORTCUTS[shortcut.key].route)}
+                />
+              ))}
           </Card>
         </>
       ) : null}

@@ -1,5 +1,8 @@
 import { useColorScheme } from "react-native";
 
+import { resolvePaletteName } from "@/lib/madrasti/comfort";
+import { useComfort } from "@/lib/madrasti/comfort-provider";
+
 // "School notebook" identity, drawn from the paper artefacts of a Sudanese
 // school office: the attendance register, the wall timetable, the fee
 // ledger and the school stamp. Warm paper ground, ink text, deep
@@ -12,10 +15,19 @@ import { useColorScheme } from "react-native";
 // mirroring the web `.dark` tokens in src/styles.css. Every text pair in
 // both palettes clears WCAG AA 4.5:1 (measured: dark ink on card 12.5:1,
 // dark muted on card 7.7:1, dark onPrimary on primary 8.2:1, stamp on
-// dark card 6.0:1). app.json sets userInterfaceStyle "automatic", so the
-// system scheme drives useMadrastiColors; screens must read colors and
-// styles through the hooks below, never the static light exports (kept
-// only for non-component callers that cannot hook).
+// dark card 6.0:1). app.json sets userInterfaceStyle "automatic"; the
+// person's comfort choices (lib/madrasti/comfort.ts) can override it
+// with a manual light/dark or the sun palette below. Screens must
+// read colors and styles through the hooks below, never the static
+// light exports (kept only for non-component callers that cannot hook).
+//
+// Sun is «تباين الشمس»: the same register in direct Sudanese sunlight,
+// where the paper ground and secondary text of the light palette sit
+// near the 4.5:1 floor and collapse under glare (audit item 3).
+// Near-black ink on white, darker board-green and stamp, strong
+// borders; every text pair measures above 7:1 (ink on card 18.5:1,
+// muted 11.5:1, primary 9.9:1, stamp 8.6:1, brass 7.7:1), pinned by
+// the contrast test in lib/madrasti/comfort.test.ts.
 export const palettes = {
   light: {
     ink: "#1e2b26",
@@ -51,6 +63,23 @@ export const palettes = {
     late: "#e8b34b",
     excused: "#9fb4bc",
   },
+  sun: {
+    ink: "#0d1512",
+    primary: "#0f4d2e",
+    onPrimary: "#ffffff",
+    stamp: "#8f2415",
+    brass: "#6e4d08",
+    bg: "#ffffff",
+    card: "#ffffff",
+    text: "#0d1512",
+    muted: "#2e3d34",
+    border: "#6b6250",
+    margin: "#8f2f1d",
+    present: "#0f4d2e",
+    absent: "#8f2415",
+    late: "#7a4a03",
+    excused: "#3d4a50",
+  },
 } as const;
 
 export type MadrastiColors = { [K in keyof (typeof palettes)["light"]]: string };
@@ -59,7 +88,11 @@ export type MadrastiColors = { [K in keyof (typeof palettes)["light"]]: string }
 export const colors: MadrastiColors = palettes.light;
 
 export function useMadrastiColors(): MadrastiColors {
-  return useColorScheme() === "dark" ? palettes.dark : palettes.light;
+  const systemScheme = useColorScheme();
+  const { preferences } = useComfort();
+  // Sun contrast wins over the manual choice, which wins over the
+  // device scheme (comfort.ts resolvePaletteName).
+  return palettes[resolvePaletteName(preferences, systemScheme)];
 }
 
 // Arabic font from @expo-google-fonts/noto-sans-arabic (OFL-1.1), loaded

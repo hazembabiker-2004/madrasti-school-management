@@ -12,6 +12,8 @@ import {
   useMadrastiStyles,
   type MadrastiColors,
 } from "@/components/madrasti/ui";
+import { scaledFontSize, scaledLineHeight, type EffectiveComfort } from "@/lib/madrasti/comfort";
+import { useComfort } from "@/lib/madrasti/comfort-provider";
 import { t, type MessageKey } from "@/lib/madrasti/i18n";
 import type { Locale } from "@/lib/madrasti/logic";
 
@@ -71,7 +73,8 @@ export function PublicPageScreen({
   const dir = rtl(locale);
   const colors = useMadrastiColors();
   const styles = useMadrastiStyles();
-  const local = useMemo(() => makeStyles(colors), [colors]);
+  const { effective } = useComfort();
+  const local = useMemo(() => makeStyles(colors, effective), [colors, effective]);
 
   function goBack() {
     // Reached by deep link there is nothing to pop; the login screen
@@ -113,18 +116,20 @@ export function PublicPageScreen({
   );
 }
 
-function makeStyles(colors: MadrastiColors) {
+function makeStyles(colors: MadrastiColors, eff: EffectiveComfort) {
+  const fs = (base: number) => scaledFontSize(base, eff);
+  const lh = (base: number) => scaledLineHeight(base, eff);
   return StyleSheet.create({
     intro: {
       color: colors.text,
-      fontSize: 16,
-      lineHeight: 27,
+      fontSize: fs(16),
+      lineHeight: lh(16),
       fontFamily: fontFamily.regular,
     },
     body: {
       color: colors.muted,
-      fontSize: 15,
-      lineHeight: 25,
+      fontSize: fs(15),
+      lineHeight: lh(15),
       fontFamily: fontFamily.regular,
     },
     footer: { alignItems: "stretch" },

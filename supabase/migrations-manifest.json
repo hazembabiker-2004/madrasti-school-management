@@ -25,6 +25,7 @@
     "20261225160000_wave324_rbac_vuln2_corrective.sql": "bc600ef2ddf266361a288d41f3cb5550a73501c6a9ccb2d464c7e5aec93b4192",
     "20261225170000_pentest3_corrective.sql": "ee2b8912b0643365caaaf0054a112e31aab85af4b7ffcede814f33d1eac38a4e",
     "20261226180000_pentest4_sql_corrective.sql": "6c293f3cb240012011314cdb9b5ab7b02896175bb11c6c14484eda8bbd2be3c4",
-    "20261226190000_pentest5_sql_corrective.sql": "323b083bc861ec8f27cb1658d1997ccd5b56c8dca1c52add60d4b5ad9cf81782"
+    "20261226190000_pentest5_sql_corrective.sql": "323b083bc861ec8f27cb1658d1997ccd5b56c8dca1c52add60d4b5ad9cf81782",
+    "20261226200000_family_portal_links.sql": "9b0158ee985bd257738c482fc3cb8fe5309ab9c069fa23dbaee4bdfcb35af6d6"
   }
 }
