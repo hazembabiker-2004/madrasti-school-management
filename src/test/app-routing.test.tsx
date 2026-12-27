@@ -7,12 +7,13 @@ import { routeTree } from "@/routeTree.gen";
 // Match routes without running loaders or rendering: loaders may need a server or
 // network the test run lacks, and jsdom never loads the stylesheets React waits on.
 describe("App routing", () => {
-  // Every route in src/routeTree.gen.ts (31): adding a route file without
+  // Every route in src/routeTree.gen.ts (34): adding a route file without
   // listing it here leaves it unmatched-by-test, so keep this exhaustive.
   it.each([
     "/",
     "/login",
     "/set-password",
+    "/join",
     "/captcha",
     "/setup",
     "/dashboard",
@@ -22,6 +23,8 @@ describe("App routing", () => {
     "/platform/organizations/new",
     "/platform/organizations/org-1",
     "/org",
+    "/org/family",
+    "/org/family/student-1",
     "/org/profile",
     "/org/branches",
     "/org/departments",

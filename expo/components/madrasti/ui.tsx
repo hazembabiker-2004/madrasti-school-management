@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import {
   AccessibilityInfo,
-  ActivityIndicator,
   Animated,
   Pressable,
   ScrollView,
@@ -12,7 +11,15 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { WelcomeMosaic } from "./mosaic-welcome";
+import { MosaicLoading } from "./mosaic-welcome";
+import {
+  DEFAULT_COMFORT_PREFERENCES,
+  effectiveComfort,
+  scaledFontSize,
+  scaledLineHeight,
+  type EffectiveComfort,
+} from "@/lib/madrasti/comfort";
+import { useComfort } from "@/lib/madrasti/comfort-provider";
 import { DirectionProvider, resolveDirection, useDirection } from "@/lib/madrasti/direction";
 import { t } from "@/lib/madrasti/i18n";
 import { stripBidiControls, type Locale } from "@/lib/madrasti/logic";
@@ -139,16 +146,16 @@ export function Btn({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={shownLabel}
-      accessibilityState={{ disabled: Boolean(disabled), busy: Boolean(busy) }}
-      disabled={disabled}
+      accessibilityState={{ disabled: Boolean(disabled || busy), busy: Boolean(busy) }}
+      disabled={disabled || busy}
       onPress={onPress}
       style={({ pressed }) => [
         styles.btn,
         tone === "primary" && styles.btnPrimary,
         tone === "danger" && styles.btnDanger,
         tone === "ghost" && styles.btnGhost,
-        pressed && !disabled && styles.btnPressed,
-        disabled && styles.btnDim,
+        pressed && !disabled && !busy && styles.btnPressed,
+        (disabled || busy) && styles.btnDim,
       ]}
     >
       <Text style={[styles.btnText, tone === "ghost" && styles.btnGhostText]}>{shownLabel}</Text>
@@ -262,21 +269,17 @@ export function StateView({
   /** Organization name for the mosaic greeting while loading. */
   orgName?: string | undefined;
 }) {
-  const palette = useMadrastiColors();
   const styles = useMadrastiStyles();
   if (kind === "loading") {
-    // Every wait is greeted the same way: دفتر waves while the
-    // organization name assembles as mosaic, then the data lands.
+    // Every wait speaks the one mosaic language: دفتر beside the
+    // name assembling tile by tile, ruled-tile progress, no spinner.
     return (
-      <View style={{ gap: 12, paddingVertical: 16 }} accessibilityLiveRegion="polite">
-        <WelcomeMosaic
+      <View style={{ paddingVertical: 16 }}>
+        <MosaicLoading
           locale={locale}
-          compact
-          {...(orgName ? { orgName: stripBidiControls(orgName) } : {})}
-          greeting={t(locale, "welcomeTo")}
-          hint={message ?? t(locale, "loading")}
+          {...(orgName ? { orgName } : {})}
+          {...(message ? { message } : {})}
         />
-        <ActivityIndicator color={palette.primary} />
       </View>
     );
   }
@@ -294,10 +297,18 @@ export function StateView({
 // its fontSize (the web standard): Arabic ascenders/descenders clip at
 // the platform default (~1.2x). Guarded by architecture tests in
 // lib/madrasti/logic.test.ts.
-function makeStyles(c: MadrastiColors) {
+function makeStyles(c: MadrastiColors, eff: EffectiveComfort) {
+  // In-app font step only; React Native applies the OS font scale on
+  // top at render (allowFontScaling is never disabled in this kit),
+  // so system text size keeps being respected. minHeight + wrapping
+  // text everywhere: the combined scale grows surfaces, never clips.
+  const fs = (base: number) => scaledFontSize(base, eff);
+  const lh = (base: number) => scaledLineHeight(base, eff);
   return StyleSheet.create({
     safe: { flex: 1, backgroundColor: c.bg },
     header: {
+      flexWrap: "wrap",
+      gap: 8,
       alignItems: "center",
       justifyContent: "space-between",
       paddingHorizontal: 20,
@@ -305,8 +316,8 @@ function makeStyles(c: MadrastiColors) {
       paddingBottom: 8,
     },
     title: {
-      fontSize: 24,
-      lineHeight: 38,
+      fontSize: fs(24),
+      lineHeight: lh(24),
       fontWeight: "800",
       fontFamily: fontFamily.bold,
       color: c.ink,
@@ -314,7 +325,7 @@ function makeStyles(c: MadrastiColors) {
     },
     ruleThick: { height: 3, backgroundColor: c.primary, marginHorizontal: 16 },
     ruleThin: { height: 1, backgroundColor: c.brass, marginHorizontal: 16, marginTop: 2 },
-    body: { padding: 16, gap: 14, paddingBottom: 32 },
+    body: { padding: 16, gap: eff.simpleMode ? 18 : 14, paddingBottom: 32 },
     // A register sheet: paper surface, small paper radius, hairline border
     // and the red margin rule at the start edge. No shadow — paper on a desk.
     card: {
@@ -326,11 +337,12 @@ function makeStyles(c: MadrastiColors) {
       gap: 10,
     },
     btn: {
-      minHeight: 48,
+      minHeight: eff.touchMin,
       borderRadius: 6,
       alignItems: "center",
       justifyContent: "center",
       paddingHorizontal: 18,
+      paddingVertical: 10,
     },
     btnPrimary: { backgroundColor: c.primary },
     btnDanger: { backgroundColor: c.absent },
@@ -339,74 +351,83 @@ function makeStyles(c: MadrastiColors) {
     btnPressed: { opacity: 0.82, transform: [{ scale: 0.98 }] },
     btnText: {
       color: c.onPrimary,
-      fontSize: 16,
-      lineHeight: 26,
+      fontSize: fs(16),
+      lineHeight: lh(16),
+      textAlign: "center",
       fontWeight: "700",
       fontFamily: fontFamily.bold,
     },
     btnGhostText: { color: c.ink },
     // Register marks are squared, not pills: a tick in a box on the كشف.
     chip: {
-      minHeight: 44,
+      minHeight: eff.simpleMode ? 52 : 44,
       borderRadius: 6,
       borderWidth: 1,
       borderColor: c.border,
       backgroundColor: c.card,
       paddingHorizontal: 14,
+      paddingVertical: 8,
       alignItems: "center",
       justifyContent: "center",
     },
     chipPressed: { opacity: 0.75, transform: [{ scale: 0.97 }] },
     chipText: {
       color: c.text,
-      fontSize: 15,
-      lineHeight: 24,
+      fontSize: fs(15),
+      lineHeight: lh(15),
       fontWeight: "600",
+      textAlign: "center",
       fontFamily: fontFamily.bold,
     },
     chipTextSelected: { color: c.onPrimary },
     field: { gap: 6 },
     label: {
-      fontSize: 15,
-      lineHeight: 24,
+      fontSize: fs(15),
+      lineHeight: lh(15),
       fontWeight: "700",
       fontFamily: fontFamily.bold,
       color: c.ink,
     },
     input: {
-      minHeight: 52,
+      minHeight: eff.simpleMode ? 60 : 52,
       borderRadius: 6,
       borderWidth: 1,
       borderColor: c.border,
       backgroundColor: c.card,
       paddingHorizontal: 14,
-      fontSize: 16,
-      lineHeight: 26,
+      paddingVertical: 10,
+      fontSize: fs(16),
+      lineHeight: lh(16),
       fontFamily: fontFamily.regular,
       color: c.text,
     },
     inputError: { borderColor: c.absent },
-    errorText: { color: c.absent, fontSize: 14, lineHeight: 23, fontFamily: fontFamily.regular },
+    errorText: {
+      color: c.absent,
+      fontSize: fs(14),
+      lineHeight: lh(14),
+      fontFamily: fontFamily.regular,
+    },
     state: { alignItems: "center", gap: 14, paddingVertical: 40, paddingHorizontal: 20 },
     stateText: {
       color: c.muted,
-      fontSize: 16,
-      lineHeight: 26,
+      fontSize: fs(16),
+      lineHeight: lh(16),
       textAlign: "center",
       fontFamily: fontFamily.regular,
     },
     rowWrap: { flexWrap: "wrap", gap: 8 },
-    muted: { color: c.muted, fontSize: 14, lineHeight: 23, fontFamily: fontFamily.regular },
+    muted: { color: c.muted, fontSize: fs(14), lineHeight: lh(14), fontFamily: fontFamily.regular },
     strong: {
       color: c.text,
-      fontSize: 16,
-      lineHeight: 26,
+      fontSize: fs(16),
+      lineHeight: lh(16),
       fontWeight: "700",
       fontFamily: fontFamily.bold,
     },
     figure: {
-      fontSize: 24,
-      lineHeight: 36,
+      fontSize: fs(24),
+      lineHeight: lh(24),
       fontWeight: "800",
       fontFamily: fontFamily.bold,
       color: c.ink,
@@ -417,9 +438,13 @@ function makeStyles(c: MadrastiColors) {
 export type MadrastiStyles = ReturnType<typeof makeStyles>;
 
 /** Static light styles for non-component callers; components use the hook. */
-export const styles: MadrastiStyles = makeStyles(palettes.light);
+export const styles: MadrastiStyles = makeStyles(
+  palettes.light,
+  effectiveComfort(DEFAULT_COMFORT_PREFERENCES),
+);
 
 export function useMadrastiStyles(): MadrastiStyles {
   const palette = useMadrastiColors();
-  return useMemo(() => makeStyles(palette), [palette]);
+  const { effective } = useComfort();
+  return useMemo(() => makeStyles(palette, effective), [palette, effective]);
 }

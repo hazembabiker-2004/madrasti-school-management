@@ -189,6 +189,71 @@
   --shadow-pop: 0 2px 6px oklch(0 0 0 / 0.4), 0 18px 40px -18px oklch(0 0 0 / 0.7);
 }
 
+/*
+ * Reading comfort (UX wave 2026-12-27): font size, simple mode and sun
+ * contrast. The attributes come from applyUxPreferences
+ * (src/lib/ux/preferences.ts) and from the pre-paint boot script in
+ * __root.tsx, which reads the same saved choice so a large-font or
+ * sun-contrast user never flashes the default first. This block is the
+ * stylesheet home of UX_CSS_CONTRACT; the sun palette also covers the
+ * register-cover sidebar, which the inline application does not reach.
+ * Simple mode hides only what markup explicitly marked secondary
+ * (data-ux-secondary) and widens touch targets; no essential function
+ * is ever marked secondary, and print keeps every control's paper
+ * form (secondary hiding is screen-only).
+ */
+html[data-ux-font-size="large"] {
+  font-size: 115%;
+}
+html[data-ux-font-size="xlarge"] {
+  font-size: 130%;
+}
+html[data-ux-simple="true"] {
+  --ux-touch-min: 3.25rem;
+}
+@media screen {
+  html[data-ux-simple="true"] [data-ux-secondary] {
+    display: none !important;
+  }
+  html[data-ux-simple="true"]
+    button:not([role="checkbox"]):not([role="switch"]):not([role="radio"]),
+  html[data-ux-simple="true"] [role="button"],
+  html[data-ux-simple="true"] [role="tab"],
+  html[data-ux-simple="true"] a,
+  html[data-ux-simple="true"] select,
+  html[data-ux-simple="true"] input:not([type="checkbox"]):not([type="radio"]) {
+    min-height: var(--ux-touch-min, 3.25rem);
+  }
+}
+html[data-ux-contrast="sun"] {
+  color-scheme: light;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.13 0.01 160);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.13 0.01 160);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.13 0.01 160);
+  --primary: oklch(0.32 0.09 157.2);
+  --primary-foreground: oklch(1 0 0);
+  --secondary: oklch(0.94 0.01 84.6);
+  --secondary-foreground: oklch(0.13 0.01 160);
+  --muted: oklch(0.95 0.008 84.6);
+  --muted-foreground: oklch(0.3 0.02 157.2);
+  --accent: oklch(0.93 0.02 136.6);
+  --accent-foreground: oklch(0.2 0.03 158.3);
+  --border: oklch(0.55 0.02 83.6);
+  --input: oklch(0.35 0.02 87.9);
+  --ring: oklch(0.32 0.09 157.2);
+  --sidebar: oklch(0.96 0.01 150);
+  --sidebar-foreground: oklch(0.13 0.01 160);
+  --sidebar-primary: oklch(0.32 0.09 157.2);
+  --sidebar-primary-foreground: oklch(1 0 0);
+  --sidebar-accent: oklch(0.9 0.02 140);
+  --sidebar-accent-foreground: oklch(0.13 0.01 160);
+  --sidebar-border: oklch(0.55 0.02 83.6);
+  --sidebar-ring: oklch(0.32 0.09 157.2);
+}
+
 body {
   font-family: var(--font-sans);
 }

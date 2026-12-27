@@ -1,9 +1,11 @@
 import { Redirect } from "expo-router";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Text, View } from "react-native";
 
+import { DaftarHelp } from "@/components/madrasti/daftar-help";
 import {
   Card,
+  Field,
   rtl,
   Screen,
   StateView,
@@ -19,6 +21,8 @@ import {
   stripBidiControls,
   todayIso,
 } from "@/lib/madrasti/logic";
+import { searchArabic } from "@/lib/madrasti/arabic-search";
+import { persona } from "@/lib/madrasti/roles";
 import { useSession } from "@/lib/madrasti/session";
 import { useAsync } from "@/lib/madrasti/use-async";
 
@@ -31,7 +35,14 @@ const STATUS_KEYS: Record<string, MessageKey> = {
 };
 
 export default function InvoicesScreen() {
-  const { ready, session, org, locale, can, canAllWithoutDeny, perms } = useSession();
+  const { ready, session, org, locale, can, canAllWithoutDeny, perms, identityKey } = useSession();
+  const [invoiceQuery, setInvoiceQuery] = useState("");
+  // The filter text belongs to one user+organization (Expo-1).
+  const [stateIdentity, setStateIdentity] = useState(identityKey);
+  if (stateIdentity !== identityKey) {
+    setStateIdentity(identityKey);
+    setInvoiceQuery("");
+  }
   const dir = rtl(locale);
   const colors = useMadrastiColors();
   const styles = useMadrastiStyles();
@@ -79,17 +90,40 @@ export default function InvoicesScreen() {
   if (!allowed) {
     return (
       <Screen locale={locale} title={t(locale, "invoices")}>
+        <DaftarHelp
+          screen="invoices"
+          locale={locale}
+          persona={persona(perms)}
+          error={Boolean(state.error)}
+        />
         <StateView locale={locale} kind="denied" />
       </Screen>
     );
   }
 
   const invoices = state.data?.invoices ?? [];
+  // Display-only forgiving filter by student name or invoice
+  // number; totals always cover the whole ledger.
+  const visibleInvoices = searchArabic(
+    invoices,
+    invoiceQuery,
+    (invoice) => [
+      { text: state.data?.names.get(invoice.student_id) ?? "", weight: 2 },
+      invoice.invoice_number,
+    ],
+    { emptyQuery: "all" },
+  ).map((result) => result.item);
   const totals = invoiceTotals(invoices, today);
   const currency = invoices[0]?.currency_code ?? "SDG";
 
   return (
     <Screen locale={locale} title={t(locale, "invoices")}>
+      <DaftarHelp
+        screen="invoices"
+        locale={locale}
+        persona={persona(perms)}
+        error={Boolean(state.error)}
+      />
       {state.loading ? (
         <StateView
           locale={locale}
@@ -137,8 +171,19 @@ export default function InvoicesScreen() {
               </View>
             ))}
           </Card>
+          {invoices.length > 8 || invoiceQuery ? (
+            <Field
+              label={t(locale, "searchInvoicesHint")}
+              value={invoiceQuery}
+              onChangeText={setInvoiceQuery}
+              locale={locale}
+            />
+          ) : null}
           {invoices.length === 0 ? <StateView locale={locale} kind="empty" /> : null}
-          {invoices.map((invoice) => {
+          {invoices.length > 0 && visibleInvoices.length === 0 ? (
+            <StateView locale={locale} kind="empty" />
+          ) : null}
+          {visibleInvoices.map((invoice) => {
             const overdue = isOverdue(invoice, today);
             const statusKey = STATUS_KEYS[invoice.status];
             return (

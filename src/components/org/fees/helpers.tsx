@@ -7,6 +7,8 @@ import { fmtPercent } from "@/lib/prefs";
 
 export type Ctx = {
   orgId: string;
+  /** Signed-in user, for on-device draft isolation. */
+  userId: string;
   orgName: string;
   yearName: string;
   issuedBy?: string | undefined;
@@ -43,7 +45,12 @@ export function statusVariant(status: string): "default" | "secondary" | "destru
  * unsaved edits asks first, beforeunload warns, and a pending save
  * blocks closing entirely.
  */
-export function useDirtyGuard(dirty: boolean, pending: boolean, onClose: () => void) {
+export function useDirtyGuard(
+  dirty: boolean,
+  pending: boolean,
+  onClose: () => void,
+  onDiscard?: () => void,
+) {
   const { t } = useTranslation();
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   useEffect(() => {
@@ -66,6 +73,7 @@ export function useDirtyGuard(dirty: boolean, pending: boolean, onClose: () => v
       confirmLabel={t("finance.discardTitle")}
       onConfirm={() => {
         setConfirmDiscard(false);
+        onDiscard?.();
         onClose();
       }}
     />

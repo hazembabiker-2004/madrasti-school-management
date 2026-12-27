@@ -1,0 +1,278 @@
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { Award, Bell, CalendarDays, ClipboardCheck, HeartHandshake, Wallet } from "lucide-react";
+import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+
+import { EmptyState, ErrorState } from "@/components/app/states";
+import { Button } from "@/components/ui/button";
+import { hasPerm, ORG_PERMS } from "@/lib/org";
+import { fmtDate, usePrefs } from "@/lib/prefs";
+import { classifyMemberRole } from "@/lib/role-nav";
+import { selfKind, selfStudentIds } from "@/lib/self-record";
+import {
+  selfIdentityOptions,
+  selfStudentCardsOptions,
+  type SelfStudentCard,
+} from "@/lib/self-record-api";
+import { useOrgPerms } from "@/lib/session";
+
+/**
+ * «لي» for a student, «أبنائي» for a guardian: today's timetable,
+ * attendance, latest published results and fees for the member's own
+ * record (or linked children) from the existing APIs only.
+ *
+ * Honest states, by design: a member whose account is not linked to
+ * a readable student/guardian record sees exactly that, with the
+ * next step (ask the school office to link and enable), and never
+ * another student's data. Each card distinguishes "not enabled for
+ * your account yet" (no view permission) from genuinely empty
+ * (no lessons today, no published results, no invoices). Staff and
+ * admin members without a self/child link see nothing here -- their
+ * daily shortcuts carry their home. One primary action at most.
+ */
+export function MyDaySection({ orgId, membershipId }: { orgId: string; membershipId: string }) {
+  const { t } = useTranslation();
+  const perms = useOrgPerms(orgId);
+  const identity = useQuery(selfIdentityOptions(orgId, membershipId));
+  const kind = selfKind(identity.data);
+  const studentIds = selfStudentIds(identity.data);
+  const cards = useQuery(selfStudentCardsOptions(orgId, studentIds));
+  const role = classifyMemberRole(perms.rows);
+
+  if (identity.isLoading || perms.loading) {
+    return (
+      <section aria-busy="true" className="notebook-surface p-6">
+        <p className="text-sm text-muted-foreground" role="status">
+          {t("common.loading")}
+        </p>
+      </section>
+    );
+  }
+  if (identity.isError) {
+    return <ErrorState title={t("roleHome.loadError")} onRetry={() => void identity.refetch()} />;
+  }
+  // Staff/admin home is their daily shortcuts, unless they are also
+  // a linked student/guardian (a teacher who is a parent here).
+  if (kind === "staff" || (kind === "unlinked" && role !== "family")) return null;
+
+  const title = kind === "guardian" ? t("roleHome.childrenTitle") : t("roleHome.myTitle");
+  const hint = kind === "guardian" ? t("roleHome.childrenHint") : t("roleHome.myHint");
+  const canNotifications = hasPerm(perms.rows, ORG_PERMS.notificationsView);
+
+  return (
+    <section aria-label={title} className="space-y-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <span
+          className="stamp-outline grid size-10 shrink-0 place-items-center text-primary"
+          aria-hidden
+        >
+          <HeartHandshake className="size-5" />
+        </span>
+        <div className="min-w-0">
+          <h2 className="text-lg font-bold leading-6">{title}</h2>
+          <p className="text-sm leading-6 text-muted-foreground">{hint}</p>
+        </div>
+        <span className="ms-auto flex flex-wrap gap-2">
+          <Button asChild className="min-h-14 px-5 text-base">
+            <Link to="/org/family">
+              <HeartHandshake className="size-5" aria-hidden />
+              {t(kind === "student" ? "family.openMyPage" : "family.openFamily")}
+            </Link>
+          </Button>
+          {canNotifications ? (
+            <Button asChild variant="outline" className="min-h-14 px-5 text-base">
+              <Link to="/org/notifications">
+                <Bell className="size-5" aria-hidden />
+                {t("roleHome.openNotifications")}
+              </Link>
+            </Button>
+          ) : null}
+        </span>
+      </div>
+
+      {kind === "unlinked" ? (
+        <EmptyState title={t("roleHome.notLinkedTitle")} hint={t("roleHome.notLinkedHint")} />
+      ) : cards.isLoading ? (
+        <p className="text-sm text-muted-foreground" role="status">
+          {t("common.loading")}
+        </p>
+      ) : cards.isError ? (
+        <ErrorState title={t("roleHome.loadError")} onRetry={() => void cards.refetch()} />
+      ) : (cards.data ?? []).length === 0 ? (
+        // Linked ids exist but no student row could be read back:
+        // say the same honest thing as not-linked, never guess.
+        <EmptyState title={t("roleHome.notLinkedTitle")} hint={t("roleHome.notLinkedHint")} />
+      ) : (
+        (cards.data ?? []).map((card) => (
+          <StudentCard
+            key={card.studentId}
+            card={card}
+            can={{
+              timetable: hasPerm(perms.rows, ORG_PERMS.timetableView),
+              attendance: hasPerm(perms.rows, ORG_PERMS.attendanceView),
+              grades: hasPerm(perms.rows, ORG_PERMS.gradesView),
+              fees: hasPerm(perms.rows, ORG_PERMS.financeView),
+            }}
+          />
+        ))
+      )}
+    </section>
+  );
+}
+
+function StudentCard({
+  card,
+  can,
+}: {
+  card: SelfStudentCard;
+  can: { timetable: boolean; attendance: boolean; grades: boolean; fees: boolean };
+}) {
+  const { t } = useTranslation();
+  const { lang } = usePrefs();
+  const name = lang === "en" && card.nameEn ? card.nameEn : card.name;
+  // Project digit convention: Latin digits in Arabic (ar-SD-u-nu-latn).
+  const money = new Intl.NumberFormat(lang === "en" ? "en-GB" : "ar-SD-u-nu-latn", {
+    maximumFractionDigits: 2,
+  });
+  const date = (value: string) => fmtDate(`${value}T00:00:00`, lang);
+
+  return (
+    <article className="notebook-surface ledger-margin p-6">
+      <h3 className="text-base font-bold leading-6">{name || t("roleHome.myTitle")}</h3>
+      <p className="mt-0.5 text-sm leading-6 text-muted-foreground">
+        {card.sectionName
+          ? t("roleHome.sectionLabel", { name: card.sectionName })
+          : t("roleHome.noSection")}
+      </p>
+      <div className="mt-4 grid gap-4 sm:grid-cols-2">
+        <CardPart
+          icon={<CalendarDays className="size-4" aria-hidden />}
+          title={t("roleHome.todayTimetable")}
+        >
+          {!can.timetable ? (
+            <Unavailable />
+          ) : card.lessonsToday.length === 0 ? (
+            <p>{t("roleHome.noLessonsToday")}</p>
+          ) : (
+            <ul className="space-y-1.5">
+              {card.lessonsToday.map((lesson) => (
+                <li key={lesson.id} className="flex flex-wrap gap-x-2">
+                  <span className="font-semibold">
+                    {t("roleHome.periodLabel", { period: lesson.period })}
+                  </span>
+                  {lesson.subjectName ? <span>{lesson.subjectName}</span> : null}
+                  {lesson.startsAt ? (
+                    <span className="text-muted-foreground" dir="ltr">
+                      {lesson.startsAt.slice(0, 5)}
+                      {lesson.endsAt ? `–${lesson.endsAt.slice(0, 5)}` : ""}
+                    </span>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardPart>
+        <CardPart
+          icon={<ClipboardCheck className="size-4" aria-hidden />}
+          title={t("roleHome.attendanceTitle")}
+        >
+          {!can.attendance ? (
+            <Unavailable />
+          ) : card.attendance.total === 0 ? (
+            <p>{t("roleHome.noAttendanceYet")}</p>
+          ) : (
+            <p>
+              {t("roleHome.attendanceCounts", {
+                present: card.attendance.present,
+                absent: card.attendance.absent,
+                late: card.attendance.late,
+                excused: card.attendance.excused,
+              })}
+            </p>
+          )}
+        </CardPart>
+        <CardPart
+          icon={<Award className="size-4" aria-hidden />}
+          title={t("roleHome.resultsTitle")}
+        >
+          {!can.grades ? (
+            <Unavailable />
+          ) : card.results.length === 0 ? (
+            <p>{t("roleHome.noResultsYet")}</p>
+          ) : (
+            <ul className="space-y-1.5">
+              {card.results.map((result) => (
+                <li key={result.assessmentId}>
+                  {t("roleHome.resultLine", {
+                    title: result.title,
+                    score: money.format(result.score),
+                    max: money.format(result.maxScore),
+                  })}
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardPart>
+        <CardPart icon={<Wallet className="size-4" aria-hidden />} title={t("roleHome.feesTitle")}>
+          {!can.fees ? (
+            <Unavailable />
+          ) : card.fees.invoiceCount === 0 ? (
+            <p>{t("roleHome.noInvoicesYet")}</p>
+          ) : card.fees.outstanding > 0 ? (
+            <>
+              <p className="font-semibold">
+                {t("roleHome.feesOutstanding", {
+                  amount: money.format(card.fees.outstanding),
+                  currency: card.fees.currency ?? "",
+                })}
+              </p>
+              {card.fees.nextDueDate ? (
+                <p className="text-muted-foreground">
+                  {t("roleHome.nextDue", { date: date(card.fees.nextDueDate) })}
+                </p>
+              ) : null}
+            </>
+          ) : (
+            <p>{t("roleHome.feesSettled")}</p>
+          )}
+        </CardPart>
+      </div>
+    </article>
+  );
+}
+
+function CardPart({
+  icon,
+  title,
+  children,
+}: {
+  icon: ReactNode;
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="rounded-lg border bg-background p-4">
+      <h4 className="flex items-center gap-2 text-sm font-bold">
+        <span
+          className="stamp-outline grid size-8 shrink-0 place-items-center text-primary"
+          aria-hidden
+        >
+          {icon}
+        </span>
+        {title}
+      </h4>
+      <div className="mt-2 text-sm leading-6">{children}</div>
+    </div>
+  );
+}
+
+function Unavailable() {
+  const { t } = useTranslation();
+  return (
+    <>
+      <p className="font-semibold">{t("roleHome.unavailableTitle")}</p>
+      <p className="text-muted-foreground">{t("roleHome.unavailableHint")}</p>
+    </>
+  );
+}

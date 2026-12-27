@@ -10,9 +10,14 @@ import {
   Info,
   TriangleAlert,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import {
+  buildNotificationDigestView,
+  formatDigestTime,
+} from "@/components/app/notification-digest";
+import { runWithUndo } from "@/components/app/undo-store";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -40,6 +45,9 @@ import {
   unreadNotificationsOptions,
 } from "@/lib/notifications-api";
 import { usePrefs } from "@/lib/prefs";
+import { familyNotificationTarget, parseFamilyDeepLink } from "@/lib/family";
+import { classifyMemberRole } from "@/lib/role-nav";
+import { useOrgPerms } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
 const SEVERITY_ICONS: Record<NotificationSeverity, typeof Info> = {
@@ -127,10 +135,13 @@ export function NotificationRow({
  */
 export function NotificationCenter() {
   const { t } = useTranslation();
+  const { lang } = usePrefs();
+  const [digestOpen, setDigestOpen] = useState(false);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { membership } = useCurrentOrg();
   const orgId = membership?.organization_id ?? "";
+  const perms = useOrgPerms(orgId);
   const [open, setOpen] = useState(false);
   const generatedFor = useRef<string>("");
 
@@ -142,6 +153,15 @@ export function NotificationCenter() {
     ...notificationsOptions(orgId, "all", 12),
     enabled: open && Boolean(orgId),
   });
+
+  // Grouped quiet view (ux-notifications plan): urgent first, one
+  // summary card for a due digest, one honest next-summary line.
+  // Replanned when the center opens or rows change; no push exists
+  // behind this, and the footer line says so.
+  const digestView = useMemo(
+    () => buildNotificationDigestView(latest.data ?? [], new Date(), lang),
+    [latest.data, lang],
+  );
 
   const invalidate = useCallback(
     () => void queryClient.invalidateQueries({ queryKey: ["org", orgId, "notifications"] }),
@@ -156,14 +176,20 @@ export function NotificationCenter() {
     },
     onError: () => setActionError(true),
   });
-  const archive = useMutation({
-    mutationFn: (id: string) => setNotificationState(id, null, true),
-    onSuccess: () => {
-      setActionError(false);
-      invalidate();
-    },
-    onError: () => setActionError(true),
-  });
+  // Archiving is reversible: it happens at once and the shell toast
+  // offers «تراجع» (unarchive) instead of a confirmation dialog.
+  const archiveNotification = (id: string) => {
+    void runWithUndo({
+      label: t("ux.undo.notificationArchived"),
+      actionLabel: t("ux.undo.action"),
+      run: () => setNotificationState(id, null, true),
+      reverse: () => setNotificationState(id, null, false),
+      onDone: () => {
+        setActionError(false);
+        invalidate();
+      },
+    }).catch(() => setActionError(true));
+  };
 
   useEffect(() => {
     if (!open || !orgId || generatedFor.current === orgId) return;
@@ -189,8 +215,22 @@ export function NotificationCenter() {
       .then(invalidate)
       .catch(() => setActionError(true));
     setOpen(false);
-    const path = safeInternalPath(n.link_path);
-    if (path) void navigate({ to: path });
+    // A family notification opens the exact child+section it
+    // concerns; other notifications keep their stored safe path.
+    const familyTarget =
+      classifyMemberRole(perms.rows) === "family" ? familyNotificationTarget(n) : null;
+    const parsed = familyTarget ? parseFamilyDeepLink(familyTarget) : null;
+    if (parsed?.studentId)
+      void navigate({
+        to: "/org/family/$studentId",
+        params: { studentId: parsed.studentId },
+        search: { tab: parsed.tab },
+      });
+    else if (parsed) void navigate({ to: "/org/family", search: { tab: parsed.tab } });
+    else {
+      const path = safeInternalPath(n.link_path);
+      if (path) void navigate({ to: path });
+    }
   };
 
   return (
@@ -250,16 +290,89 @@ export function NotificationCenter() {
               {t("notifications.empty")}
             </p>
           ) : (
-            (latest.data ?? []).map((n) => (
-              <NotificationRow
-                key={n.id}
-                notification={n}
-                onOpen={openNotification}
-                onArchive={(item) => archive.mutate(item.id)}
-              />
-            ))
+            <>
+              {digestView.immediate.length > 0 ? (
+                <section aria-label={t("notifications.immediateTitle")}>
+                  <h3 className="px-3 pb-1 pt-2 text-xs font-bold text-destructive">
+                    {t("notifications.immediateTitle")}
+                  </h3>
+                  {digestView.immediate.map((n) => (
+                    <NotificationRow
+                      key={n.id}
+                      notification={n}
+                      onOpen={openNotification}
+                      onArchive={(item) => archiveNotification(item.id)}
+                    />
+                  ))}
+                </section>
+              ) : null}
+              {digestView.digest ? (
+                <section
+                  aria-label={t("notifications.digestTitle")}
+                  className="mx-1 my-2 rounded-xl border bg-accent/40 p-3"
+                >
+                  <h3 className="text-xs font-bold">{t("notifications.digestTitle")}</h3>
+                  <p className="mt-1 text-sm font-semibold leading-6">
+                    {digestView.digest.summary}
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="mt-2 min-h-11"
+                    aria-expanded={digestOpen}
+                    onClick={() => setDigestOpen((value) => !value)}
+                  >
+                    {digestOpen ? t("notifications.digestClose") : t("notifications.digestOpen")}
+                  </Button>
+                  {digestOpen
+                    ? digestView.digest.groups.map((group) => (
+                        <div key={group.category} className="mt-3">
+                          <h4 className="px-1 text-xs font-bold text-muted-foreground">
+                            {group.label} · {group.total}
+                          </h4>
+                          {group.items.map((n) => (
+                            <NotificationRow
+                              key={n.id}
+                              notification={n}
+                              onOpen={openNotification}
+                              onArchive={(item) => archiveNotification(item.id)}
+                            />
+                          ))}
+                          {group.overflowCount > 0 ? (
+                            <p className="px-3 py-1 text-xs text-muted-foreground">
+                              {t("notifications.moreInGroup", {
+                                count: group.overflowCount,
+                              })}
+                            </p>
+                          ) : null}
+                        </div>
+                      ))
+                    : null}
+                </section>
+              ) : null}
+              {digestView.nextDigestAt ? (
+                <p className="px-3 py-2 text-xs leading-5 text-muted-foreground">
+                  {t("notifications.nextDigest", {
+                    time: formatDigestTime(digestView.nextDigestAt, lang),
+                  })}
+                  {digestView.waitingCount > 0 ? ` · ${digestView.waitingCount}` : ""}
+                </p>
+              ) : null}
+              {digestView.rest.map((n) => (
+                <NotificationRow
+                  key={n.id}
+                  notification={n}
+                  onOpen={openNotification}
+                  onArchive={(item) => archiveNotification(item.id)}
+                />
+              ))}
+            </>
           )}
         </div>
+        <p className="px-3 py-2 text-[11px] leading-5 text-muted-foreground">
+          {t("notifications.inAppOnly")}
+        </p>
         <DropdownMenuSeparator />
         <Button asChild variant="ghost" className="w-full" onClick={() => setOpen(false)}>
           <Link to="/org/notifications">{t("notifications.viewAll")}</Link>

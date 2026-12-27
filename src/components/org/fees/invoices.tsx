@@ -3,6 +3,8 @@ import { Plus } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { EmptyState } from "@/components/app/states";
+import { DraftRestoreBanner, DraftSavedNote } from "@/components/app/DraftBanner";
+import { useFormDraft } from "@/components/app/use-form-draft";
 import {
   FilterSelect,
   SearchBox,
@@ -50,6 +52,7 @@ import { cancelInvoice, createInvoice, issueInvoice } from "@/lib/finance-api";
 import { StatementDialog } from "@/components/org/fees/arrears";
 import { type Ctx, money, statusVariant, useDirtyGuard } from "@/components/org/fees/helpers";
 import { CollectDialog, ReasonDialog } from "@/components/org/fees/payments";
+import { searchArabic } from "@/lib/ux/arabic-search";
 
 export function InvoicesTab({
   ctx,
@@ -81,7 +84,7 @@ export function InvoicesTab({
   const [statementStudent, setStatementStudent] = useState<string | null>(null);
   const [error, setError] = useState("");
 
-  const rows = invoices
+  const statusRows = invoices
     .map((invoice) => ({
       invoice,
       display: invoiceDisplayStatus(
@@ -90,15 +93,18 @@ export function InvoicesTab({
         ctx.today,
       ),
     }))
-    .filter(({ invoice, display }) => {
-      if (status !== "all" && display !== status) return false;
-      const q = search.trim().toLowerCase();
-      if (!q) return true;
-      return (
-        invoice.invoice_number.toLowerCase().includes(q) ||
-        (ctx.studentName.get(invoice.student_id) ?? "").toLowerCase().includes(q)
-      );
-    });
+    .filter(({ display }) => status === "all" || display === status);
+  // Forgiving Arabic search over the loaded list (احمد finds أحمد),
+  // ranked with the student name above the invoice number.
+  const rows = searchArabic(
+    statusRows,
+    search,
+    ({ invoice }) => [
+      { text: ctx.studentName.get(invoice.student_id) ?? "", weight: 2 },
+      invoice.invoice_number,
+    ],
+    { emptyQuery: "all" },
+  ).map((result) => result.item);
 
   const issue = useMutation({
     mutationFn: (id: string) => issueInvoice(id),
@@ -254,6 +260,44 @@ export function InvoicesTab({
   );
 }
 
+type InvoiceDraftData = {
+  studentId: string;
+  termId: string;
+  lines: InvoiceLineDraft[];
+  installments: string;
+  firstDue: string;
+  interval: string;
+  issueNow: boolean;
+  notes: string;
+  idempotencyKey: string;
+};
+
+/** A restored invoice draft must still match the dialog's field shape. */
+function isInvoiceDraftData(data: unknown): data is InvoiceDraftData {
+  if (typeof data !== "object" || data === null) return false;
+  const draft = data as Partial<InvoiceDraftData>;
+  return (
+    typeof draft.studentId === "string" &&
+    typeof draft.termId === "string" &&
+    Array.isArray(draft.lines) &&
+    draft.lines.every(
+      (line) =>
+        typeof line === "object" &&
+        line !== null &&
+        typeof line.feeItemId === "string" &&
+        typeof line.description === "string" &&
+        typeof line.quantity === "string" &&
+        typeof line.unitAmount === "string",
+    ) &&
+    typeof draft.installments === "string" &&
+    typeof draft.firstDue === "string" &&
+    typeof draft.interval === "string" &&
+    typeof draft.issueNow === "boolean" &&
+    typeof draft.notes === "string" &&
+    typeof draft.idempotencyKey === "string"
+  );
+}
+
 export function InvoiceDialog({
   ctx,
   yearId,
@@ -285,7 +329,7 @@ export function InvoiceDialog({
   const [error, setError] = useState("");
   // Stable for this dialog: retrying after a network failure returns
   // the invoice the first attempt created instead of a duplicate.
-  const [idempotencyKey] = useState(() => crypto.randomUUID());
+  const [idempotencyKey, setIdempotencyKey] = useState<string>(() => crypto.randomUUID());
 
   const subtotal = linesSubtotal(lines);
   const studentDiscounts = discounts.filter(
@@ -331,6 +375,39 @@ export function InvoiceDialog({
       notes: "",
     },
   );
+  // On-device draft (UX wave): autosaved while writing, offered back
+  // through the announced restore banner, deleted only after the
+  // invoice is created or the form is explicitly discarded. The
+  // idempotency key rides along so a restored retry after a lost
+  // response returns the first invoice instead of duplicating it.
+  const formDraft = useFormDraft<InvoiceDraftData>({
+    identity: ctx.userId ? { userId: ctx.userId, orgId: ctx.orgId } : null,
+    scope: `fees:invoice:${yearId}`,
+    value: {
+      studentId,
+      termId,
+      lines,
+      installments,
+      firstDue,
+      interval,
+      issueNow,
+      notes,
+      idempotencyKey,
+    },
+    dirty,
+    validate: isInvoiceDraftData,
+    onRestore: (data) => {
+      setStudentId(data.studentId);
+      setTermId(data.termId);
+      setLines(data.lines);
+      setInstallments(data.installments);
+      setFirstDue(data.firstDue);
+      setIntervalMonths(data.interval);
+      setIssueNow(data.issueNow);
+      setNotes(data.notes);
+      setIdempotencyKey(data.idempotencyKey);
+    },
+  });
   const save = useMutation({
     mutationFn: () =>
       createInvoice(ctx.orgId, {
@@ -346,6 +423,7 @@ export function InvoiceDialog({
         idempotencyKey,
       }),
     onSuccess: () => {
+      formDraft.clearDraft();
       ctx.invalidate();
       onClose();
     },
@@ -354,7 +432,7 @@ export function InvoiceDialog({
 
   const setLine = (index: number, patch: Partial<InvoiceLineDraft>) =>
     setLines((prev) => prev.map((line, i) => (i === index ? { ...line, ...patch } : line)));
-  const guard = useDirtyGuard(dirty, save.isPending, onClose);
+  const guard = useDirtyGuard(dirty, save.isPending, onClose, formDraft.clearDraft);
 
   return (
     <>
@@ -366,6 +444,8 @@ export function InvoiceDialog({
             {guard.unsavedBadge}
           </DialogHeader>
           <fieldset disabled={save.isPending} className="space-y-4">
+            <DraftRestoreBanner draft={formDraft} />
+            <DraftSavedNote draft={formDraft} />
             <div className="grid gap-4 sm:grid-cols-2">
               <SelectField
                 id="inv-student"

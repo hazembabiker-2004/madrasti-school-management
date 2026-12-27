@@ -3,7 +3,7 @@ import { Plus } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { EmptyState } from "@/components/app/states";
-import { ConfirmAction } from "@/components/org/shared";
+import { runWithUndo } from "@/components/app/undo-store";
 import { SelectField, TableCard, TextField } from "@/components/school/shared";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -44,7 +44,6 @@ export function ItemsTab({
 }) {
   const { t } = useTranslation();
   const [editing, setEditing] = useState<FeeItem | "new" | null>(null);
-  const [archiving, setArchiving] = useState<FeeItem | null>(null);
   const [error, setError] = useState("");
   const setStatus = useMutation({
     mutationFn: ({ id, status }: { id: string; status: string }) => setFeeItemStatus(id, status),
@@ -125,7 +124,22 @@ export function ItemsTab({
                             ? t("finance.deactivate")
                             : t("finance.reactivate")}
                         </Button>
-                        <Button size="sm" variant="destructive" onClick={() => setArchiving(item)}>
+                        <Button
+                          size="sm"
+                          variant="destructive"
+                          disabled={setStatus.isPending}
+                          onClick={() => {
+                            // Reversible archive: immediate, with shell undo
+                            // back to the exact previous status.
+                            void runWithUndo({
+                              label: t("ux.undo.archived", { name: item.name }),
+                              actionLabel: t("ux.undo.action"),
+                              run: () => setFeeItemStatus(item.id, "archived"),
+                              reverse: () => setFeeItemStatus(item.id, item.status),
+                              onDone: ctx.invalidate,
+                            }).catch((e: unknown) => setError(t(errorKey(e))));
+                          }}
+                        >
                           {t("finance.archive")}
                         </Button>
                       </div>
@@ -147,18 +161,6 @@ export function ItemsTab({
           onClose={() => setEditing(null)}
         />
       ) : null}
-      <ConfirmAction
-        open={Boolean(archiving)}
-        onOpenChange={(open) => !open && setArchiving(null)}
-        title={t("finance.archive")}
-        body={t("finance.archiveConfirm")}
-        confirmLabel={t("finance.archive")}
-        pending={setStatus.isPending}
-        onConfirm={() => {
-          if (archiving) setStatus.mutate({ id: archiving.id, status: "archived" });
-          setArchiving(null);
-        }}
-      />
     </div>
   );
 }

@@ -20,6 +20,8 @@ import {
   expoCaptchaState,
   isCaptchaAttemptFresh,
 } from "@/lib/madrasti/captcha";
+import { scaledFontSize, scaledLineHeight, type EffectiveComfort } from "@/lib/madrasti/comfort";
+import { useComfort } from "@/lib/madrasti/comfort-provider";
 import { t } from "@/lib/madrasti/i18n";
 import {
   enqueueHeldAuthLink,
@@ -38,6 +40,7 @@ import {
   type HeldAuthLink,
   type LinkPasswordState,
 } from "@/lib/madrasti/logic";
+import { fetchMyInvitations } from "@/lib/madrasti/family-api";
 import { withTimeout } from "@/lib/madrasti/offline-core";
 import { changePassword } from "@/lib/madrasti/password-change";
 import { useSession } from "@/lib/madrasti/session";
@@ -77,7 +80,8 @@ type PendingLink = {
 export default function SetPasswordScreen() {
   const { locale, configured, session, ready } = useSession();
   const colors = useMadrastiColors();
-  const styles = useMemo(() => makeStyles(colors), [colors]);
+  const { effective } = useComfort();
+  const styles = useMemo(() => makeStyles(colors, effective), [colors, effective]);
   const dir = rtl(locale);
   const [linkState, setLinkState] = useState<"checking" | "none" | "failed">("checking");
   const [password, setPassword] = useState("");
@@ -293,14 +297,30 @@ export default function SetPasswordScreen() {
     });
     // Captcha tokens are single-use; a retry needs a fresh check.
     if (!linkConsumed) setCaptchaToken(null);
-    setBusy(false);
     if (!result.ok) {
+      setBusy(false);
       setFailed(true);
       setFailureKind(result.stage === "revoke-others" ? "revoke" : result.stage);
       return;
     }
     // Setting a password never accepts invitations automatically
-    // (wave324 vuln 7); consent is explicit per organization.
+    // (wave324 vuln 7); consent is explicit per organization. After
+    // an invite/recovery link, a pending invitation is offered at
+    // once on its own screen — one explicit accept links the
+    // account to the school and its child, no code to type. A
+    // failed lookup never blocks entry; the invitation stays
+    // reachable from «أبنائي»/«صفحتي» and its notification.
+    if (linkConsumed) {
+      const pending = await fetchMyInvitations()
+        .then((rows) => rows.some((row) => row.state === "pending"))
+        .catch(() => false);
+      if (pending) {
+        setBusy(false);
+        router.replace("/invitations");
+        return;
+      }
+    }
+    setBusy(false);
     router.replace("/(tabs)");
   }
 
@@ -601,7 +621,9 @@ export default function SetPasswordScreen() {
   );
 }
 
-function makeStyles(colors: MadrastiColors) {
+function makeStyles(colors: MadrastiColors, eff: EffectiveComfort) {
+  const fs = (base: number) => scaledFontSize(base, eff);
+  const lh = (base: number) => scaledLineHeight(base, eff);
   return StyleSheet.create({
     safe: { flex: 1, backgroundColor: colors.bg, padding: 20, justifyContent: "center", gap: 20 },
     cover: {
@@ -612,19 +634,29 @@ function makeStyles(colors: MadrastiColors) {
     },
     appName: {
       color: colors.ink,
-      fontSize: 32,
-      lineHeight: 48,
+      fontSize: fs(32),
+      lineHeight: lh(32),
       fontWeight: "900",
       fontFamily: fontFamily.bold,
     },
     heading: {
-      fontSize: 22,
-      lineHeight: 34,
+      fontSize: fs(22),
+      lineHeight: lh(22),
       fontWeight: "800",
       fontFamily: fontFamily.bold,
       color: colors.ink,
     },
-    hint: { color: colors.muted, fontSize: 15, lineHeight: 24, fontFamily: fontFamily.regular },
-    warn: { color: colors.absent, fontSize: 15, lineHeight: 24, fontFamily: fontFamily.regular },
+    hint: {
+      color: colors.muted,
+      fontSize: fs(15),
+      lineHeight: lh(15),
+      fontFamily: fontFamily.regular,
+    },
+    warn: {
+      color: colors.absent,
+      fontSize: fs(15),
+      lineHeight: lh(15),
+      fontFamily: fontFamily.regular,
+    },
   });
 }

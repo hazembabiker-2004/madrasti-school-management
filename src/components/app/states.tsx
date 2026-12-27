@@ -11,10 +11,11 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import { WelcomeMosaic } from "@/components/app/MosaicWelcome";
+import { recordDaftarError } from "@/lib/ux/daftar-help";
+import { MosaicProgress, WelcomeMosaic } from "@/components/app/MosaicWelcome";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
@@ -175,6 +176,8 @@ export function LoadingState({
   variant = "cards",
   rows = 5,
   orgName,
+  cachedContent,
+  progress,
 }: {
   label?: string | undefined;
   className?: string | undefined;
@@ -183,6 +186,13 @@ export function LoadingState({
   rows?: number | undefined;
   /** Organization name for the mosaic greeting; defaults to the known session org. */
   orgName?: string | undefined;
+  /**
+   * Last saved copy, shown immediately while fresh data loads —
+   * cache first, skeleton only when there is nothing saved yet.
+   */
+  cachedContent?: ReactNode;
+  /** Honest progress from real counts; omit percent if unknown. */
+  progress?: { label: string; percent?: number | undefined } | undefined;
 }) {
   const { t } = useTranslation();
   return (
@@ -203,30 +213,43 @@ export function LoadingState({
       <span className="sr-only">
         <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden />
       </span>
-      <div aria-hidden>
-        {variant === "table" ? (
-          <TableSkeleton rows={rows} />
-        ) : variant === "list" ? (
-          <ListSkeleton rows={rows} />
-        ) : variant === "form" ? (
-          <FormSkeleton rows={rows} />
-        ) : variant === "page" ? (
-          <div className="space-y-6">
-            <div className="notebook-surface p-6">
-              <div className="flex items-center gap-3">
-                <Skeleton className="size-11 rounded-md" />
-                <div className="space-y-2">
-                  <Skeleton className="h-5 w-44" />
-                  <Skeleton className="h-4 w-28" />
+      {progress ? (
+        <div className="flex flex-wrap items-center gap-3 px-1">
+          <MosaicProgress
+            label={progress.label}
+            {...(progress.percent === undefined ? {} : { percent: progress.percent })}
+          />
+          <span className="text-sm text-muted-foreground tabular-nums">{progress.label}</span>
+        </div>
+      ) : null}
+      {cachedContent ? (
+        <div aria-busy="true">{cachedContent}</div>
+      ) : (
+        <div aria-hidden>
+          {variant === "table" ? (
+            <TableSkeleton rows={rows} />
+          ) : variant === "list" ? (
+            <ListSkeleton rows={rows} />
+          ) : variant === "form" ? (
+            <FormSkeleton rows={rows} />
+          ) : variant === "page" ? (
+            <div className="space-y-6">
+              <div className="notebook-surface p-6">
+                <div className="flex items-center gap-3">
+                  <Skeleton className="size-11 rounded-md" />
+                  <div className="space-y-2">
+                    <Skeleton className="h-5 w-44" />
+                    <Skeleton className="h-4 w-28" />
+                  </div>
                 </div>
               </div>
+              <CardsSkeleton />
             </div>
+          ) : (
             <CardsSkeleton />
-          </div>
-        ) : (
-          <CardsSkeleton />
-        )}
-      </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -290,6 +313,27 @@ export function ErrorState({
   className?: string | undefined;
 }) {
   const { t } = useTranslation();
+  // Daftar help: a screen whose error state repeats earns one
+  // contextual explanation banner in the shell (never a nag loop).
+  useEffect(() => {
+    recordDaftarError(window.location.pathname);
+  }, []);
+  // Duplicate-tap guard: one retry per press burst, then re-armed so a
+  // genuinely failed retry can be pressed again.
+  const [justRetried, setJustRetried] = useState(false);
+  const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (retryTimer.current) clearTimeout(retryTimer.current);
+    },
+    [],
+  );
+  const guardedRetry = () => {
+    if (retrying || justRetried || !onRetry) return;
+    setJustRetried(true);
+    retryTimer.current = setTimeout(() => setJustRetried(false), 800);
+    onRetry();
+  };
   return (
     <StateFrame
       icon={kind === "network" ? WifiOff : TriangleAlert}
@@ -302,9 +346,9 @@ export function ErrorState({
         onRetry ? (
           <Button
             variant="outline"
-            onClick={onRetry}
-            disabled={retrying}
-            aria-busy={retrying || undefined}
+            onClick={guardedRetry}
+            disabled={retrying || justRetried}
+            aria-busy={retrying || justRetried || undefined}
           >
             {retrying ? (
               <LoaderCircle

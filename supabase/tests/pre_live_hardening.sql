@@ -552,7 +552,7 @@ begin
   select count(*) into n from pg_class c
     join pg_namespace ns on ns.oid = c.relnamespace and ns.nspname = 'public'
    where c.relkind in ('r','p');
-  if n <> 60 then raise exception 'H5h4 expected 60 public tables after phase12, found %', n; end if; passed := passed + 1;
+  if n <> 62 then raise exception 'H5h4 expected 62 public tables after family portal, found %', n; end if; passed := passed + 1;
   -- H5i: no sequence in public is usable by anon/authenticated.
   select count(*) into n from pg_class c
     join pg_namespace ns on ns.oid = c.relnamespace and ns.nspname = 'public'

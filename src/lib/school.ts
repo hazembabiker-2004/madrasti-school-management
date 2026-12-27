@@ -1,4 +1,5 @@
-import { normalizeSearchText, stripBidiControls } from "@/lib/notifications";
+import { stripBidiControls } from "@/lib/notifications";
+import { searchArabic } from "@/lib/ux/arabic-search";
 import {
   type AcademicYear,
   type ClassSection,
@@ -346,7 +347,12 @@ export function enrolledSectionOptions(
   );
 }
 
-/** Arabic-normalized search across the given text fields plus status/branch filters. */
+/**
+ * Forgiving Arabic search across the given text fields plus
+ * status/branch filters (UX wave): «احمد» finds «أحمد» and «فاطمه»
+ * finds «فاطمة», ranked so the tightest name match comes first. An
+ * empty query keeps the original order.
+ */
 export function filterRows<T extends { status: string }>(
   rows: readonly T[],
   query: string,
@@ -355,13 +361,12 @@ export function filterRows<T extends { status: string }>(
   branchId?: (row: T) => string | null | undefined,
   branch = "all",
 ): T[] {
-  const q = normalizeSearchText(query);
-  return rows.filter((row) => {
+  const filtered = rows.filter((row) => {
     if (status !== "all" && row.status !== status) return false;
     if (branch !== "all" && branchId && branchId(row) !== branch) return false;
-    if (!q) return true;
-    return texts(row).some((value) => value && normalizeSearchText(value).includes(q));
+    return true;
   });
+  return searchArabic(filtered, query, texts, { emptyQuery: "all" }).map((result) => result.item);
 }
 
 export function paginate<T>(rows: readonly T[], page: number, pageSize: number) {

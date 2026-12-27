@@ -5,8 +5,8 @@ import { useMemo, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 
 import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
+import { runWithUndo } from "@/components/app/undo-store";
 import { RequireOrg } from "@/components/org/RequireOrg";
-import { ConfirmAction } from "@/components/org/shared";
 import {
   FilterSelect,
   Pagination,
@@ -108,7 +108,6 @@ function Staff({ orgId }: { orgId: string }) {
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<StaffMember | null>(null);
   const [creating, setCreating] = useState(false);
-  const [confirm, setConfirm] = useState<StaffMember | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -149,27 +148,34 @@ function Staff({ orgId }: { orgId: string }) {
   const searching = Boolean(query) || status !== "all" || branch !== "all";
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ["org", orgId, "school"] });
 
-  const archiveMutation = useMutation({
-    mutationFn: (member: StaffMember) =>
+  const archiveMember = (member: StaffMember) => {
+    const setStatus = (status: string) =>
       updateStaffRecord(member, {
         branchId: member.branch_id ?? "",
         departmentId: member.department_id ?? "",
         staffType: member.staff_type,
-        status: "archived",
+        status,
         hireDate: member.hire_date ?? "",
         qualification: member.qualification ?? "",
         specialization: member.specialization ?? "",
+      });
+    void runWithUndo({
+      label: t("ux.undo.archived", {
+        name: personById.get(member.person_id)?.full_name ?? "",
       }),
-    onSuccess: async () => {
-      setConfirm(null);
-      setNotice(t("school.saved"));
-      await invalidate();
-    },
-    onError: (error) => {
-      setConfirm(null);
-      setActionError(t(errorKey(error)));
-    },
-  });
+      actionLabel: t("ux.undo.action"),
+      run: async () => {
+        await setStatus("archived");
+      },
+      reverse: async () => {
+        await setStatus(member.status);
+      },
+      onDone: async () => {
+        setActionError(null);
+        await invalidate();
+      },
+    }).catch((error: unknown) => setActionError(t(errorKey(error))));
+  };
 
   const issueMutation = useMutation({
     mutationFn: (member: StaffMember) => {
@@ -327,7 +333,11 @@ function Staff({ orgId }: { orgId: string }) {
                               </Button>
                             ) : null}
                             {member.status !== "archived" ? (
-                              <Button variant="ghost" size="sm" onClick={() => setConfirm(member)}>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => archiveMember(member)}
+                              >
                                 <Archive className="size-4" aria-hidden />
                                 {t("school.archive")}
                               </Button>
@@ -379,22 +389,6 @@ function Staff({ orgId }: { orgId: string }) {
           });
           setNotice(t("school.saved"));
           await invalidate();
-        }}
-      />
-
-      <ConfirmAction
-        open={confirm !== null}
-        onOpenChange={(open) => {
-          if (!open) setConfirm(null);
-        }}
-        title={t("school.archiveTitle", {
-          name: confirm ? (personById.get(confirm.person_id)?.full_name ?? "") : "",
-        })}
-        body={t("school.archiveBody")}
-        confirmLabel={t("school.archive")}
-        pending={archiveMutation.isPending}
-        onConfirm={() => {
-          if (confirm) archiveMutation.mutate(confirm);
         }}
       />
     </div>

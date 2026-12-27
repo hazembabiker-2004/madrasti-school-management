@@ -3,6 +3,8 @@
 // and these helpers only decide what the interface shows and validate forms
 // before they reach it.
 
+import { searchArabic } from "@/lib/ux/arabic-search";
+
 export const ORG_PERMS = {
   view: "organizations.view",
   update: "organizations.update",
@@ -272,12 +274,10 @@ export function filterBranches<T extends BranchListItem>(
   query: string,
   status: string,
 ): T[] {
-  const q = query.trim().toLowerCase();
-  return branches.filter((b) => {
-    if (status !== "all" && b.status !== status) return false;
-    if (!q) return true;
-    return [b.name, b.code, b.email ?? "", b.phone ?? ""].join(" ").toLowerCase().includes(q);
-  });
+  const filtered = branches.filter((b) => status === "all" || b.status === status);
+  return searchArabic(filtered, query, (b) => [b.name, b.code, b.email, b.phone], {
+    emptyQuery: "all",
+  }).map((result) => result.item);
 }
 
 export type DepartmentListItem = {
@@ -295,15 +295,16 @@ export function filterDepartments<T extends DepartmentListItem>(
   status: string,
   branchFilter: string,
 ): T[] {
-  const q = query.trim().toLowerCase();
-  return departments.filter((d) => {
+  const filtered = departments.filter((d) => {
     if (status !== "all" && d.status !== status) return false;
     if (branchFilter === "org" && d.branch_id !== null) return false;
     if (branchFilter !== "all" && branchFilter !== "org" && d.branch_id !== branchFilter)
       return false;
-    if (!q) return true;
-    return [d.name, d.code].join(" ").toLowerCase().includes(q);
+    return true;
   });
+  return searchArabic(filtered, query, (d) => [d.name, d.code], { emptyQuery: "all" }).map(
+    (result) => result.item,
+  );
 }
 
 /**

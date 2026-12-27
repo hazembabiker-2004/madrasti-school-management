@@ -312,27 +312,6 @@ export function matchPages(
   }));
 }
 
-const KIND_ORDER: Record<SearchKind, number> = {
-  student: 0,
-  staff: 1,
-  section: 2,
-  branch: 3,
-  organization: 4,
-  page: 5,
-};
-
-/** Exact-prefix titles first, then by kind, then alphabetically. */
-export function rankHits(hits: readonly SearchHit[], query: string): SearchHit[] {
-  const q = normalizeSearchText(query);
-  return [...hits].sort((a, b) => {
-    const aPrefix = normalizeSearchText(a.title).startsWith(q) ? 0 : 1;
-    const bPrefix = normalizeSearchText(b.title).startsWith(q) ? 0 : 1;
-    if (aPrefix !== bPrefix) return aPrefix - bPrefix;
-    if (KIND_ORDER[a.kind] !== KIND_ORDER[b.kind]) return KIND_ORDER[a.kind] - KIND_ORDER[b.kind];
-    return a.title.localeCompare(b.title);
-  });
-}
-
 // ---------------------------------------------------------------- reports
 export type ReportKind = "attendance" | "grades" | "finance" | "admissions";
 export type ReportRow = Record<string, string | number | null>;

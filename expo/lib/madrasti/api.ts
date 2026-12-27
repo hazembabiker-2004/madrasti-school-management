@@ -18,6 +18,7 @@ import {
   isKnownOffline,
   noteNetworkFailure,
   noteNetworkSuccess,
+  peekCachedValue,
   purgeCachedEntries,
   purgeRemovedOrgCache,
   registerOfflineClearListener,
@@ -134,9 +135,9 @@ export type Ctx = {
  * Invitations are never claimed automatically (wave324 vuln 7): signing
  * in, restoring a session, or setting a password must not join anyone to
  * an organization. Explicit per-organization accept/reject lives on the
- * web dashboard (PendingInvitations) against the consent RPC contract
- * in docs/invitation-consent-and-delivery.md; the Expo consent screen is
- * a documented follow-up, and until it ships Expo simply never claims.
+ * web dashboard (PendingInvitations) and in Expo (app/invitations.tsx,
+ * family-api.ts) against the consent RPC contract in
+ * docs/invitation-consent-and-delivery.md.
  */
 
 export async function fetchContext(): Promise<Ctx> {
@@ -167,6 +168,24 @@ export async function fetchContext(): Promise<Ctx> {
     // kept on the device; the fresh return value is untouched.
     serialize: (ctx) => ({ ...ctx, platform_permissions: [] }),
   });
+}
+
+/**
+ * The active organization's name from the local context cache only —
+ * no network, so the opening mosaic can assemble the school's name
+ * offline right after sign-in. Scoped to the signed-in user and
+ * identity-checked on the payload; null before sign-in, when nothing
+ * is cached for this user, or when no membership is active, so a
+ * previous user's school never shows on a shared device.
+ */
+export async function cachedOrganizationName(locale: "ar" | "en"): Promise<string | null> {
+  const scope = getOfflineScope();
+  if (!scope) return null;
+  const ctx = await peekCachedValue<Ctx>({ userId: scope.userId, orgId: NO_ORG }, "context");
+  if (!ctx || ctx.user_id !== scope.userId) return null;
+  const active = ctx.memberships.find((m) => m.status === "active");
+  if (!active) return null;
+  return locale === "ar" ? active.name : (active.name_en ?? active.name);
 }
 
 export async function fetchPermissions(orgId: string): Promise<PermRow[]> {
@@ -706,6 +725,13 @@ export type AppNotification = {
   read_at: string | null;
   archived_at: string | null;
   created_at: string;
+  // What the notification is about, when the server names it
+  // (my_notifications already returns these; older cached rows may
+  // lack them). Used only to open the right place on tap — the
+  // destination screen re-checks permission/link server-side.
+  entity_type?: string | null;
+  entity_id?: string | null;
+  link_path?: string | null;
 };
 
 export async function fetchNotifications(orgId: string): Promise<AppNotification[]> {

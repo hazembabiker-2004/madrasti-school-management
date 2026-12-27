@@ -1,11 +1,11 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { Archive, Pencil, Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
+import { runWithUndo } from "@/components/app/undo-store";
 import { RequireOrg } from "@/components/org/RequireOrg";
-import { ConfirmAction } from "@/components/org/shared";
 import {
   FilterSelect,
   Pagination,
@@ -76,7 +76,6 @@ function Academics({ orgId }: { orgId: string }) {
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<Row | null>(null);
   const [creating, setCreating] = useState(false);
-  const [confirm, setConfirm] = useState<Row | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -165,18 +164,23 @@ function Academics({ orgId }: { orgId: string }) {
       }) satisfies Record<TabKey, DirectInsertTable>
     )[key];
 
-  const archiveMutation = useMutation({
-    mutationFn: (row: Row) => setStructureStatus(tableFor(tab), row.id, "archived"),
-    onSuccess: async () => {
-      setConfirm(null);
-      setNotice(t("school.saved"));
-      await invalidate();
-    },
-    onError: (error) => {
-      setConfirm(null);
-      setActionError(t(errorKey(error)));
-    },
-  });
+  const archiveRow = (row: Row) => {
+    const table = tableFor(tab);
+    void runWithUndo({
+      label: t("ux.undo.archived", { name: row.name }),
+      actionLabel: t("ux.undo.action"),
+      run: async () => {
+        await setStructureStatus(table, row.id, "archived");
+      },
+      reverse: async () => {
+        await setStructureStatus(table, row.id, row.status);
+      },
+      onDone: async () => {
+        setActionError(null);
+        await invalidate();
+      },
+    }).catch((error: unknown) => setActionError(t(errorKey(error))));
+  };
 
   const statusOptions = [
     { value: "all", label: t("school.allStatuses") },
@@ -360,7 +364,7 @@ function Academics({ orgId }: { orgId: string }) {
                                 {t("school.edit")}
                               </Button>
                               {row.status !== "archived" ? (
-                                <Button variant="ghost" size="sm" onClick={() => setConfirm(row)}>
+                                <Button variant="ghost" size="sm" onClick={() => archiveRow(row)}>
                                   <Archive className="size-4" aria-hidden />
                                   {t("school.archive")}
                                 </Button>
@@ -404,20 +408,6 @@ function Academics({ orgId }: { orgId: string }) {
         onSaved={async () => {
           setNotice(t("school.saved"));
           await invalidate();
-        }}
-      />
-
-      <ConfirmAction
-        open={confirm !== null}
-        onOpenChange={(open) => {
-          if (!open) setConfirm(null);
-        }}
-        title={t("school.archiveTitle", { name: confirm?.name ?? "" })}
-        body={t("school.archiveBody")}
-        confirmLabel={t("school.archive")}
-        pending={archiveMutation.isPending}
-        onConfirm={() => {
-          if (confirm) archiveMutation.mutate(confirm);
         }}
       />
     </div>

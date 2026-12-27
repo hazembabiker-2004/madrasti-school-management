@@ -3,7 +3,7 @@ import { Plus } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { EmptyState } from "@/components/app/states";
-import { ConfirmAction } from "@/components/org/shared";
+import { runWithUndo } from "@/components/app/undo-store";
 import { SelectField, TableCard, TextField } from "@/components/school/shared";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -49,7 +49,6 @@ export function DiscountsTab({
 }) {
   const { t } = useTranslation();
   const [editing, setEditing] = useState<StudentDiscount | "new" | null>(null);
-  const [archiving, setArchiving] = useState<StudentDiscount | null>(null);
   const [error, setError] = useState("");
   const setStatus = useMutation({
     mutationFn: ({ id, status }: { id: string; status: string }) => setDiscountStatus(id, status),
@@ -133,7 +132,18 @@ export function DiscountsTab({
                         <Button
                           size="sm"
                           variant="destructive"
-                          onClick={() => setArchiving(discount)}
+                          disabled={setStatus.isPending}
+                          onClick={() => {
+                            void runWithUndo({
+                              label: t("ux.undo.archived", {
+                                name: ctx.studentName.get(discount.student_id) ?? "",
+                              }),
+                              actionLabel: t("ux.undo.action"),
+                              run: () => setDiscountStatus(discount.id, "archived"),
+                              reverse: () => setDiscountStatus(discount.id, discount.status),
+                              onDone: ctx.invalidate,
+                            }).catch((e: unknown) => setError(t(errorKey(e))));
+                          }}
                         >
                           {t("finance.archive")}
                         </Button>
@@ -155,18 +165,6 @@ export function DiscountsTab({
           onClose={() => setEditing(null)}
         />
       ) : null}
-      <ConfirmAction
-        open={Boolean(archiving)}
-        onOpenChange={(open) => !open && setArchiving(null)}
-        title={t("finance.archive")}
-        body={t("finance.archiveConfirm")}
-        confirmLabel={t("finance.archive")}
-        pending={setStatus.isPending}
-        onConfirm={() => {
-          if (archiving) setStatus.mutate({ id: archiving.id, status: "archived" });
-          setArchiving(null);
-        }}
-      />
     </div>
   );
 }

@@ -188,6 +188,17 @@ export function getOfflineUserId(): string | null {
 }
 
 /**
+ * The shared on-device store for form drafts (src/lib/ux/drafts.ts),
+ * handed out only while `userId` is the observed signed-in user: a
+ * draft can never be written or read under a previous person's
+ * identity after a user switch, and sign-out purge (purgeOffline
+ * covers the draft kind) removes drafts with everything else.
+ */
+export function draftStoreFor(userId: string): KeyValueStore | null {
+  return userId !== "" && currentUserId === userId ? store : null;
+}
+
+/**
  * Opaque token for "the identity a write started under": generation,
  * user AND organization. Capture it before an await. The strict
  * current check fails after any user or organization switch; queueing

@@ -1,7 +1,16 @@
 import { useEffect, useState } from "react";
 import { Text, View } from "react-native";
 
-import { Card, Chip, rtl, Screen, StateView, useMadrastiStyles } from "@/components/madrasti/ui";
+import { DaftarHelp } from "@/components/madrasti/daftar-help";
+import {
+  Card,
+  Chip,
+  Field,
+  rtl,
+  Screen,
+  StateView,
+  useMadrastiStyles,
+} from "@/components/madrasti/ui";
 import {
   fetchResults,
   fetchSections,
@@ -18,6 +27,8 @@ import {
   gradeBand,
   stripBidiControls,
 } from "@/lib/madrasti/logic";
+import { searchArabic } from "@/lib/madrasti/arabic-search";
+import { persona } from "@/lib/madrasti/roles";
 import { useSession } from "@/lib/madrasti/session";
 import { useAsync } from "@/lib/madrasti/use-async";
 
@@ -27,12 +38,14 @@ export default function ResultsScreen() {
   const styles = useMadrastiStyles();
   const orgId = org?.organization_id ?? "";
   const [sectionId, setSectionId] = useState("");
+  const [studentQuery, setStudentQuery] = useState("");
   // A section chosen by another user/organization must never carry
   // over (wave335 Expo-1). Reset during render, before any paint.
   const [stateIdentity, setStateIdentity] = useState(identityKey);
   if (stateIdentity !== identityKey) {
     setStateIdentity(identityKey);
     setSectionId("");
+    setStudentQuery("");
   }
 
   // Pentest3-5: permission gate BEFORE any fetch (see invoices.tsx):
@@ -106,9 +119,22 @@ export default function ResultsScreen() {
     }))
     .sort((a, b) => (b.average ?? -1) - (a.average ?? -1));
   const ranks = competitiveRanks(students.map((s) => s.average));
+  // Display-only forgiving name filter; ranks stay the section ranks.
+  const visibleStudents = searchArabic(
+    students.map((student, index) => ({ student, index })),
+    studentQuery,
+    (entry) => [results.data?.names.get(entry.student.studentId) ?? ""],
+    { emptyQuery: "all" },
+  ).map((result) => result.item);
 
   return (
     <Screen locale={locale} title={t(locale, "results")}>
+      <DaftarHelp
+        screen="results"
+        locale={locale}
+        persona={persona(perms)}
+        error={Boolean(base.error || results.error)}
+      />
       <Text style={[styles.muted, dir.align]}>{t(locale, "publishedOnly")}</Text>
       {base.loading ? (
         <StateView
@@ -151,7 +177,18 @@ export default function ResultsScreen() {
         <StateView locale={locale} kind="empty" />
       ) : null}
 
-      {students.map((student, index) => {
+      {students.length > 8 || studentQuery ? (
+        <Field
+          label={t(locale, "searchStudents")}
+          value={studentQuery}
+          onChangeText={setStudentQuery}
+          locale={locale}
+        />
+      ) : null}
+      {students.length > 0 && visibleStudents.length === 0 ? (
+        <StateView locale={locale} kind="empty" />
+      ) : null}
+      {visibleStudents.map(({ student, index }) => {
         const band = gradeBand(student.average);
         return (
           <Card key={student.studentId}>

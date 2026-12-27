@@ -22,6 +22,8 @@ import {
   expoCaptchaState,
   isCaptchaAttemptFresh,
 } from "@/lib/madrasti/captcha";
+import { scaledFontSize, scaledLineHeight, type EffectiveComfort } from "@/lib/madrasti/comfort";
+import { useComfort } from "@/lib/madrasti/comfort-provider";
 import { t } from "@/lib/madrasti/i18n";
 import { isValidEmailInput, MAX_EMAIL_LENGTH, MAX_PASSWORD_LENGTH } from "@/lib/madrasti/logic";
 import { withTimeout } from "@/lib/madrasti/offline-core";
@@ -31,7 +33,8 @@ import { supabase } from "@/lib/madrasti/supabase";
 export default function LoginScreen() {
   const { locale, configured, toggleLocale } = useSession();
   const colors = useMadrastiColors();
-  const styles = useMemo(() => makeStyles(colors), [colors]);
+  const { effective } = useComfort();
+  const styles = useMemo(() => makeStyles(colors, effective), [colors, effective]);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -199,7 +202,9 @@ export default function LoginScreen() {
   );
 }
 
-function makeStyles(colors: MadrastiColors) {
+function makeStyles(colors: MadrastiColors, eff: EffectiveComfort) {
+  const fs = (base: number) => scaledFontSize(base, eff);
+  const lh = (base: number) => scaledLineHeight(base, eff);
   return StyleSheet.create({
     safe: { flex: 1, backgroundColor: colors.bg, padding: 20, justifyContent: "center", gap: 20 },
     // Notebook cover: paper, a stamp-red م in a ruled box, double rule below.
@@ -211,20 +216,30 @@ function makeStyles(colors: MadrastiColors) {
     },
     appName: {
       color: colors.ink,
-      fontSize: 36,
-      lineHeight: 54,
+      fontSize: fs(36),
+      lineHeight: lh(36),
       fontWeight: "900",
       fontFamily: fontFamily.bold,
     },
-    tagline: { color: colors.muted, fontSize: 16, lineHeight: 26, fontFamily: fontFamily.regular },
+    tagline: {
+      color: colors.muted,
+      fontSize: fs(16),
+      lineHeight: lh(16),
+      fontFamily: fontFamily.regular,
+    },
     heading: {
-      fontSize: 22,
-      lineHeight: 34,
+      fontSize: fs(22),
+      lineHeight: lh(22),
       fontWeight: "800",
       fontFamily: fontFamily.bold,
       color: colors.ink,
     },
-    warn: { color: colors.absent, fontSize: 15, lineHeight: 24, fontFamily: fontFamily.regular },
+    warn: {
+      color: colors.absent,
+      fontSize: fs(15),
+      lineHeight: lh(15),
+      fontFamily: fontFamily.regular,
+    },
     publicLinks: {
       flexDirection: "row",
       flexWrap: "wrap",

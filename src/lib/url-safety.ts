@@ -16,6 +16,11 @@ const MAX_PATH_LENGTH = 512;
 const UNSAFE_PATH_CHARS = /[\u0000-\u0020\u007f\\]/;
 // Known in-app route prefixes only, plain segments, no query/fragment.
 const SAFE_INTERNAL_PATH = /^\/(org|platform|dashboard)(\/[A-Za-z0-9._~-]+)*$/;
+// The one query shape allowed: a family deep link naming its section
+// (/org/family/<student>?tab=fees). The tab value is an allow-list,
+// never free text, so no other parameter can ride along.
+const SAFE_FAMILY_DEEP_LINK =
+  /^\/org\/family(\/[A-Za-z0-9._~-]+)?\?tab=(attendance|results|timetable|fees|notifications)$/;
 
 export function safeInternalPath(value: unknown): string | null {
   if (typeof value !== "string") return null;
@@ -30,7 +35,7 @@ export function safeInternalPath(value: unknown): string | null {
   // Encoded slashes/backslashes/controls or dot segments must not decode
   // into a different path than the one that was checked.
   if (decoded !== value) return null;
-  if (!SAFE_INTERNAL_PATH.test(value)) return null;
+  if (!SAFE_INTERNAL_PATH.test(value) && !SAFE_FAMILY_DEEP_LINK.test(value)) return null;
   if (value.split("/").some((segment) => segment === "." || segment === "..")) return null;
   return value;
 }

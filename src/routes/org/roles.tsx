@@ -26,6 +26,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { errorKey } from "@/lib/errors";
 import { ORG_PERMS } from "@/lib/org";
 import { PAGE_SIZE, useCtx, useOrgPerms } from "@/lib/session";
+import { searchArabic } from "@/lib/ux/arabic-search";
 import {
   canCreateRole,
   canDeleteRole,
@@ -89,11 +90,13 @@ function Roles({ orgId }: { orgId: string }) {
   const assignmentCounts = data.data?.assignmentCounts ?? new Map<string, number>();
   const roleName = (role: Role) => (i18n.language === "en" ? role.name_en : role.name_ar);
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return roles;
-    return roles.filter((r) => [r.name_ar, r.name_en, r.key].join(" ").toLowerCase().includes(q));
-  }, [roles, query]);
+  const filtered = useMemo(
+    () =>
+      searchArabic(roles, query, (r) => [r.name_ar, r.name_en, r.key], {
+        emptyQuery: "all",
+      }).map((result) => result.item),
+    [roles, query],
+  );
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, pages);
   const rows = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);

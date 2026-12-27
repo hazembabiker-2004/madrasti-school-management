@@ -2,6 +2,8 @@
 // authority; these helpers only decide what the interface shows and validate
 // forms before they reach the RPCs whose signatures live in the SQL.
 
+import { searchArabic } from "@/lib/ux/arabic-search";
+
 export const PLATFORM_PERMS = {
   view: "platform.organizations.view",
   manage: "platform.organizations.manage",
@@ -198,15 +200,13 @@ export function filterOrganizations<T extends OrgListItem>(
   status: string,
   sort: OrgSort,
 ): T[] {
-  const q = query.trim().toLowerCase();
-  const filtered = orgs.filter((o) => {
-    if (status !== "all" && o.status !== status) return false;
-    if (!q) return true;
-    return [o.name, o.name_en ?? "", o.slug, o.contact_email ?? ""]
-      .join(" ")
-      .toLowerCase()
-      .includes(q);
-  });
+  const byStatus = orgs.filter((o) => status === "all" || o.status === status);
+  const filtered = searchArabic(
+    byStatus,
+    query,
+    (o) => [o.name, o.name_en, o.slug, o.contact_email],
+    { emptyQuery: "all" },
+  ).map((result) => result.item);
   const byName = (a: T, b: T) => a.name.localeCompare(b.name, "ar");
   const byDate = (a: T, b: T) => a.created_at.localeCompare(b.created_at);
   return [...filtered].sort((a, b) => {

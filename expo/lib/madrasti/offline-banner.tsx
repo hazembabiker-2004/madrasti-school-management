@@ -5,11 +5,14 @@
 // offline work is hidden: pending counts and failures stay visible
 // until they resolve.
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { MosaicProgress } from "@/components/madrasti/mosaic-welcome";
 import { fontFamily, rtl, useMadrastiColors } from "@/components/madrasti/ui";
+import { scaledFontSize, scaledLineHeight } from "./comfort";
+import { useComfort } from "./comfort-provider";
 import { t, type MessageKey } from "./i18n";
 import { currentIntegrity, type IntegrityReasonKey } from "./integrity";
 import {
@@ -20,6 +23,7 @@ import {
   type Locale,
   type ScopedConfirmation,
 } from "./logic";
+import { syncProgress } from "./opening";
 import {
   discardOfflineCorrupt,
   discardOfflineRested,
@@ -37,6 +41,9 @@ const INTEGRITY_MESSAGE: Record<IntegrityReasonKey, MessageKey> = {
 
 export function OfflineBanner({ locale }: { locale: Locale }) {
   const colors = useMadrastiColors();
+  const { effective } = useComfort();
+  const bannerFont = scaledFontSize(13, effective);
+  const bannerLine = scaledLineHeight(13, effective);
   const insets = useSafeAreaInsets();
   const dir = rtl(locale);
   const offline = useSyncExternalStore(subscribeOffline, getOfflineState, getOfflineState);
@@ -54,6 +61,23 @@ export function OfflineBanner({ locale }: { locale: Locale }) {
   const [confirmDiscard, setConfirmDiscard] = useState<ScopedConfirmation<
     "rested" | "corrupt"
   > | null>(null);
+  // Honest sync progress: the largest pending count seen since this
+  // sync began is the total; done is what has actually left the queue.
+  const syncPeak = useRef(0);
+  if (offline.syncing) {
+    syncPeak.current = Math.max(syncPeak.current, offline.pending);
+  } else if (offline.pending === 0) {
+    syncPeak.current = 0;
+  }
+  const progress = offline.syncing ? syncProgress(syncPeak.current, offline.pending) : null;
+  // One retry at a time: a second tap while a retry is starting must
+  // not queue a duplicate flush request.
+  const [retrying, setRetrying] = useState(false);
+  const runRetry = (action: () => Promise<void>) => {
+    if (retrying) return;
+    setRetrying(true);
+    void action().finally(() => setRetrying(false));
+  };
   const scope = offline.scope;
   const scopeKey = scope ? `${scope.userId}:${scope.orgId}` : "";
   // Bound to the exact set armed against (pentest5): kind + count.
@@ -120,8 +144,8 @@ export function OfflineBanner({ locale }: { locale: Locale }) {
         <Text
           style={{
             color: colors.muted,
-            fontSize: 13,
-            lineHeight: 20,
+            fontSize: bannerFont,
+            lineHeight: bannerLine,
             fontFamily: fontFamily.bold,
             ...dir.align,
           }}
@@ -129,13 +153,43 @@ export function OfflineBanner({ locale }: { locale: Locale }) {
           {statusText}
         </Text>
       </View>
+      {offline.syncing ? (
+        <View style={{ gap: 4 }}>
+          <MosaicProgress
+            ratio={progress ? progress.ratio : null}
+            label={
+              progress
+                ? t(locale, "syncProgress")
+                    .replace("{done}", formatNumber(progress.done, locale))
+                    .replace("{total}", formatNumber(progress.total, locale))
+                : t(locale, "connSyncing")
+            }
+          />
+          {progress ? (
+            <Text
+              accessibilityLiveRegion="polite"
+              style={{
+                color: colors.muted,
+                fontSize: bannerFont,
+                lineHeight: bannerLine,
+                fontFamily: fontFamily.regular,
+                ...dir.align,
+              }}
+            >
+              {t(locale, "syncProgress")
+                .replace("{done}", formatNumber(progress.done, locale))
+                .replace("{total}", formatNumber(progress.total, locale))}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
       {offline.storageDegraded ? (
         <Text
           accessibilityRole="alert"
           style={{
             color: colors.stamp,
-            fontSize: 13,
-            lineHeight: 20,
+            fontSize: bannerFont,
+            lineHeight: bannerLine,
             fontFamily: fontFamily.bold,
             ...dir.align,
           }}
@@ -157,8 +211,8 @@ export function OfflineBanner({ locale }: { locale: Locale }) {
               key={reason.code}
               style={{
                 color: colors.brass,
-                fontSize: 13,
-                lineHeight: 20,
+                fontSize: bannerFont,
+                lineHeight: bannerLine,
                 fontFamily: fontFamily.bold,
                 ...dir.align,
               }}
@@ -173,14 +227,16 @@ export function OfflineBanner({ locale }: { locale: Locale }) {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t(locale, "connRetryPending")}
-            onPress={() => void retryOfflinePending()}
+            accessibilityState={{ disabled: retrying, busy: retrying }}
+            disabled={retrying}
+            onPress={() => runRetry(retryOfflinePending)}
             style={{ minHeight: 44, justifyContent: "center" }}
           >
             <Text
               style={{
                 color: colors.primary,
-                fontSize: 13,
-                lineHeight: 20,
+                fontSize: bannerFont,
+                lineHeight: bannerLine,
                 fontFamily: fontFamily.bold,
                 ...dir.align,
               }}
@@ -198,14 +254,14 @@ export function OfflineBanner({ locale }: { locale: Locale }) {
               "{count}",
               formatNumber(offline.failed, locale),
             )}
-            onPress={() => void retryOfflineRested()}
+            onPress={() => runRetry(retryOfflineRested)}
             style={{ minHeight: 44, justifyContent: "center" }}
           >
             <Text
               style={{
                 color: colors.stamp,
-                fontSize: 13,
-                lineHeight: 20,
+                fontSize: bannerFont,
+                lineHeight: bannerLine,
                 fontFamily: fontFamily.bold,
                 ...dir.align,
               }}
@@ -226,8 +282,8 @@ export function OfflineBanner({ locale }: { locale: Locale }) {
             <Text
               style={{
                 color: colors.muted,
-                fontSize: 13,
-                lineHeight: 20,
+                fontSize: bannerFont,
+                lineHeight: bannerLine,
                 fontFamily: fontFamily.regular,
                 ...dir.align,
               }}
@@ -243,8 +299,8 @@ export function OfflineBanner({ locale }: { locale: Locale }) {
             accessibilityLiveRegion="polite"
             style={{
               color: colors.stamp,
-              fontSize: 13,
-              lineHeight: 20,
+              fontSize: bannerFont,
+              lineHeight: bannerLine,
               fontFamily: fontFamily.bold,
               ...dir.align,
             }}
@@ -264,8 +320,8 @@ export function OfflineBanner({ locale }: { locale: Locale }) {
             <Text
               style={{
                 color: colors.muted,
-                fontSize: 13,
-                lineHeight: 20,
+                fontSize: bannerFont,
+                lineHeight: bannerLine,
                 fontFamily: fontFamily.regular,
                 ...dir.align,
               }}
@@ -280,8 +336,8 @@ export function OfflineBanner({ locale }: { locale: Locale }) {
           <Text
             style={{
               color: colors.stamp,
-              fontSize: 13,
-              lineHeight: 20,
+              fontSize: bannerFont,
+              lineHeight: bannerLine,
               fontFamily: fontFamily.bold,
               ...dir.align,
             }}
@@ -296,8 +352,8 @@ export function OfflineBanner({ locale }: { locale: Locale }) {
           <Text
             style={{
               color: colors.muted,
-              fontSize: 13,
-              lineHeight: 20,
+              fontSize: bannerFont,
+              lineHeight: bannerLine,
               fontFamily: fontFamily.regular,
               ...dir.align,
             }}
@@ -346,8 +402,8 @@ export function OfflineBanner({ locale }: { locale: Locale }) {
               <Text
                 style={{
                   color: colors.stamp,
-                  fontSize: 13,
-                  lineHeight: 20,
+                  fontSize: bannerFont,
+                  lineHeight: bannerLine,
                   fontFamily: fontFamily.bold,
                   ...dir.align,
                 }}
@@ -364,8 +420,8 @@ export function OfflineBanner({ locale }: { locale: Locale }) {
               <Text
                 style={{
                   color: colors.muted,
-                  fontSize: 13,
-                  lineHeight: 20,
+                  fontSize: bannerFont,
+                  lineHeight: bannerLine,
                   fontFamily: fontFamily.regular,
                   ...dir.align,
                 }}

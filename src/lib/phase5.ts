@@ -5,6 +5,7 @@
 // storage policies stay the authority.
 
 import { hasPermAll, ORG_PERMS, type PermRow } from "@/lib/org";
+import { searchArabic } from "@/lib/ux/arabic-search";
 
 export const ENTITY_TYPES = ["student", "teacher", "employee", "guardian", "other"] as const;
 export const RESET_POLICIES = ["never", "yearly", "per_branch", "yearly_per_branch"] as const;
@@ -114,14 +115,15 @@ export function filterSchemes<T extends SchemeListItem>(
   entityType: string,
   activeFilter: string,
 ): T[] {
-  const q = query.trim().toLowerCase();
-  return schemes.filter((s) => {
+  const filtered = schemes.filter((s) => {
     if (entityType !== "all" && s.entity_type !== entityType) return false;
     if (activeFilter === "active" && !s.is_active) return false;
     if (activeFilter === "inactive" && s.is_active) return false;
-    if (!q) return true;
-    return [s.name, s.entity_type, s.prefix].join(" ").toLowerCase().includes(q);
+    return true;
   });
+  return searchArabic(filtered, query, (s) => [s.name, s.entity_type, s.prefix], {
+    emptyQuery: "all",
+  }).map((result) => result.item);
 }
 
 /** Human scope label parts for an identifier_sequences.scope_key. */

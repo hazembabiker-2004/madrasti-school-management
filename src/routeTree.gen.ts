@@ -15,10 +15,15 @@ import { Route as CaptchaRouteImport } from './routes/captcha'
 import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as DeveloperRouteImport } from './routes/developer'
 import { Route as DownloadRouteImport } from './routes/download'
+import { Route as InvitationsRouteImport } from './routes/invitations'
+import { Route as JoinRouteImport } from './routes/join'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as MeRouteImport } from './routes/me'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as SetPasswordRouteImport } from './routes/set-password'
 import { Route as SetupRouteImport } from './routes/setup'
+import { Route as FamilyIndexRouteImport } from './routes/family/index'
+import { Route as FamilyStudentIdRouteImport } from './routes/family/$studentId'
 import { Route as OrgIndexRouteImport } from './routes/org/index'
 import { Route as OrgAcademicsRouteImport } from './routes/org/academics'
 import { Route as OrgAttendanceRouteImport } from './routes/org/attendance'
@@ -41,6 +46,8 @@ import { Route as OrgTimetableRouteImport } from './routes/org/timetable'
 import { Route as OrgUsersRouteImport } from './routes/org/users'
 import { Route as PlatformIndexRouteImport } from './routes/platform/index'
 import { Route as ApiPublicVersionRouteImport } from './routes/api/public/version'
+import { Route as OrgFamilyIndexRouteImport } from './routes/org/family/index'
+import { Route as OrgFamilyStudentIdRouteImport } from './routes/org/family/$studentId'
 import { Route as PlatformOrganizationsIndexRouteImport } from './routes/platform/organizations/index'
 import { Route as PlatformOrganizationsOrgIdRouteImport } from './routes/platform/organizations/$orgId'
 import { Route as PlatformOrganizationsNewRouteImport } from './routes/platform/organizations/new'
@@ -75,9 +82,24 @@ const DownloadRoute = DownloadRouteImport.update({
   path: '/download',
   getParentRoute: () => rootRouteImport,
 } as any)
+const InvitationsRoute = InvitationsRouteImport.update({
+  id: '/invitations',
+  path: '/invitations',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const JoinRoute = JoinRouteImport.update({
+  id: '/join',
+  path: '/join',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MeRoute = MeRouteImport.update({
+  id: '/me',
+  path: '/me',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PrivacyRoute = PrivacyRouteImport.update({
@@ -93,6 +115,16 @@ const SetPasswordRoute = SetPasswordRouteImport.update({
 const SetupRoute = SetupRouteImport.update({
   id: '/setup',
   path: '/setup',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FamilyIndexRoute = FamilyIndexRouteImport.update({
+  id: '/family/',
+  path: '/family/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FamilyStudentIdRoute = FamilyStudentIdRouteImport.update({
+  id: '/family/$studentId',
+  path: '/family/$studentId',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OrgIndexRoute = OrgIndexRouteImport.update({
@@ -205,6 +237,16 @@ const ApiPublicVersionRoute = ApiPublicVersionRouteImport.update({
   path: '/api/public/version',
   getParentRoute: () => rootRouteImport,
 } as any)
+const OrgFamilyIndexRoute = OrgFamilyIndexRouteImport.update({
+  id: '/org/family/',
+  path: '/org/family/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OrgFamilyStudentIdRoute = OrgFamilyStudentIdRouteImport.update({
+  id: '/org/family/$studentId',
+  path: '/org/family/$studentId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PlatformOrganizationsIndexRoute =
   PlatformOrganizationsIndexRouteImport.update({
     id: '/platform/organizations/',
@@ -231,10 +273,14 @@ export interface FileRoutesByFullPath {
   '/dashboard': typeof DashboardRoute
   '/developer': typeof DeveloperRoute
   '/download': typeof DownloadRoute
+  '/invitations': typeof InvitationsRoute
+  '/join': typeof JoinRoute
   '/login': typeof LoginRoute
+  '/me': typeof MeRoute
   '/privacy': typeof PrivacyRoute
   '/set-password': typeof SetPasswordRoute
   '/setup': typeof SetupRoute
+  '/family/$studentId': typeof FamilyStudentIdRoute
   '/org/academics': typeof OrgAcademicsRoute
   '/org/attendance': typeof OrgAttendanceRoute
   '/org/audit': typeof OrgAuditRoute
@@ -254,11 +300,14 @@ export interface FileRoutesByFullPath {
   '/org/subscription': typeof OrgSubscriptionRoute
   '/org/timetable': typeof OrgTimetableRoute
   '/org/users': typeof OrgUsersRoute
+  '/family/': typeof FamilyIndexRoute
   '/org/': typeof OrgIndexRoute
   '/platform/': typeof PlatformIndexRoute
   '/api/public/version': typeof ApiPublicVersionRoute
+  '/org/family/$studentId': typeof OrgFamilyStudentIdRoute
   '/platform/organizations/$orgId': typeof PlatformOrganizationsOrgIdRoute
   '/platform/organizations/new': typeof PlatformOrganizationsNewRoute
+  '/org/family/': typeof OrgFamilyIndexRoute
   '/platform/organizations/': typeof PlatformOrganizationsIndexRoute
 }
 export interface FileRoutesByTo {
@@ -268,10 +317,14 @@ export interface FileRoutesByTo {
   '/dashboard': typeof DashboardRoute
   '/developer': typeof DeveloperRoute
   '/download': typeof DownloadRoute
+  '/invitations': typeof InvitationsRoute
+  '/join': typeof JoinRoute
   '/login': typeof LoginRoute
+  '/me': typeof MeRoute
   '/privacy': typeof PrivacyRoute
   '/set-password': typeof SetPasswordRoute
   '/setup': typeof SetupRoute
+  '/family/$studentId': typeof FamilyStudentIdRoute
   '/org/academics': typeof OrgAcademicsRoute
   '/org/attendance': typeof OrgAttendanceRoute
   '/org/audit': typeof OrgAuditRoute
@@ -291,11 +344,14 @@ export interface FileRoutesByTo {
   '/org/subscription': typeof OrgSubscriptionRoute
   '/org/timetable': typeof OrgTimetableRoute
   '/org/users': typeof OrgUsersRoute
+  '/family': typeof FamilyIndexRoute
   '/org': typeof OrgIndexRoute
   '/platform': typeof PlatformIndexRoute
   '/api/public/version': typeof ApiPublicVersionRoute
+  '/org/family/$studentId': typeof OrgFamilyStudentIdRoute
   '/platform/organizations/$orgId': typeof PlatformOrganizationsOrgIdRoute
   '/platform/organizations/new': typeof PlatformOrganizationsNewRoute
+  '/org/family': typeof OrgFamilyIndexRoute
   '/platform/organizations': typeof PlatformOrganizationsIndexRoute
 }
 export interface FileRoutesById {
@@ -306,10 +362,14 @@ export interface FileRoutesById {
   '/dashboard': typeof DashboardRoute
   '/developer': typeof DeveloperRoute
   '/download': typeof DownloadRoute
+  '/invitations': typeof InvitationsRoute
+  '/join': typeof JoinRoute
   '/login': typeof LoginRoute
+  '/me': typeof MeRoute
   '/privacy': typeof PrivacyRoute
   '/set-password': typeof SetPasswordRoute
   '/setup': typeof SetupRoute
+  '/family/$studentId': typeof FamilyStudentIdRoute
   '/org/academics': typeof OrgAcademicsRoute
   '/org/attendance': typeof OrgAttendanceRoute
   '/org/audit': typeof OrgAuditRoute
@@ -329,11 +389,14 @@ export interface FileRoutesById {
   '/org/subscription': typeof OrgSubscriptionRoute
   '/org/timetable': typeof OrgTimetableRoute
   '/org/users': typeof OrgUsersRoute
+  '/family/': typeof FamilyIndexRoute
   '/org/': typeof OrgIndexRoute
   '/platform/': typeof PlatformIndexRoute
   '/api/public/version': typeof ApiPublicVersionRoute
+  '/org/family/$studentId': typeof OrgFamilyStudentIdRoute
   '/platform/organizations/$orgId': typeof PlatformOrganizationsOrgIdRoute
   '/platform/organizations/new': typeof PlatformOrganizationsNewRoute
+  '/org/family/': typeof OrgFamilyIndexRoute
   '/platform/organizations/': typeof PlatformOrganizationsIndexRoute
 }
 export interface FileRouteTypes {
@@ -345,10 +408,14 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/developer'
     | '/download'
+    | '/invitations'
+    | '/join'
     | '/login'
+    | '/me'
     | '/privacy'
     | '/set-password'
     | '/setup'
+    | '/family/$studentId'
     | '/org/academics'
     | '/org/attendance'
     | '/org/audit'
@@ -368,11 +435,14 @@ export interface FileRouteTypes {
     | '/org/subscription'
     | '/org/timetable'
     | '/org/users'
+    | '/family/'
     | '/org/'
     | '/platform/'
     | '/api/public/version'
+    | '/org/family/$studentId'
     | '/platform/organizations/$orgId'
     | '/platform/organizations/new'
+    | '/org/family/'
     | '/platform/organizations/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -382,10 +452,14 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/developer'
     | '/download'
+    | '/invitations'
+    | '/join'
     | '/login'
+    | '/me'
     | '/privacy'
     | '/set-password'
     | '/setup'
+    | '/family/$studentId'
     | '/org/academics'
     | '/org/attendance'
     | '/org/audit'
@@ -405,11 +479,14 @@ export interface FileRouteTypes {
     | '/org/subscription'
     | '/org/timetable'
     | '/org/users'
+    | '/family'
     | '/org'
     | '/platform'
     | '/api/public/version'
+    | '/org/family/$studentId'
     | '/platform/organizations/$orgId'
     | '/platform/organizations/new'
+    | '/org/family'
     | '/platform/organizations'
   id:
     | '__root__'
@@ -419,10 +496,14 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/developer'
     | '/download'
+    | '/invitations'
+    | '/join'
     | '/login'
+    | '/me'
     | '/privacy'
     | '/set-password'
     | '/setup'
+    | '/family/$studentId'
     | '/org/academics'
     | '/org/attendance'
     | '/org/audit'
@@ -442,11 +523,14 @@ export interface FileRouteTypes {
     | '/org/subscription'
     | '/org/timetable'
     | '/org/users'
+    | '/family/'
     | '/org/'
     | '/platform/'
     | '/api/public/version'
+    | '/org/family/$studentId'
     | '/platform/organizations/$orgId'
     | '/platform/organizations/new'
+    | '/org/family/'
     | '/platform/organizations/'
   fileRoutesById: FileRoutesById
 }
@@ -457,10 +541,14 @@ export interface RootRouteChildren {
   DashboardRoute: typeof DashboardRoute
   DeveloperRoute: typeof DeveloperRoute
   DownloadRoute: typeof DownloadRoute
+  InvitationsRoute: typeof InvitationsRoute
+  JoinRoute: typeof JoinRoute
   LoginRoute: typeof LoginRoute
+  MeRoute: typeof MeRoute
   PrivacyRoute: typeof PrivacyRoute
   SetPasswordRoute: typeof SetPasswordRoute
   SetupRoute: typeof SetupRoute
+  FamilyStudentIdRoute: typeof FamilyStudentIdRoute
   OrgAcademicsRoute: typeof OrgAcademicsRoute
   OrgAttendanceRoute: typeof OrgAttendanceRoute
   OrgAuditRoute: typeof OrgAuditRoute
@@ -480,11 +568,14 @@ export interface RootRouteChildren {
   OrgSubscriptionRoute: typeof OrgSubscriptionRoute
   OrgTimetableRoute: typeof OrgTimetableRoute
   OrgUsersRoute: typeof OrgUsersRoute
+  FamilyIndexRoute: typeof FamilyIndexRoute
   OrgIndexRoute: typeof OrgIndexRoute
   PlatformIndexRoute: typeof PlatformIndexRoute
   ApiPublicVersionRoute: typeof ApiPublicVersionRoute
+  OrgFamilyStudentIdRoute: typeof OrgFamilyStudentIdRoute
   PlatformOrganizationsOrgIdRoute: typeof PlatformOrganizationsOrgIdRoute
   PlatformOrganizationsNewRoute: typeof PlatformOrganizationsNewRoute
+  OrgFamilyIndexRoute: typeof OrgFamilyIndexRoute
   PlatformOrganizationsIndexRoute: typeof PlatformOrganizationsIndexRoute
 }
 
@@ -532,11 +623,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DownloadRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/invitations': {
+      id: '/invitations'
+      path: '/invitations'
+      fullPath: '/invitations'
+      preLoaderRoute: typeof InvitationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/join': {
+      id: '/join'
+      path: '/join'
+      fullPath: '/join'
+      preLoaderRoute: typeof JoinRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/login': {
       id: '/login'
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/me': {
+      id: '/me'
+      path: '/me'
+      fullPath: '/me'
+      preLoaderRoute: typeof MeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/privacy': {
@@ -558,6 +670,20 @@ declare module '@tanstack/react-router' {
       path: '/setup'
       fullPath: '/setup'
       preLoaderRoute: typeof SetupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/family/': {
+      id: '/family/'
+      path: '/family'
+      fullPath: '/family/'
+      preLoaderRoute: typeof FamilyIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/family/$studentId': {
+      id: '/family/$studentId'
+      path: '/family/$studentId'
+      fullPath: '/family/$studentId'
+      preLoaderRoute: typeof FamilyStudentIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/org/': {
@@ -714,6 +840,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicVersionRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/org/family/': {
+      id: '/org/family/'
+      path: '/org/family'
+      fullPath: '/org/family/'
+      preLoaderRoute: typeof OrgFamilyIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/org/family/$studentId': {
+      id: '/org/family/$studentId'
+      path: '/org/family/$studentId'
+      fullPath: '/org/family/$studentId'
+      preLoaderRoute: typeof OrgFamilyStudentIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/platform/organizations/': {
       id: '/platform/organizations/'
       path: '/platform/organizations'
@@ -745,10 +885,14 @@ const rootRouteChildren: RootRouteChildren = {
   DashboardRoute: DashboardRoute,
   DeveloperRoute: DeveloperRoute,
   DownloadRoute: DownloadRoute,
+  InvitationsRoute: InvitationsRoute,
+  JoinRoute: JoinRoute,
   LoginRoute: LoginRoute,
+  MeRoute: MeRoute,
   PrivacyRoute: PrivacyRoute,
   SetPasswordRoute: SetPasswordRoute,
   SetupRoute: SetupRoute,
+  FamilyStudentIdRoute: FamilyStudentIdRoute,
   OrgAcademicsRoute: OrgAcademicsRoute,
   OrgAttendanceRoute: OrgAttendanceRoute,
   OrgAuditRoute: OrgAuditRoute,
@@ -768,11 +912,14 @@ const rootRouteChildren: RootRouteChildren = {
   OrgSubscriptionRoute: OrgSubscriptionRoute,
   OrgTimetableRoute: OrgTimetableRoute,
   OrgUsersRoute: OrgUsersRoute,
+  FamilyIndexRoute: FamilyIndexRoute,
   OrgIndexRoute: OrgIndexRoute,
   PlatformIndexRoute: PlatformIndexRoute,
   ApiPublicVersionRoute: ApiPublicVersionRoute,
+  OrgFamilyStudentIdRoute: OrgFamilyStudentIdRoute,
   PlatformOrganizationsOrgIdRoute: PlatformOrganizationsOrgIdRoute,
   PlatformOrganizationsNewRoute: PlatformOrganizationsNewRoute,
+  OrgFamilyIndexRoute: OrgFamilyIndexRoute,
   PlatformOrganizationsIndexRoute: PlatformOrganizationsIndexRoute,
 }
 export const routeTree = rootRouteImport

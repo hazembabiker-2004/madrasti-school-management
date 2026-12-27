@@ -235,17 +235,14 @@ const calledNames = [...new Set(calls.map((c) => c.name))].sort();
 
 describe("FE <-> RPC contract", () => {
   it("finds a substantial call surface in web + Expo (parser sanity)", () => {
-    // 145 parseable Args blocks (export_advanced_report in 140000,
+    // 156 parseable Args blocks (export_advanced_report in 140000,
     // list_my_invitations + respond_to_invitation in wave324 160000,
-    // plus the four pentest3 durable-authority helpers in
-    // 20261225170000: has_permission_durable,
-    // has_permission_in_department_durable,
-    // permission_authority_expires_at and
-    // role_within_durable_authority); check:sql counts 146
-    // non-trigger functions (one overload-union Args shape this
-    // parser skips).
-    expect(functions.size).toBe(145);
-    expect(tables.size).toBe(60);
+    // the four pentest3 durable-authority helpers in 20261225170000,
+    // plus the eleven family-portal functions in 20261226200000);
+    // check:sql counts 157 non-trigger functions (one overload-union
+    // Args shape this parser skips) and 62 tables.
+    expect(functions.size).toBe(156);
+    expect(tables.size).toBe(62);
     expect(calls.length).toBeGreaterThanOrEqual(80);
     expect(calledNames.length).toBeGreaterThanOrEqual(69);
   });
