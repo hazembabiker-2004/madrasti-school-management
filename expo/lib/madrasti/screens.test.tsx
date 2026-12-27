@@ -249,9 +249,10 @@ describe("every Expo screen renders its first frame", () => {
     const downloadHtml = await render("../../app/download");
     expect(downloadHtml).toContain("تنزيل التطبيق");
     expect(downloadHtml).toContain("تطبيق Apple سيظهر قريباً");
-    // No APK is published yet: the screen must say so, never imply a
-    // download exists on the page it links to.
-    expect(downloadHtml).toContain("حزمة APK لأجهزة أندرويد قيد التجهيز");
+    // One human question, both versions published on the page it
+    // links to — never the stale "in preparation" wording.
+    expect(downloadHtml).toContain("هاتفك قديم أم حديث؟");
+    expect(downloadHtml).not.toContain("قيد التجهيز");
     expect(downloadHtml).toContain("الدخول بالدعوة فقط");
     expect(downloadHtml).toContain("فتح صفحة التنزيل");
     // Sibling links and back are present; the open page does not link to itself.

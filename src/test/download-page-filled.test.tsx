@@ -59,10 +59,13 @@ describe("download page with both variants published", () => {
     // Whole-number sizes keep one decimal: 42.0 MiB, never "42 MiB".
     expect(screen.getByText(/42\.0 MiB/)).toBeInTheDocument();
     expect(screen.getByText(/38\.1 MiB/)).toBeInTheDocument();
-    expect(screen.getAllByText("1.0.0")).toHaveLength(2);
+    expect(screen.getAllByText(/الإصدار 1\.0\.0/)).toHaveLength(2);
     expect(screen.getAllByText("a".repeat(64))).toHaveLength(1);
     expect(screen.getAllByText("c".repeat(64))).toHaveLength(1);
     expect(screen.getAllByText("b".repeat(64))).toHaveLength(2);
-    expect(screen.getByText("بصمة شهادة التوقيع SHA-256")).toBeInTheDocument();
+    expect(screen.getAllByText(/بصمة ختم المطوّر الرقمية/)).toHaveLength(2);
+    // Fingerprints fold inside the verify slip, not a table.
+    expect(container.querySelectorAll("details")).toHaveLength(2);
+    expect(container.querySelector("table")).toBeNull();
   });
 });

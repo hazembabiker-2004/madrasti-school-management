@@ -131,19 +131,20 @@ export function WelcomeFlow({ onDone }: { onDone: () => void }) {
       aria-modal="true"
       aria-label={t("welcome.label")}
       data-testid="welcome-flow"
-      className="fixed inset-0 z-40 flex items-center justify-center bg-background px-4 py-8 print:hidden"
+      data-page={index + 1}
+      className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-background px-4 py-8 print:hidden"
       onKeyDown={(event) => {
         if (event.key === "Escape") finish();
         else if (event.key === "Tab" && dialogRef.current)
           trapTabWithin(event.nativeEvent, dialogRef.current);
       }}
     >
-      <section className="notebook-surface ledger-margin w-full max-w-lg px-6 py-8 sm:px-10">
+      <section className="notebook-surface ruled-paper ledger-margin w-full max-w-lg px-6 py-8 sm:px-10">
         <div className="flex items-end justify-center gap-4" aria-hidden>
           <DaftarMascot pose={page.pose} className="size-28 sm:size-32" />
           <RegisterRows rows={page.rows} />
         </div>
-        <p className="mt-6 text-center text-sm text-muted-foreground">
+        <p className="mt-6 text-center text-base text-muted-foreground">
           <MosaicName name={t("welcome.brand")} />
         </p>
         <h1
@@ -153,7 +154,7 @@ export function WelcomeFlow({ onDone }: { onDone: () => void }) {
         >
           {t(page.titleKey)}
         </h1>
-        <p className="mx-auto mt-3 max-w-md text-center leading-7 text-muted-foreground">
+        <p className="mx-auto mt-3 max-w-md text-center text-lg leading-9 text-foreground/85">
           {t(page.bodyKey)}
         </p>
 
@@ -212,7 +213,15 @@ export function WelcomeFlow({ onDone }: { onDone: () => void }) {
  * agree; `enabled` keeps credential routes (set-password, captcha)
  * free of the overlay without marking it seen.
  */
-export function FirstRunWelcome({ enabled = true }: { enabled?: boolean }) {
+export function FirstRunWelcome({
+  enabled = true,
+  force = false,
+}: {
+  enabled?: boolean;
+  /** `?welcome=1` replay: visible and testable even after seen, and
+      never hidden behind a connection-error state underneath. */
+  force?: boolean;
+}) {
   const [dismissed, setDismissed] = useState(false);
   // Storage is client-only: the server snapshot says "seen" so SSR
   // and hydration agree, then the real flag decides after mount.
@@ -221,6 +230,6 @@ export function FirstRunWelcome({ enabled = true }: { enabled?: boolean }) {
     hasSeenWelcome,
     () => true,
   );
-  if (seen || dismissed || !enabled) return null;
+  if ((seen && !force) || dismissed || !enabled) return null;
   return <WelcomeFlow onDone={() => setDismissed(true)} />;
 }

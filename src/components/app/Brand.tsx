@@ -48,8 +48,8 @@ export function Brand({
     <div className={cn("flex min-w-0 items-center gap-3", className)}>
       <BrandMark />
       <div className={cn("min-w-0", hideTextOnTablet && "md:max-lg:hidden")}>
-        <div className="truncate text-base font-bold leading-tight">{t("common.appName")}</div>
-        <div className="truncate text-xs opacity-70">{subtitle ?? t("common.tagline")}</div>
+        <div className="truncate text-lg font-bold leading-tight">{t("common.appName")}</div>
+        <div className="truncate text-sm opacity-85">{subtitle ?? t("common.tagline")}</div>
       </div>
     </div>
   );

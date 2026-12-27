@@ -77,8 +77,9 @@ describe("public pages render in Arabic, signed out", () => {
     expect(screen.getByRole("heading", { level: 1, name: "تنزيل مدرستي" })).toBeInTheDocument();
     // Both variants (lite/modern) are published, in one choice table.
     expect(screen.queryByText("قيد التجهيز")).toBeNull();
-    expect(screen.getByText("مدرستي — للهواتف الخفيفة")).toBeInTheDocument();
-    expect(screen.getByText("مدرستي — للهواتف الحديثة")).toBeInTheDocument();
+    expect(screen.getByText("مدرستي — نسخة الهاتف القديم الخفيفة")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "هاتفك قديم أم حديث؟" })).toBeInTheDocument();
+    expect(screen.getByText("مدرستي — نسخة الهاتف الحديث الكاملة")).toBeInTheDocument();
     expect(screen.getByText(/قد تبدو النسخة الخفيفة أكبر حجماً/)).toBeInTheDocument();
     expect(screen.getByText(/حول الهاتف/)).toBeInTheDocument();
     expect(screen.getByText(/قد يكون مزيفاً/)).toBeInTheDocument();
@@ -91,14 +92,15 @@ describe("public pages render in Arabic, signed out", () => {
     expect(screen.getByText(/Play Protect/)).toBeInTheDocument();
     expect(screen.getByText(/Android 8.0 فأحدث/)).toBeInTheDocument();
     expect(screen.getByText(/Android 11 فأحدث/)).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "التثبيت من المتصفح (PWA)" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "التثبيت من المتصفح دون ملف" })).toBeInTheDocument();
     expect(screen.getByText(/إضافة إلى الشاشة الرئيسية/)).toBeInTheDocument();
     expect(screen.getByText(/تطبيق Apple سيظهر قريباً/)).toBeInTheDocument();
     expect(screen.getByText("قريباً")).toBeInTheDocument();
     expect(screen.getByText(/الدخول بالدعوة فقط/)).toBeInTheDocument();
     // Real downloads only: دفتر streaming buttons for both measured
     // APKs, each with its native direct link beside it, no IPA.
-    expect(screen.getAllByRole("button", { name: /تنزيل APK/ })).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "نزّل نسخة الهاتف القديم" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "نزّل نسخة الهاتف الحديث" })).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: /رابط مباشر/ })).toHaveLength(2);
     expect(container.querySelectorAll("a[download]")).toHaveLength(2);
     expect(container.innerHTML).toMatch(/madrasti-lite-1\.2\.0\.apk/);
@@ -185,9 +187,17 @@ describe("public pages render in Arabic, signed out", () => {
     // Both variants are published: no preparation badge, two دفتر
     // download buttons each with a native direct link beside it.
     expect(screen.queryByText("In preparation")).toBeNull();
-    expect(screen.getByText("Madrasti Lite (older phones)")).toBeInTheDocument();
-    expect(screen.getByText("Madrasti (modern phones)")).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: /Download the Android APK/ })).toHaveLength(2);
+    expect(screen.getByText("Madrasti — light version for old phones")).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Is your phone old or modern?" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Madrasti — full version for modern phones")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Download the old-phone version" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Download the modern-phone version" }),
+    ).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: /Direct link/ })).toHaveLength(2);
     expect(container.querySelectorAll("a[download]")).toHaveLength(2);
     expect(container.innerHTML).toMatch(/madrasti-lite-1\.2\.0\.apk/);

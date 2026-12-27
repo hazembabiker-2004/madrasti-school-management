@@ -97,3 +97,22 @@ export function shouldBlockForConfig(
   if (hasBuildConfig || settled) return false;
   return !UNGATED_PATHS.has(pathname);
 }
+
+/* ------------------------------------------------------------------ */
+/* Connection gate: one honest decision for the root. Public pages    */
+/* always render (they need no connection); gated pages wait briefly  */
+/* while checking, show the full دفتر connection-error page when the  */
+/* connection is unavailable, and render normally once ready.         */
+/* ------------------------------------------------------------------ */
+
+export type ConnectionStatus = "checking" | "ready" | "unavailable";
+export type ConnectionGate = "render" | "checking" | "connection-error";
+
+export function isPublicPath(pathname: string): boolean {
+  return UNGATED_PATHS.has(pathname);
+}
+
+export function connectionGate(pathname: string, status: ConnectionStatus): ConnectionGate {
+  if (isPublicPath(pathname) || status === "ready") return "render";
+  return status === "checking" ? "checking" : "connection-error";
+}

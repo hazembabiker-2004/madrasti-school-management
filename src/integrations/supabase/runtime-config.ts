@@ -7,11 +7,12 @@ import {
 /**
  * Client-side resolution of the public Supabase config.
  *
- * Order: build-time VITE_* values (normal path), then the runtime
- * config fetched from /api/public/config and cached in localStorage
- * (so later offline boots work), then — on the server only — the
- * process environment. The root component awaits ensureSupabaseConfig()
- * before rendering gated routes when build-time config is absent, so
+ * Order: build-time VITE_* values (normal path, validated by the same
+ * guards as every other source), then the runtime config fetched from
+ * /api/public/config and cached in localStorage (so later offline
+ * boots work), then — on the server only — the process environment.
+ * The root component awaits ensureSupabaseConfig() before rendering
+ * gated routes when build-time config is absent or invalid, so
  * the lazy supabase Proxy never creates a client before the runtime
  * config has had its chance to arrive.
  */
@@ -21,10 +22,16 @@ let runtimeConfig: PublicSupabaseConfig | null = null;
 let ensurePromise: Promise<boolean> | null = null;
 
 export function buildSupabaseConfig(): PublicSupabaseConfig | null {
-  const url = import.meta.env["VITE_SUPABASE_URL"] as string | undefined;
-  const key = import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"] as string | undefined;
+  const url = (import.meta.env["VITE_SUPABASE_URL"] as string | undefined)?.trim();
+  const key = (import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"] as string | undefined)?.trim();
   if (!url || !key) return null;
-  return { url, key };
+  // Present is not valid: a build-time value that fails the public-key
+  // or project guards (non-publishable key, wrong project, localhost
+  // in production) must not mark the connection ready and open a
+  // sign-in form that can only fail. Validating here makes an invalid
+  // build config fall through to the runtime fetch below — and, when
+  // that also fails, to the honest connection-error page.
+  return parsePublicConfig({ url, key }, import.meta.env.PROD);
 }
 
 export function hasBuildSupabaseConfig(): boolean {
