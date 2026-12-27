@@ -39,6 +39,27 @@ export const en = {
     actionError: "Could not complete — try again",
     receivedBy: "Received by",
   },
+  downloadSheet: {
+    receiving: "Daftar is receiving the pages of {{name}}, sheet by sheet…",
+    preparing: "Daftar is preparing the sheet for {{name}}…",
+    receivedOf: "{{received}} of {{total}} MiB received",
+    receivedOnly: "{{received}} MiB received so far",
+    percent: "{{percent}}%",
+    keepOpen:
+      "Stay on this page until Daftar stamps it done; for a background download, use the direct link instead.",
+    done: "Download complete — Daftar stamped it",
+    doneHint: "Find the file in your device downloads, then open it to install.",
+    exportDone: "Export complete — Daftar stamped it",
+    exportDoneHint: "Find the file in your device downloads.",
+    failed: "The download stopped before it finished; no partial file was saved.",
+    failedHint:
+      "Check your connection and try again, or use the direct link so the browser downloads in the background.",
+    cancelled: "You stopped the download; nothing was saved.",
+    cancel: "Stop download",
+    retry: "Try again",
+    directLink: "Direct link (browser background download)",
+    withDaftar: "Download with Daftar",
+  },
   offline: {
     online: "Online",
     offline: "Offline",

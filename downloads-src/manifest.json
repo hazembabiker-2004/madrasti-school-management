@@ -4,94 +4,89 @@
   "downloads": [
     {
       "variant": "lite",
-      "file": "madrasti-lite-1.1.0.apk",
-      "sizeBytes": 57798083,
-      "sha256": "c05e1d4bc3d56bd03f17e5f31c8f10c79c116cda812f1fec72070f217e26654e",
-      "gzipBytes": 25135581,
+      "file": "madrasti-lite-1.2.0.apk",
+      "sizeBytes": 55514570,
+      "sha256": "e9d61baa01d97e4cc705b662c5e8bbf3fa98128073b2ab8f0dae6f448871f4b8",
+      "gzipBytes": 23930784,
       "parts": [
         {
           "path": "lite/part-000.b64",
           "chars": 4000000,
-          "sha256": "af524ff6ba5039cbafbc2cad060b19c7ebec1cc6a351888d930b5f8ed7562cca"
+          "sha256": "f21743b615f701a597dcf9052462ab80957d297e2d1ea81f1529c4ed0cbbb433"
         },
         {
           "path": "lite/part-001.b64",
           "chars": 4000000,
-          "sha256": "3d174f606b9256f8df36c2f0b5cff79943f030c4dce7bf87c7f95ce83b194d00"
+          "sha256": "e887c418e0bdc40c6c2205156fe0b47246e37eb2e7cc48941180bfaa69f890ba"
         },
         {
           "path": "lite/part-002.b64",
           "chars": 4000000,
-          "sha256": "85effb95acf908e8199c807c3928f6bffc86adcfc2c9557d531cfa1c7979da16"
+          "sha256": "a328fb1ed46a0b0e94b103fc267e65be66b407fdee658cd55d460f100a06eecf"
         },
         {
           "path": "lite/part-003.b64",
           "chars": 4000000,
-          "sha256": "1ec16345bff90e34891325c29957a487ae8d39c02f67a9eb0997938944d7928a"
+          "sha256": "981c394aa22bd8ffce9ea9fa48bb903d63119f4a2052084e6c31ee802842da38"
         },
         {
           "path": "lite/part-004.b64",
           "chars": 4000000,
-          "sha256": "b418330f5438e4976a8f7a6fbfdb937f6e897e249ad9d911030ff64295a83d52"
+          "sha256": "f69ce9da70b611afb1f13f190ef2d49d1395246b620137ee1da0efbdb4c1b14b"
         },
         {
           "path": "lite/part-005.b64",
           "chars": 4000000,
-          "sha256": "fa67e215d688dd095647c22b1d58242db6833cd0ae5322d5b2fbf49b8f06b1ea"
+          "sha256": "e785ee5ed822511abba3f76e7ee293eac30599f6a5656b348f3f2ec868d77d13"
         },
         {
           "path": "lite/part-006.b64",
           "chars": 4000000,
-          "sha256": "5bdb8b5f6c68ac101068be482be43c416520fe63c6a12714d9851850676c3129"
+          "sha256": "169aca3cbe3fab1928b56cb942efa4f0efe70ac992cfdedd92ec9629b05a7665"
         },
         {
           "path": "lite/part-007.b64",
-          "chars": 4000000,
-          "sha256": "64d79000868b6752aea931d512939082959d492cff6f23ce65c8467369fbd2fd"
-        },
-        {
-          "path": "lite/part-008.b64",
-          "chars": 1514108,
-          "sha256": "cf67154392b4d2dc1eccb840c63b3a7f8aa85fbf1449261ef506f5a697a3b98a"
+          "chars": 3907712,
+          "sha256": "a0022b65c1c2519002632330078f256637939ffb1e03f057c095ad66c75b2eef"
         }
       ]
     },
     {
       "variant": "modern",
-      "file": "madrasti-modern-1.1.0.apk",
-      "sizeBytes": 44327310,
-      "sha256": "7a375798331f48ed19c4f6c9f45dd55f711802dd127d63785831d1885fa9f82e",
-      "gzipBytes": 17133041,
+      "file": "madrasti-modern-1.2.0.apk",
+      "sizeBytes": 42666562,
+      "sha256": "82d0e4c0ba5cc16b203db07c8134225bb7f1211d6eed0e54c3b740026129fb70",
+      "gzipBytes": 16385847,
       "parts": [
         {
           "path": "modern/part-000.b64",
           "chars": 4000000,
-          "sha256": "e2062af946920ef6c13c30d673e19c191e689867b4d5f8e7d0c37445db878962"
+          "sha256": "b7db319543b72dad73cf68ee0d76d3d94d5493fc22e86ac3181226f57a5b090f"
         },
         {
           "path": "modern/part-001.b64",
           "chars": 4000000,
-          "sha256": "a56f2432f82b37f122870f7a722caebdc3acb7494e3e0f8dd6a4d75cdef9f1b9"
+          "sha256": "56ec3f8ffb81c9e5a9ca35274018db0f198d5f394b256f86af4d88c850163691"
         },
         {
           "path": "modern/part-002.b64",
           "chars": 4000000,
-          "sha256": "25cedaec3c34609885a089b567fcacf79a15843c97c96d857b188e9e70d7608b"
+          "sha256": "5e3d47514361042f4c2531b89f424deb0d2d1bf3ec240993c1b7b871259f7adc"
         },
         {
           "path": "modern/part-003.b64",
           "chars": 4000000,
-          "sha256": "21f864c2a842e2dbf0206d9bdf9e949d41796e49af28bfad51702dabcd7cc79f"
+          "sha256": "8f165a4ddfcf6b1b6305bd7a1aa0a84440a2ec4942f7892a4aaa89065e5ed454"
         },
         {
           "path": "modern/part-004.b64",
           "chars": 4000000,
-          "sha256": "7bbb0ae348280e3f00999b1bb2a6da54d806b60ed59078071cd00af1125a90e6"
+          "sha256": "cffb784f3e4194fafdba44e6d8ccd51b3a84767cf46d7dbcdabbe46d2c3d33c9"
         },
         {
           "path": "modern/part-005.b64",
-          "chars": 2844056,
-          "sha256": "37eaeaaabc31f8e4fcaed40659ce698e5082db9fcec34f453cdaf336e1275cff"
+          "chars": 1847796,
+          "sha256": "525cb0c37e97049c6fdf53c00d34a8872d645e3e776696e6f3e0783e9543f29b"
         }
       ]
     }

@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { ChartNoAxesColumn, Download } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { DownloadSheet } from "@/components/app/DownloadProgress";
 import { PrintButton, PrintFooter, PrintHeader } from "@/components/app/print";
 import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
 import { RequireOrg } from "@/components/org/RequireOrg";
@@ -21,6 +22,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { downloadProgressView } from "@/lib/download-progress";
 import { errorKey } from "@/lib/errors";
 import {
   assertCompleteReportExport,
@@ -85,7 +87,16 @@ function Reports({ orgId, orgName }: { orgId: string; orgName: string }) {
   const [branchId, setBranchId] = useState("");
 
   const [exporting, setExporting] = useState(false);
+  const [exportDone, setExportDone] = useState(false);
   const [exportError, setExportError] = useState<unknown>(null);
+
+  // دفتر's stamp rests a few seconds after a real export, then the
+  // sheet leaves; it never lingers as if work were still running.
+  useEffect(() => {
+    if (!exportDone) return;
+    const timer = setTimeout(() => setExportDone(false), 5000);
+    return () => clearTimeout(timer);
+  }, [exportDone]);
 
   const rangeProblem = validateReportRange(from, to);
   const canKind = perms.can(REPORT_PERMS[kind]);
@@ -131,6 +142,7 @@ function Reports({ orgId, orgName }: { orgId: string; orgName: string }) {
     const view = report.data;
     if (!canExport || !canKind || rangeProblem || !view) return;
     setExporting(true);
+    setExportDone(false);
     setExportError(null);
     try {
       // Rows come from the server export path, which enforces
@@ -141,6 +153,7 @@ function Reports({ orgId, orgName }: { orgId: string; orgName: string }) {
       assertCompleteReportExport(view, exported, { kind, from, to });
       const headers = new Map(columns.map((c) => [c, t(`reports.columns.${c}`)]));
       downloadCsv(`madrasti-${kind}-${from}-${to}.csv`, reportCsv(exported.rows, columns, headers));
+      setExportDone(true);
     } catch (error) {
       setExportError(error);
     } finally {
@@ -212,6 +225,15 @@ function Reports({ orgId, orgName }: { orgId: string; orgName: string }) {
           </div>
         </div>
       </div>
+
+      {exporting || exportDone ? (
+        <DownloadSheet
+          kind="export"
+          name={t(`reports.kinds.${kind}`)}
+          view={downloadProgressView(exportDone ? "done" : "downloading", 0, null)}
+          className="max-w-md"
+        />
+      ) : null}
 
       {exportError ? (
         <Alert className="print:hidden">

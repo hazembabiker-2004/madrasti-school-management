@@ -2,7 +2,7 @@
   "expo": {
     "name": "مدرستي | Madrasti",
     "slug": "madrasti",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -33,7 +33,6 @@
       "expo-asset",
       "expo-status-bar",
       "expo-web-browser",
-      "expo-image",
       "expo-font",
       "expo-secure-store",
       "./plugins/with-madrasti-hardening",
@@ -108,7 +107,7 @@
           "category": ["BROWSABLE", "DEFAULT"]
         }
       ],
-      "versionCode": 2
+      "versionCode": 3
     },
     "backgroundColor": "#f6f1e7",
     "runtimeVersion": {
