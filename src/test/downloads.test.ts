@@ -26,12 +26,12 @@ describe("ANDROID_DOWNLOADS", () => {
     ]);
   });
 
-  it("is fully published from the measured 1.0.0 build, both variants together", () => {
+  it("is fully published from the measured 1.1.0 build, both variants together", () => {
     for (const download of ANDROID_DOWNLOADS) {
       expect(download.url).toBe(
-        `https://madrasti-azure.vercel.app/downloads/madrasti-${download.variant}-1.0.0.apk`,
+        `https://madrasti-azure.vercel.app/downloads/madrasti-${download.variant}-1.1.0.apk`,
       );
-      expect(download.version).toBe("1.0.0");
+      expect(download.version).toBe("1.1.0");
       expect(isValidAndroidDownload(download)).toBe(true);
       expect(isPublishedDownload(download)).toBe(true);
     }

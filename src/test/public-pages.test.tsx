@@ -94,8 +94,8 @@ describe("public pages render in Arabic, signed out", () => {
     // Real downloads only: both measured APK links, no IPA anywhere.
     expect(screen.getAllByRole("link", { name: /تنزيل APK/ })).toHaveLength(2);
     expect(container.querySelectorAll("a[download]")).toHaveLength(2);
-    expect(container.innerHTML).toMatch(/madrasti-lite-1\.0\.0\.apk/);
-    expect(container.innerHTML).toMatch(/madrasti-modern-1\.0\.0\.apk/);
+    expect(container.innerHTML).toMatch(/madrasti-lite-1\.1\.0\.apk/);
+    expect(container.innerHTML).toMatch(/madrasti-modern-1\.1\.0\.apk/);
     expect(container.innerHTML).not.toMatch(/\.ipa/i);
   });
 
@@ -181,8 +181,8 @@ describe("public pages render in Arabic, signed out", () => {
     expect(screen.getByText("Madrasti (modern phones)")).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: /Download the Android APK/ })).toHaveLength(2);
     expect(container.querySelectorAll("a[download]")).toHaveLength(2);
-    expect(container.innerHTML).toMatch(/madrasti-lite-1\.0\.0\.apk/);
-    expect(container.innerHTML).toMatch(/madrasti-modern-1\.0\.0\.apk/);
+    expect(container.innerHTML).toMatch(/madrasti-lite-1\.1\.0\.apk/);
+    expect(container.innerHTML).toMatch(/madrasti-modern-1\.1\.0\.apk/);
     expect(container.innerHTML).not.toMatch(/\.ipa/i);
     expect(
       screen.getByRole("heading", { name: "Install steps once published" }),
@@ -202,16 +202,16 @@ describe("public locale keys mirror between Arabic and English", () => {
     }
   });
 
-  it("both Android variants are published from the verified 1.0.0 build", () => {
+  it("both Android variants are published from the verified 1.1.0 build", () => {
     expect(ANDROID_DOWNLOADS.map((d) => d.variant)).toEqual(["lite", "modern"]);
     for (const download of ANDROID_DOWNLOADS) {
       expect(download.url).toBe(
-        `https://madrasti-azure.vercel.app/downloads/madrasti-${download.variant}-1.0.0.apk`,
+        `https://madrasti-azure.vercel.app/downloads/madrasti-${download.variant}-1.1.0.apk`,
       );
       expect(download.sizeMiB).not.toBeNull();
       expect(download.sha256).toMatch(/^[0-9a-f]{64}$/);
       expect(download.signingCertSha256).toMatch(/^[0-9a-f]{64}$/);
-      expect(download.version).toBe("1.0.0");
+      expect(download.version).toBe("1.1.0");
     }
   });
 });
