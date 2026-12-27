@@ -8,7 +8,7 @@ import { LoadingState } from "@/components/app/states";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
-import { destinationFor } from "@/lib/auth-flow";
+import { destinationFor, isSupabaseConfigError } from "@/lib/auth-flow";
 import { parseCtx, type Ctx } from "@/lib/session";
 
 export const Route = createFileRoute("/")({
@@ -45,8 +45,19 @@ function Index() {
         // on arrival (it still background-refreshes when stale).
         if (ctx) queryClient.setQueryData(["ctx"], ctx);
         if (!cancelled) await navigate({ to: destinationFor(true, ctx), replace: true });
-      } catch {
-        if (!cancelled) setConfigError(true);
+      } catch (error) {
+        if (cancelled) return;
+        // Only a genuine configuration failure (missing environment, a
+        // non-publishable key, a project-guard rejection) earns the
+        // "connection settings are incomplete" alert. A transient
+        // network/session failure is not a configuration problem:
+        // send the visitor to /login, which handles the retry there,
+        // instead of raising a false alert.
+        if (isSupabaseConfigError(error)) {
+          setConfigError(true);
+        } else {
+          await navigate({ to: "/login", replace: true });
+        }
       }
     })();
     return () => {

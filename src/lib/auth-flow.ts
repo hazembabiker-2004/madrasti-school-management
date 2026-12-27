@@ -23,6 +23,33 @@ export function destinationFor(
   return "/dashboard";
 }
 
+/**
+ * True only for a genuine Supabase configuration failure thrown while
+ * constructing the public client: missing environment variables, a key
+ * that is not publishable/anon (assertPublicSupabaseKey in
+ * integrations/supabase/client.ts), or a project-guard rejection
+ * (integrations/supabase/project-guard.ts). Those need the platform
+ * administrator, so the entry route shows the configuration alert.
+ * Everything else — a transient network failure, an expired or
+ * unrefreshable session, a storage hiccup — is not a configuration
+ * problem and must never raise that alert; the entry route sends the
+ * visitor to /login, which handles the retry. Matching is deliberately
+ * limited to the exact configuration messages those guards throw, so a
+ * backend or network error that merely mentions Supabase stays transient.
+ */
+const SUPABASE_CONFIG_ERROR =
+  /Missing Supabase environment variable|not the anon key was configured for a public client|not a publishable \(sb_publishable_|secret Supabase key \(sb_secret_.*\) was configured for a public client|Supabase URL is not a valid URL|Supabase URL points at a local host in a production build|Supabase URL points at project|Supabase URL must use https for the hosted project/i;
+
+export function isSupabaseConfigError(error: unknown): boolean {
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof (error as { message?: unknown } | null)?.message === "string"
+        ? ((error as { message: string }).message as string)
+        : "";
+  return SUPABASE_CONFIG_ERROR.test(message);
+}
+
 export type LoginErrors = { email?: "invalidEmail"; password?: "shortPassword" };
 
 export function validateLogin(email: string, password: string): LoginErrors {

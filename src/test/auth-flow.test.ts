@@ -11,6 +11,7 @@ import {
   createSessionIdentityTracker,
   destinationFor,
   isAlreadyClaimed,
+  isSupabaseConfigError,
   mayAcceptInvitations,
   MIN_PASSWORD_LENGTH,
   sessionIdentityChanged,
@@ -28,6 +29,41 @@ describe("destinationFor", () => {
     expect(destinationFor(true, { needs_setup: true })).toBe("/setup");
     expect(destinationFor(true, { needs_setup: false })).toBe("/dashboard");
     expect(destinationFor(true, null)).toBe("/dashboard");
+  });
+});
+
+describe("isSupabaseConfigError", () => {
+  it("recognises genuine configuration failures from the client guards", () => {
+    for (const message of [
+      "Missing Supabase environment variable(s): SUPABASE_URL. Set them in the environment configuration.",
+      "A legacy Supabase JWT key that is not the anon key was configured for a public client.",
+      "The Supabase key configured for a public client is not a publishable (sb_publishable_…) or legacy anon key. Refusing to start; fix the Supabase environment configuration.",
+      "A secret Supabase key (sb_secret_…) was configured for a public client. Use the publishable key in browser/mobile builds; secret keys are server-only.",
+      "Supabase URL is not a valid URL. Check the Supabase environment configuration.",
+      'Supabase URL points at project "aaaaaaaaaaaaaaaaaaaa", expected "lprrpexfdfpfegyqnjny". Refusing to start against the wrong project; fix the Supabase environment configuration.',
+      "Supabase URL points at a local host in a production build. Refusing to start; fix the Supabase environment configuration.",
+      "Supabase URL must use https for the hosted project.",
+    ]) {
+      expect(isSupabaseConfigError(new Error(message)), message).toBe(true);
+      expect(isSupabaseConfigError({ message }), message).toBe(true);
+    }
+  });
+
+  it("treats transient network and session failures as not configuration", () => {
+    for (const error of [
+      new Error("Failed to fetch"),
+      new TypeError("Network request failed"),
+      new Error("AuthRetryableFetchError: fetch failed"),
+      { message: "Invalid Refresh Token: Refresh Token Not Found" },
+      { message: "JWT expired" },
+      new Error("The operation was aborted due to timeout"),
+      null,
+      undefined,
+      "Failed to fetch",
+      {},
+    ]) {
+      expect(isSupabaseConfigError(error)).toBe(false);
+    }
   });
 });
 
