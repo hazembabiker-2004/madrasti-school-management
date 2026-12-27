@@ -151,7 +151,8 @@ describe("wiring: opening, loading, sync, welcome", () => {
     const ui = source("components/madrasti/ui.tsx");
     expect(ui).toContain("<MosaicLoading");
     expect(ui).not.toContain("ActivityIndicator");
-    expect(ui).toContain("disabled={disabled || busy}");
+    expect(ui).toContain("actionAcceptsTap(effective)");
+    expect(ui).toContain("disabled={blocked}");
   });
 
   test("sync banner shows counted mosaic progress and one retry at a time", () => {

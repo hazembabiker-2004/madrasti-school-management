@@ -88,8 +88,17 @@ function Fees({ orgId, orgName }: { orgId: string; orgName: string }) {
   const years = useQuery(yearsOptions(orgId));
   const effectiveYear =
     yearId || years.data?.find((y) => y.is_current)?.id || years.data?.[0]?.id || "";
-  const summary = useQuery(financeSummaryOptions(orgId, effectiveYear));
-  const invoices = useQuery(invoicesOptions(orgId, effectiveYear));
+  // No year yet (years still loading, or none exist): firing with
+  // year='' paid two doomed requests on every cold open, then the
+  // real pair again once years landed.
+  const summary = useQuery({
+    ...financeSummaryOptions(orgId, effectiveYear),
+    enabled: Boolean(effectiveYear),
+  });
+  const invoices = useQuery({
+    ...invoicesOptions(orgId, effectiveYear),
+    enabled: Boolean(effectiveYear),
+  });
   const installments = useQuery(installmentsOptions(orgId));
   const payments = useQuery(paymentsOptions(orgId));
   const feeItems = useQuery(feeItemsOptions(orgId));
@@ -141,8 +150,9 @@ function Fees({ orgId, orgName }: { orgId: string; orgName: string }) {
 
   const dependencies = [
     years,
-    summary,
-    invoices,
+    // Disabled year queries (no academic year exists) are settled,
+    // not pending forever: the page shows its honest empty state.
+    ...(effectiveYear ? [summary, invoices] : []),
     installments,
     payments,
     feeItems,

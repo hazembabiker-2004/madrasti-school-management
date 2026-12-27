@@ -32,6 +32,11 @@ export const ar = {
     sidebarDescription: "يعرض الشريط الجانبي على الجوال.",
     toggleSidebar: "تبديل الشريط الجانبي",
     signature: "التوقيع",
+    refreshingSaved: "تُعرض نسخة محفوظة من {{time}} وتُحدَّث الآن في الخلفية…",
+    savedAt: "بيانات محفوظة من {{time}}",
+    actionWorking: "جارٍ التنفيذ…",
+    actionSuccess: "تم بنجاح",
+    actionError: "تعذّر التنفيذ — حاول مرة أخرى",
     receivedBy: "استلم المبلغ",
   },
   offline: {
@@ -60,6 +65,9 @@ export const ar = {
       "لم تُحذف. صدّرها للمراجعة أو احذفها صراحة؛ لن تُرسل تلقائياً ولن تختفي عند تبديل المؤسسة.",
     exportCorrupt: "تصدير التالف",
     deleteCorrupt: "حذف التالف",
+    queueLabel: "بطاقات بانتظار الإرسال",
+    queueStamped: "خُتم {{done}} من {{total}}",
+    queueMore: "+{{count}} أخرى بانتظار دورها",
     signOutPending:
       "لديك {{count}} عمل غير مرسل على هذا الجهاز. تسجيل الخروج سيحذفه نهائياً. هل تريد الخروج رغم ذلك؟",
   },

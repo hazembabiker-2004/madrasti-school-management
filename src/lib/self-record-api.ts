@@ -18,6 +18,7 @@ import {
   type TodayAttendance,
   type TodayLesson,
 } from "@/lib/self-record";
+import { offlineRead, peekOfflineCache, READ_TTL_MS } from "@/lib/offline";
 import { unwrap } from "@/lib/session";
 
 // Reads for «لي/أبنائي» through the existing tables only, always
@@ -62,59 +63,70 @@ async function rows<T>(
  * children when the member's permissions let those rows be read.
  */
 export function selfIdentityOptions(orgId: string, membershipId: string) {
+  const saved = orgId
+    ? peekOfflineCache<SelfIdentity>(orgId, `self-identity:${membershipId}`, READ_TTL_MS.identity)
+    : undefined;
   return queryOptions({
     queryKey: ["org", orgId, "self", "identity", membershipId],
-    queryFn: async (): Promise<SelfIdentity> => {
-      const { data, error } = await supabase
-        .from("organization_memberships")
-        .select("person_id")
-        .eq("organization_id", orgId)
-        .eq("id", membershipId)
-        .maybeSingle();
-      if (error) throw error;
-      const personId = data?.person_id ?? null;
-      if (!personId) {
+    // Cached on-device (ids only, user+org keyed, purged on sign-out)
+    // and seeded instantly on reopen while it refreshes behind.
+    ...(saved
+      ? // placeholder, not initialData: painting the saved copy
+        // must not write the cache (and wake subscribers) mid-render.
+        { placeholderData: saved.data }
+      : {}),
+    queryFn: (): Promise<SelfIdentity> =>
+      offlineRead(orgId, `self-identity:${membershipId}`, READ_TTL_MS.identity, async () => {
+        const { data, error } = await supabase
+          .from("organization_memberships")
+          .select("person_id")
+          .eq("organization_id", orgId)
+          .eq("id", membershipId)
+          .maybeSingle();
+        if (error) throw error;
+        const personId = data?.person_id ?? null;
+        if (!personId) {
+          return {
+            personId: null,
+            studentId: null,
+            guardianId: null,
+            staffId: null,
+            childStudentIds: [],
+          };
+        }
+        const [students, guardians, staff] = await Promise.all([
+          rows<StudentRow>("students", "id,person_id,branch_id,status", orgId, (q) =>
+            q.eq("person_id", personId),
+          ),
+          rows<GuardianRow>("guardians", "id,person_id,status", orgId, (q) =>
+            q.eq("person_id", personId),
+          ),
+          rows<StaffRow>("staff_members", "id,person_id,staff_type,status", orgId, (q) =>
+            q.eq("person_id", personId),
+          ),
+        ]);
+        const guardian = guardians.find((g) => g.status === "active") ?? guardians[0] ?? null;
+        let childStudentIds: string[] = [];
+        if (guardian) {
+          // Explicit .from: the FE↔table contract test reads the nearest
+          // preceding table, and guardian_id only exists on this one.
+          const links = unwrap(
+            await db
+              .from("student_guardians")
+              .select("student_id,guardian_id,relationship")
+              .eq("organization_id", orgId)
+              .eq("guardian_id", guardian.id),
+          ) as LinkRow[];
+          childStudentIds = [...new Set(links.map((l) => l.student_id))];
+        }
         return {
-          personId: null,
-          studentId: null,
-          guardianId: null,
-          staffId: null,
-          childStudentIds: [],
+          personId,
+          studentId: students[0]?.id ?? null,
+          guardianId: guardian?.id ?? null,
+          staffId: staff[0]?.id ?? null,
+          childStudentIds,
         };
-      }
-      const [students, guardians, staff] = await Promise.all([
-        rows<StudentRow>("students", "id,person_id,branch_id,status", orgId, (q) =>
-          q.eq("person_id", personId),
-        ),
-        rows<GuardianRow>("guardians", "id,person_id,status", orgId, (q) =>
-          q.eq("person_id", personId),
-        ),
-        rows<StaffRow>("staff_members", "id,person_id,staff_type,status", orgId, (q) =>
-          q.eq("person_id", personId),
-        ),
-      ]);
-      const guardian = guardians.find((g) => g.status === "active") ?? guardians[0] ?? null;
-      let childStudentIds: string[] = [];
-      if (guardian) {
-        // Explicit .from: the FE↔table contract test reads the nearest
-        // preceding table, and guardian_id only exists on this one.
-        const links = unwrap(
-          await db
-            .from("student_guardians")
-            .select("student_id,guardian_id,relationship")
-            .eq("organization_id", orgId)
-            .eq("guardian_id", guardian.id),
-        ) as LinkRow[];
-        childStudentIds = [...new Set(links.map((l) => l.student_id))];
-      }
-      return {
-        personId,
-        studentId: students[0]?.id ?? null,
-        guardianId: guardian?.id ?? null,
-        staffId: staff[0]?.id ?? null,
-        childStudentIds,
-      };
-    },
+      }),
     enabled: Boolean(orgId && membershipId),
     staleTime: 60_000,
   });

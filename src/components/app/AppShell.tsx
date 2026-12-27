@@ -321,9 +321,15 @@ export function AppShell({
   // for a linked guardian, «لي» for a student (or the family shape
   // before linking), «لوحة المؤسسة» for staff/admin. The identity
   // query is shared with the home section and cached.
-  const selfIdentity = useQuery(
-    selfIdentityOptions(membership?.organization_id ?? "", membership?.membership_id ?? ""),
-  );
+  // The identity chain (4-5 table reads) exists here only to name
+  // the home destination. Staff/admin are named by role alone, so
+  // the shell pays it only for the family shape — and on /org,
+  // where MyDaySection needs the same query anyway and the two
+  // observers dedupe into one chain. Every other page saves it.
+  const selfIdentity = useQuery({
+    ...selfIdentityOptions(membership?.organization_id ?? "", membership?.membership_id ?? ""),
+    enabled: Boolean(membership) && (memberRole === "family" || pathname === "/org"),
+  });
   const identityKind = selfKind(selfIdentity.data);
   const homeKey =
     identityKind === "guardian"
@@ -343,7 +349,15 @@ export function AppShell({
   // still gets its «أبنائي / صفحتي» destination from
   // my_portal_links discovery, fail-closed while it loads or if
   // the portal RPC is not deployed yet.
-  const portalLinks = useQuery(portalLinksOptions());
+  // Portal discovery is only needed to offer a destination to an
+  // account with no membership; members reach family surfaces
+  // through their organization, and the dashboard bundle fetches
+  // the links itself when it shows them. Gating on a loaded ctx
+  // with no membership saves the RPC on every member page.
+  const portalLinks = useQuery({
+    ...portalLinksOptions(),
+    enabled: Boolean(ctx.data) && !hasMembership,
+  });
   const hasPortalLink = (portalLinks.data?.length ?? 0) > 0;
   const portalNav: NavItem[] =
     hasPortalLink && !hasMembership

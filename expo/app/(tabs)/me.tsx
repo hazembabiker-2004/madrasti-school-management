@@ -30,6 +30,7 @@ import { readLocalPref, writeLocalPref } from "@/lib/madrasti/local-prefs";
 import { formatNumber, stripBidiControls } from "@/lib/madrasti/logic";
 import { meSections, persona, type MeSectionKey } from "@/lib/madrasti/roles";
 import { useSession } from "@/lib/madrasti/session";
+import { instantParts } from "@/lib/madrasti/live-ux";
 import { useAsync } from "@/lib/madrasti/use-async";
 
 /**
@@ -112,29 +113,54 @@ export default function MyPageScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isFamily, comfortLoaded]);
 
-  const familyState = useAsync(async (): Promise<{
-    discovery: FamilyDiscovery | null;
-    unavailable: boolean;
-  }> => {
-    if (!isFamily) return { discovery: null, unavailable: false };
-    try {
-      return { discovery: await fetchFamilyDiscovery(chosenOrgId), unavailable: false };
-    } catch (loadError) {
-      if (loadError instanceof FamilyUnavailableError) {
-        return { discovery: null, unavailable: true };
+  const familyState = useAsync(
+    async (
+      emit,
+    ): Promise<{
+      discovery: FamilyDiscovery | null;
+      unavailable: boolean;
+    }> => {
+      if (!isFamily) return { discovery: null, unavailable: false };
+      try {
+        return {
+          discovery: await fetchFamilyDiscovery(chosenOrgId, (discovery) =>
+            emit({ discovery, unavailable: false }),
+          ),
+          unavailable: false,
+        };
+      } catch (loadError) {
+        if (loadError instanceof FamilyUnavailableError) {
+          return { discovery: null, unavailable: true };
+        }
+        throw loadError;
       }
-      throw loadError;
-    }
-  }, [identityKey, isFamily, chosenOrgId]);
+    },
+    [identityKey, isFamily, chosenOrgId],
+  );
 
-  const notifState = useAsync(async () => {
-    if (!orgId) return null;
-    const [rows, unread] = await Promise.all([
-      fetchNotifications(orgId),
-      fetchUnreadCount(orgId).catch(() => 0),
-    ]);
-    return { latest: rows.filter((row) => !row.archived_at).slice(0, 3), unread };
-  }, [orgId, identityKey]);
+  const notifState = useAsync<{
+    latest: Awaited<ReturnType<typeof fetchNotifications>>;
+    unread: number;
+  } | null>(
+    async (emit) => {
+      if (!orgId) return null;
+      type Parts = { rows: Awaited<ReturnType<typeof fetchNotifications>>; unread: number };
+      const paint = instantParts<Parts, { latest: Parts["rows"]; unread: number }>(emit, (parts) =>
+        parts.rows && parts.unread !== undefined
+          ? {
+              latest: parts.rows.filter((row) => !row.archived_at).slice(0, 3),
+              unread: parts.unread,
+            }
+          : null,
+      );
+      const [rows, unread] = await Promise.all([
+        fetchNotifications(orgId, paint("rows")),
+        fetchUnreadCount(orgId, paint("unread")).catch(() => 0),
+      ]);
+      return { latest: rows.filter((row) => !row.archived_at).slice(0, 3), unread };
+    },
+    [orgId, identityKey],
+  );
 
   const page = familyState.data?.discovery?.page ?? null;
   const landing = familyLanding(page);
@@ -172,7 +198,9 @@ export default function MyPageScreen() {
           <Text style={styles.figure}>{formatNumber(notifState.data.unread, locale)}</Text>
         ) : null}
       </View>
-      {notifState.loading ? <StateView locale={locale} kind="loading" orgName={orgName} /> : null}
+      {notifState.loading && !notifState.data ? (
+        <StateView locale={locale} kind="loading" orgName={orgName} />
+      ) : null}
       {notifState.error ? (
         <StateView locale={locale} kind="error" onRetry={notifState.reload} />
       ) : null}
@@ -304,7 +332,7 @@ export default function MyPageScreen() {
           ))}
         </Card>
       ) : null}
-      {familyState.loading ? (
+      {familyState.loading && !familyState.data?.discovery ? (
         <StateView locale={locale} kind="loading" orgName={orgName} />
       ) : familyState.error ? (
         <StateView locale={locale} kind="error" onRetry={familyState.reload} />

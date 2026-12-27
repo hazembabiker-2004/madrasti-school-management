@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -24,6 +25,7 @@ export const Route = createFileRoute("/")({
 function Index() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [configError, setConfigError] = useState(false);
 
   useEffect(() => {
@@ -38,6 +40,10 @@ function Index() {
         let ctx: Ctx | null = null;
         const { data: ctxData, error } = await supabase.rpc("my_context");
         if (!error) ctx = parseCtx(ctxData);
+        // Seed the query cache with the context just fetched, so the
+        // dashboard shell does not pay for my_context a second time
+        // on arrival (it still background-refreshes when stale).
+        if (ctx) queryClient.setQueryData(["ctx"], ctx);
         if (!cancelled) await navigate({ to: destinationFor(true, ctx), replace: true });
       } catch {
         if (!cancelled) setConfigError(true);
@@ -46,7 +52,7 @@ function Index() {
     return () => {
       cancelled = true;
     };
-  }, [navigate]);
+  }, [navigate, queryClient]);
 
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-3xl flex-col justify-center px-4 py-10 sm:px-6">

@@ -51,6 +51,16 @@ vi.mock("@/lib/self-record-api", () => ({
   }),
 }));
 
+vi.mock("@/lib/family-api", () => ({
+  // No portal link in these fixtures: the section must fall back to
+  // the identity/card reads exactly as before.
+  familyHomeOptions: () => ({
+    queryKey: ["family-home"],
+    queryFn: async () => null,
+  }),
+  isFamilyUnavailable: () => false,
+}));
+
 // Imported after the mocks above (vitest hoists vi.mock).
 import { MyDaySection } from "@/components/org/MyDaySection";
 
@@ -127,7 +137,7 @@ describe("MyDaySection", () => {
     ];
     const { container } = renderSection();
     expect(await screen.findByText("أبنائي")).toBeInTheDocument();
-    expect(screen.getByText("أحمد حازم")).toBeInTheDocument();
+    expect(await screen.findByText("أحمد حازم")).toBeInTheDocument();
     expect(screen.getByText(/الشعبة: أولى أ/)).toBeInTheDocument();
     expect(screen.getByText("رياضيات")).toBeInTheDocument();
     expect(screen.getByText(/حاضر 20 · غائب 1 · متأخر 2 · بعذر 0/)).toBeInTheDocument();

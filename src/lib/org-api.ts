@@ -4,7 +4,8 @@ import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 import type { BranchInput, DepartmentInput, OrgProfileInput, OrgSettingsInput } from "@/lib/org";
 import { stripBidiControls } from "@/lib/notifications";
-import { offlineRead, READ_TTL_MS } from "@/lib/offline";
+import { dedupeRequest } from "@/lib/live-cache";
+import { getOfflineUserId, offlineRead, READ_TTL_MS } from "@/lib/offline";
 import { fetchAllRows } from "@/lib/pagination";
 import { unwrap } from "@/lib/session";
 
@@ -31,26 +32,44 @@ function expectRow<T>(rows: T[] | null): T {
   return rows[0] as T;
 }
 
-export function orgProfileOptions(orgId: string) {
-  return queryOptions({
-    queryKey: ["org", orgId, "profile"],
-    queryFn: () =>
+export type OrgProfile = {
+  organization: Organization | null;
+  settings: OrganizationSettings | null;
+};
+
+/**
+ * Raw home fetchers, shared by the per-domain queries below and the
+ * bundled organization home (home-bundle.ts). Deduplicated in flight
+ * under user+organization, so shell, page and bundle asking at once
+ * start one request; the caller's AbortSignal cancels only its own
+ * wait (live-cache reference counting) and reaches Supabase when the
+ * last waiter leaves.
+ */
+function dedupeKey(orgId: string, label: string): string | null {
+  const userId = getOfflineUserId();
+  return userId ? `${userId}/${orgId}/${label}` : null;
+}
+
+export function fetchOrgProfile(orgId: string, signal?: AbortSignal): Promise<OrgProfile> {
+  return dedupeRequest(
+    dedupeKey(orgId, "profile"),
+    (sharedSignal) =>
       offlineRead(
         orgId,
         "dashboard:profile",
         READ_TTL_MS.dashboard,
         async () => {
+          const orgQuery = supabase
+            .from("organizations")
+            .select(ORGANIZATION_COLUMNS)
+            .eq("id", orgId);
+          const settingsQuery = supabase
+            .from("organization_settings")
+            .select(ORGANIZATION_SETTINGS_COLUMNS)
+            .eq("organization_id", orgId);
           const [org, settings] = await Promise.all([
-            supabase
-              .from("organizations")
-              .select(ORGANIZATION_COLUMNS)
-              .eq("id", orgId)
-              .maybeSingle(),
-            supabase
-              .from("organization_settings")
-              .select(ORGANIZATION_SETTINGS_COLUMNS)
-              .eq("organization_id", orgId)
-              .maybeSingle(),
+            orgQuery.abortSignal(sharedSignal).maybeSingle(),
+            settingsQuery.abortSignal(sharedSignal).maybeSingle(),
           ]);
           return {
             organization: unwrap(org) as Organization | null,
@@ -69,15 +88,24 @@ export function orgProfileOptions(orgId: string) {
               }
             : null,
         }),
+        sharedSignal,
       ),
+    signal,
+  );
+}
+
+export function orgProfileOptions(orgId: string) {
+  return queryOptions({
+    queryKey: ["org", orgId, "profile"],
+    queryFn: ({ signal }) => fetchOrgProfile(orgId, signal),
     staleTime: 30_000,
   });
 }
 
-export function branchesOptions(orgId: string) {
-  return queryOptions({
-    queryKey: ["org", orgId, "branches"],
-    queryFn: () =>
+export function fetchBranches(orgId: string, signal?: AbortSignal): Promise<Branch[]> {
+  return dedupeRequest(
+    dedupeKey(orgId, "branches"),
+    (sharedSignal) =>
       offlineRead(
         orgId,
         "dashboard:branches",
@@ -90,19 +118,29 @@ export function branchesOptions(orgId: string) {
               .eq("organization_id", orgId)
               .order("created_at", { ascending: true })
               .order("id", { ascending: true })
-              .range(from, to),
+              .range(from, to)
+              .abortSignal(sharedSignal),
           ) as Promise<Branch[]>,
         // Branch contact details/address do not rest on the device.
         (rows) => rows.map((row) => ({ ...row, phone: null, email: null, address: null })),
+        sharedSignal,
       ),
+    signal,
+  );
+}
+
+export function branchesOptions(orgId: string) {
+  return queryOptions({
+    queryKey: ["org", orgId, "branches"],
+    queryFn: ({ signal }) => fetchBranches(orgId, signal),
     staleTime: 30_000,
   });
 }
 
-export function departmentsOptions(orgId: string) {
-  return queryOptions({
-    queryKey: ["org", orgId, "departments"],
-    queryFn: () =>
+export function fetchDepartments(orgId: string, signal?: AbortSignal): Promise<Department[]> {
+  return dedupeRequest(
+    dedupeKey(orgId, "departments"),
+    (sharedSignal) =>
       offlineRead(
         orgId,
         "dashboard:departments",
@@ -115,9 +153,20 @@ export function departmentsOptions(orgId: string) {
               .eq("organization_id", orgId)
               .order("created_at", { ascending: true })
               .order("id", { ascending: true })
-              .range(from, to),
+              .range(from, to)
+              .abortSignal(sharedSignal),
           ) as Promise<Department[]>,
+        undefined,
+        sharedSignal,
       ),
+    signal,
+  );
+}
+
+export function departmentsOptions(orgId: string) {
+  return queryOptions({
+    queryKey: ["org", orgId, "departments"],
+    queryFn: ({ signal }) => fetchDepartments(orgId, signal),
     staleTime: 30_000,
   });
 }

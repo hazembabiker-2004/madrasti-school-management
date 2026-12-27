@@ -124,15 +124,20 @@ export default function AttendanceScreen() {
   // attendance in one branch never lists (or opens) another
   // branch's sections.
   const allowed = can("attendance.view") || can("attendance.record");
-  const sections = useAsync(async () => {
-    if (!orgId || !allowed) return [];
-    const rows = await fetchSections(orgId);
-    return rows.filter(
-      (section) =>
-        canIn("attendance.view", section.branch_id) ||
-        canIn("attendance.record", section.branch_id),
-    );
-  }, [orgId, allowed, perms, identityKey]);
+  const sections = useAsync<Awaited<ReturnType<typeof fetchSections>>>(
+    async (emit) => {
+      if (!orgId || !allowed) return [];
+      const visible = (rows: Awaited<ReturnType<typeof fetchSections>>) =>
+        rows.filter(
+          (section) =>
+            canIn("attendance.view", section.branch_id) ||
+            canIn("attendance.record", section.branch_id),
+        );
+      const rows = await fetchSections(orgId, (cached) => emit(visible(cached)));
+      return visible(rows);
+    },
+    [orgId, allowed, perms, identityKey],
+  );
 
   // Student names are shared by invoices/results/attendance: they are
   // purged only when no permission that may show them remains.
@@ -161,7 +166,7 @@ export default function AttendanceScreen() {
     );
   }
 
-  async function open() {
+  async function open(): Promise<boolean> {
     // Branch gate too: a section id left over from before a
     // permission change must not open another branch's register.
     const section = (sections.data ?? []).find((row) => row.id === sectionId);
@@ -174,7 +179,7 @@ export default function AttendanceScreen() {
       (!canIn("attendance.view", section.branch_id) &&
         !canIn("attendance.record", section.branch_id))
     ) {
-      return;
+      return false;
     }
     const forOrg = orgId;
     const forIdentity = identityKey;
@@ -201,7 +206,7 @@ export default function AttendanceScreen() {
           currentIdentity: orgRef.current,
         })
       ) {
-        return;
+        return false;
       }
       setNames(studentNames);
       setRegisterSectionId(forSection);
@@ -215,6 +220,7 @@ export default function AttendanceScreen() {
           minutesLate: record.minutes_late ? String(record.minutes_late) : "",
         })),
       );
+      return true;
     } catch (err) {
       if (
         !shouldCommitRegister({
@@ -224,19 +230,20 @@ export default function AttendanceScreen() {
           currentIdentity: orgRef.current,
         })
       ) {
-        return;
+        return false;
       }
       // A register never opened online cannot be invented offline: its
       // session is the server's authority. Say exactly that.
       setNotice(t(locale, isNetworkError(err) ? "offlineOpenFailed" : "error"));
+      return false;
     } finally {
       if (orgRef.current === forIdentity) setBusy(false);
     }
   }
 
-  async function save(close: boolean) {
+  async function save(close: boolean): Promise<boolean> {
     // Save only the register of the section still selected (pentest5).
-    if (!allowed || !sessionId || !orgId || busy || registerSectionId !== sectionId) return;
+    if (!allowed || !sessionId || !orgId || busy || registerSectionId !== sectionId) return false;
     const forOrg = orgId;
     const forIdentity = identityKey;
     const forSession = sessionId;
@@ -247,22 +254,24 @@ export default function AttendanceScreen() {
         // Atomic save+close: both queue or neither does, and a partial
         // outcome (marks saved, close not queued) is said plainly.
         const outcome = await saveAndCloseRegister(forOrg, forSession, marks);
-        if (orgRef.current !== forIdentity) return;
+        if (orgRef.current !== forIdentity) return false;
         if (outcome.partial) {
           setNotice(t(locale, "savedCloseNotQueued"));
-        } else {
-          setSessionStatus("closed");
-          setNotice(t(locale, outcome.queued ? "savedLocally" : "saved"));
+          return false;
         }
+        setSessionStatus("closed");
+        setNotice(t(locale, outcome.queued ? "savedLocally" : "saved"));
+        return true;
       } else {
         const saved = await saveRegister(forOrg, forSession, marks);
-        if (orgRef.current !== forIdentity) return;
+        if (orgRef.current !== forIdentity) return false;
         // Offline is not an error: the كشف is stored on the device and
         // syncs when the connection returns.
         setNotice(t(locale, saved.queued ? "savedLocally" : "saved"));
+        return true;
       }
     } catch (err) {
-      if (orgRef.current !== forIdentity) return;
+      if (orgRef.current !== forIdentity) return false;
       setNotice(
         t(
           locale,
@@ -277,6 +286,7 @@ export default function AttendanceScreen() {
                 : "error",
         ),
       );
+      return false;
     } finally {
       if (orgRef.current === forIdentity) setBusy(false);
     }
@@ -308,7 +318,7 @@ export default function AttendanceScreen() {
         <Text style={[styles.strong, dir.align]}>
           {t(locale, "section")} · {t(locale, "date")} {date}
         </Text>
-        {sections.loading ? (
+        {sections.loading && !sections.data ? (
           <StateView
             locale={locale}
             kind="loading"
@@ -332,8 +342,13 @@ export default function AttendanceScreen() {
           <StateView locale={locale} kind="empty" />
         ) : null}
         <Btn
-          label={busy ? t(locale, "loading") : t(locale, "openRegister")}
-          onPress={() => void open()}
+          label={t(locale, "openRegister")}
+          live
+          busy={busy}
+          busyLabel={t(locale, "loading")}
+          successLabel={t(locale, "registerOpen")}
+          errorLabel={t(locale, "actionFailed")}
+          onPress={() => open()}
           disabled={!sectionId || busy}
         />
       </Card>
@@ -412,11 +427,25 @@ export default function AttendanceScreen() {
           ))}
           {editable ? (
             <>
-              <Btn label={t(locale, "save")} onPress={() => void save(false)} disabled={busy} />
+              <Btn
+                label={t(locale, "save")}
+                live
+                busy={busy}
+                busyLabel={t(locale, "actionWorking")}
+                successLabel={t(locale, "saved")}
+                errorLabel={t(locale, "actionFailed")}
+                onPress={() => save(false)}
+                disabled={busy}
+              />
               <Btn
                 label={t(locale, "closeDay")}
                 tone="ghost"
-                onPress={() => void save(true)}
+                live
+                busy={busy}
+                busyLabel={t(locale, "actionWorking")}
+                successLabel={t(locale, "registerClosed")}
+                errorLabel={t(locale, "actionFailed")}
+                onPress={() => save(true)}
                 disabled={busy || !canCloseRegister(marks)}
               />
             </>

@@ -4,8 +4,10 @@ import { Award, Bell, CalendarDays, ClipboardCheck, HeartHandshake, Wallet } fro
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import { EmptyState, ErrorState } from "@/components/app/states";
+import { EmptyState, ErrorState, SectionSkeleton } from "@/components/app/states";
 import { Button } from "@/components/ui/button";
+import type { FamilyChild } from "@/lib/family";
+import { familyHomeOptions, isFamilyUnavailable } from "@/lib/family-api";
 import { hasPerm, ORG_PERMS } from "@/lib/org";
 import { fmtDate, usePrefs } from "@/lib/prefs";
 import { classifyMemberRole } from "@/lib/role-nav";
@@ -34,31 +36,98 @@ import { useOrgPerms } from "@/lib/session";
 export function MyDaySection({ orgId, membershipId }: { orgId: string; membershipId: string }) {
   const { t } = useTranslation();
   const perms = useOrgPerms(orgId);
-  const identity = useQuery(selfIdentityOptions(orgId, membershipId));
-  const kind = selfKind(identity.data);
-  const studentIds = selfStudentIds(identity.data);
-  const cards = useQuery(selfStudentCardsOptions(orgId, studentIds));
   const role = classifyMemberRole(perms.rows);
+  const permsReady = !perms.loading && !perms.error;
+  // One portal RPC instead of 8-11 table reads: the family shape
+  // asks my_portal_page first; staff ask it only once the identity
+  // chain proves a student/guardian link (a teacher who is also a
+  // parent), so ordinary staff never pay for it. The old card reads
+  // remain the honest fallback when the portal RPC is not deployed
+  // yet or no portal link exists for this member.
+  const identity = useQuery({
+    ...selfIdentityOptions(orgId, membershipId),
+    enabled: permsReady && role !== "family",
+  });
+  const identityKind = selfKind(identity.data);
+  const portal = useQuery({
+    ...familyHomeOptions(orgId),
+    enabled:
+      permsReady &&
+      (role === "family" || identityKind === "student" || identityKind === "guardian"),
+  });
+  const portalUnavailable = portal.isError && isFamilyUnavailable(portal.error);
+  const portalChildren =
+    portal.data && portal.data.linkStatus === "active" ? portal.data.children : [];
+  const usePortal = portalChildren.length > 0;
+  const needFallback =
+    permsReady &&
+    !portal.isLoading &&
+    (portalUnavailable || portal.data === null || portalChildren.length === 0) &&
+    !(portal.data && portal.data.linkStatus === "suspended");
+  const fallbackIdentity = useQuery({
+    ...selfIdentityOptions(orgId, membershipId),
+    enabled: needFallback && role === "family",
+  });
+  const effectiveIdentity = role === "family" ? fallbackIdentity : identity;
+  const kind = usePortal
+    ? portal.data?.kind === "guardian"
+      ? "guardian"
+      : "student"
+    : selfKind(effectiveIdentity.data);
+  const studentIds = selfStudentIds(effectiveIdentity.data);
+  const cards = useQuery({
+    ...selfStudentCardsOptions(orgId, studentIds),
+    enabled: needFallback && studentIds.length > 0,
+  });
 
-  if (identity.isLoading || perms.loading) {
+  const waiting =
+    perms.loading ||
+    (role !== "family" && identity.isLoading) ||
+    portal.isLoading ||
+    (needFallback && role === "family" && fallbackIdentity.isLoading);
+  if (waiting) {
     return (
-      <section aria-busy="true" className="notebook-surface p-6">
-        <p className="text-sm text-muted-foreground" role="status">
-          {t("common.loading")}
-        </p>
+      <section aria-label={t("roleHome.myTitle")}>
+        <SectionSkeleton label={t("common.loading")} />
       </section>
     );
   }
-  if (identity.isError) {
-    return <ErrorState title={t("roleHome.loadError")} onRetry={() => void identity.refetch()} />;
+  if (portal.isError && !portalUnavailable && role === "family") {
+    return <ErrorState title={t("roleHome.loadError")} onRetry={() => void portal.refetch()} />;
+  }
+  if (effectiveIdentity.isError && needFallback) {
+    return (
+      <ErrorState
+        title={t("roleHome.loadError")}
+        onRetry={() => void effectiveIdentity.refetch()}
+      />
+    );
   }
   // Staff/admin home is their daily shortcuts, unless they are also
   // a linked student/guardian (a teacher who is a parent here).
-  if (kind === "staff" || (kind === "unlinked" && role !== "family")) return null;
+  if (!usePortal && (kind === "staff" || (kind === "unlinked" && role !== "family"))) return null;
 
   const title = kind === "guardian" ? t("roleHome.childrenTitle") : t("roleHome.myTitle");
   const hint = kind === "guardian" ? t("roleHome.childrenHint") : t("roleHome.myHint");
-  const canNotifications = hasPerm(perms.rows, ORG_PERMS.notificationsView);
+  const canNotifications = usePortal
+    ? Boolean(portal.data?.features.notifications)
+    : hasPerm(perms.rows, ORG_PERMS.notificationsView);
+  const can = usePortal
+    ? {
+        timetable: Boolean(portal.data?.features.timetable),
+        attendance: Boolean(portal.data?.features.attendance),
+        grades: Boolean(portal.data?.features.grades),
+        fees: Boolean(portal.data?.features.finance),
+      }
+    : {
+        timetable: hasPerm(perms.rows, ORG_PERMS.timetableView),
+        attendance: hasPerm(perms.rows, ORG_PERMS.attendanceView),
+        grades: hasPerm(perms.rows, ORG_PERMS.gradesView),
+        fees: hasPerm(perms.rows, ORG_PERMS.financeView),
+      };
+  const viewCards: SelfStudentCard[] = usePortal
+    ? portalChildren.map(portalChildToCard)
+    : (cards.data ?? []);
 
   return (
     <section aria-label={title} className="space-y-4">
@@ -91,34 +160,69 @@ export function MyDaySection({ orgId, membershipId }: { orgId: string; membershi
         </span>
       </div>
 
-      {kind === "unlinked" ? (
+      {portal.data?.linkStatus === "suspended" ? (
+        <EmptyState title={t("family.suspendedTitle")} hint={t("family.suspendedHint")} />
+      ) : kind === "unlinked" ? (
         <EmptyState title={t("roleHome.notLinkedTitle")} hint={t("roleHome.notLinkedHint")} />
-      ) : cards.isLoading ? (
-        <p className="text-sm text-muted-foreground" role="status">
-          {t("common.loading")}
-        </p>
-      ) : cards.isError ? (
+      ) : !usePortal && cards.isLoading ? (
+        <SectionSkeleton label={t("common.loading")} />
+      ) : !usePortal && cards.isError ? (
         <ErrorState title={t("roleHome.loadError")} onRetry={() => void cards.refetch()} />
-      ) : (cards.data ?? []).length === 0 ? (
+      ) : viewCards.length === 0 ? (
         // Linked ids exist but no student row could be read back:
         // say the same honest thing as not-linked, never guess.
         <EmptyState title={t("roleHome.notLinkedTitle")} hint={t("roleHome.notLinkedHint")} />
       ) : (
-        (cards.data ?? []).map((card) => (
-          <StudentCard
-            key={card.studentId}
-            card={card}
-            can={{
-              timetable: hasPerm(perms.rows, ORG_PERMS.timetableView),
-              attendance: hasPerm(perms.rows, ORG_PERMS.attendanceView),
-              grades: hasPerm(perms.rows, ORG_PERMS.gradesView),
-              fees: hasPerm(perms.rows, ORG_PERMS.financeView),
-            }}
-          />
-        ))
+        viewCards.map((card) => <StudentCard key={card.studentId} card={card} can={can} />)
       )}
     </section>
   );
+}
+
+/** Portal child (one RPC) in the card shape this section renders. */
+function portalChildToCard(child: FamilyChild): SelfStudentCard {
+  const today = child.attendanceToday;
+  return {
+    studentId: child.studentId,
+    name: child.name,
+    nameEn: child.nameEn,
+    sectionName: child.sectionName,
+    lessonsToday: child.lessonsToday.map((lesson) => ({
+      id: lesson.id,
+      period: lesson.period,
+      subjectId: "",
+      subjectName: lesson.subjectName,
+      startsAt: lesson.startsAt,
+      endsAt: lesson.endsAt,
+    })),
+    attendance: {
+      present: today.present,
+      absent: today.absent,
+      late: today.late,
+      excused: today.excused,
+      total: today.present + today.absent + today.late + today.excused,
+    },
+    attendanceToday: { date: today.date ?? "", status: today.status },
+    results: child.results.flatMap((result) =>
+      result.score === null || result.maxScore === null
+        ? []
+        : [
+            {
+              assessmentId: result.assessmentId,
+              title: result.title,
+              score: result.score,
+              maxScore: result.maxScore,
+              date: result.date ?? "",
+            },
+          ],
+    ),
+    fees: {
+      invoiceCount: child.fees.invoiceCount,
+      outstanding: child.fees.outstanding,
+      currency: child.fees.currency,
+      nextDueDate: child.fees.nextDueDate,
+    },
+  };
 }
 
 function StudentCard({

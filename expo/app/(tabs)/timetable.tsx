@@ -31,6 +31,7 @@ import {
 import { searchArabic } from "@/lib/madrasti/arabic-search";
 import { persona } from "@/lib/madrasti/roles";
 import { useSession } from "@/lib/madrasti/session";
+import { instantParts } from "@/lib/madrasti/live-ux";
 import { useAsync } from "@/lib/madrasti/use-async";
 
 const STAFF_TYPE_KEYS: Record<string, MessageKey> = {
@@ -79,25 +80,70 @@ export default function TimetableScreen() {
   // Then branch-filter sections, entries and teachers to the
   // branches the user may actually view.
   const allowed = can("timetable.view");
-  const state = useAsync(async () => {
-    if (!orgId || !allowed) return null;
-    const [terms, allSections, subjects, allTeachers, branches] = await Promise.all([
-      fetchTerms(orgId),
-      fetchSections(orgId),
-      fetchSubjects(orgId),
-      canViewTeachers ? fetchTeachers(orgId) : Promise.resolve([]),
-      canViewTeachers ? fetchBranches(orgId).catch(() => []) : Promise.resolve([]),
-    ]);
-    const sections = allSections.filter((section) => canIn("timetable.view", section.branch_id));
-    const sectionIds = new Set(sections.map((section) => section.id));
-    const teachers = allTeachers.filter((teacher) =>
-      teacher.branchId ? canIn("staff.view", teacher.branchId) : canAll("staff.view"),
-    );
-    const term = terms.find((row) => row.status === "active") ?? terms[0];
-    const allEntries = term ? await fetchTimetable(orgId, term.id) : [];
-    const entries = allEntries.filter((entry) => sectionIds.has(entry.class_section_id));
-    return { term: term ?? null, sections, subjects, teachers, branches, entries };
-  }, [orgId, allowed, canViewTeachers, perms]);
+  const state = useAsync<{
+    term: Awaited<ReturnType<typeof fetchTerms>>[number] | null;
+    sections: Awaited<ReturnType<typeof fetchSections>>;
+    subjects: Awaited<ReturnType<typeof fetchSubjects>>;
+    teachers: Awaited<ReturnType<typeof fetchTeachers>>;
+    branches: Awaited<ReturnType<typeof fetchBranches>>;
+    entries: Awaited<ReturnType<typeof fetchTimetable>>;
+  } | null>(
+    async (emit) => {
+      if (!orgId || !allowed) return null;
+      type Parts = {
+        terms: Awaited<ReturnType<typeof fetchTerms>>;
+        allSections: Awaited<ReturnType<typeof fetchSections>>;
+        subjects: Awaited<ReturnType<typeof fetchSubjects>>;
+        allTeachers: Awaited<ReturnType<typeof fetchTeachers>>;
+        branches: Awaited<ReturnType<typeof fetchBranches>>;
+        entries: Awaited<ReturnType<typeof fetchTimetable>>;
+      };
+      type Home = {
+        term: Parts["terms"][number] | null;
+        sections: Parts["allSections"];
+        subjects: Parts["subjects"];
+        teachers: Parts["allTeachers"];
+        branches: Parts["branches"];
+        entries: Parts["entries"];
+      };
+      const paint = instantParts<Parts, Home>(emit, (parts) => {
+        if (!parts.terms || !parts.allSections || !parts.subjects || !parts.entries) return null;
+        const sections = parts.allSections.filter((section) =>
+          canIn("timetable.view", section.branch_id),
+        );
+        const sectionIds = new Set(sections.map((section) => section.id));
+        return {
+          term: parts.terms.find((row) => row.status === "active") ?? parts.terms[0] ?? null,
+          sections,
+          subjects: parts.subjects,
+          teachers: (parts.allTeachers ?? []).filter((teacher) =>
+            teacher.branchId ? canIn("staff.view", teacher.branchId) : canAll("staff.view"),
+          ),
+          branches: parts.branches ?? [],
+          entries: parts.entries.filter((entry) => sectionIds.has(entry.class_section_id)),
+        };
+      });
+      const [terms, allSections, subjects, allTeachers, branches] = await Promise.all([
+        fetchTerms(orgId, paint("terms")),
+        fetchSections(orgId, paint("allSections")),
+        fetchSubjects(orgId, paint("subjects")),
+        canViewTeachers ? fetchTeachers(orgId, paint("allTeachers")) : Promise.resolve([]),
+        canViewTeachers
+          ? fetchBranches(orgId, paint("branches")).catch(() => [])
+          : Promise.resolve([]),
+      ]);
+      const sections = allSections.filter((section) => canIn("timetable.view", section.branch_id));
+      const sectionIds = new Set(sections.map((section) => section.id));
+      const teachers = allTeachers.filter((teacher) =>
+        teacher.branchId ? canIn("staff.view", teacher.branchId) : canAll("staff.view"),
+      );
+      const term = terms.find((row) => row.status === "active") ?? terms[0];
+      const allEntries = term ? await fetchTimetable(orgId, term.id, paint("entries")) : [];
+      const entries = allEntries.filter((entry) => sectionIds.has(entry.class_section_id));
+      return { term: term ?? null, sections, subjects, teachers, branches, entries };
+    },
+    [orgId, allowed, canViewTeachers, perms],
+  );
 
   // Denied: purge cached timetable entries (see invoices.tsx). The
   // teacher list goes only when staff.view is gone too.
@@ -192,7 +238,7 @@ export default function TimetableScreen() {
         persona={persona(perms)}
         error={Boolean(state.error)}
       />
-      {state.loading ? (
+      {state.loading && !state.data ? (
         <StateView
           locale={locale}
           kind="loading"

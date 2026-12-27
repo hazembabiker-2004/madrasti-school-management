@@ -1,7 +1,8 @@
-import { CloudOff, RefreshCw, TriangleAlert, Wifi } from "lucide-react";
+import { Check, CloudOff, RefreshCw, TriangleAlert, Wifi } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 
+import { ActionButton } from "@/components/app/ActionButton";
 import { MosaicProgress } from "@/components/app/MosaicWelcome";
 import { Button } from "@/components/ui/button";
 import { syncProgress } from "@/lib/mosaic";
@@ -16,6 +17,7 @@ import {
 } from "@/lib/offline";
 import { flushOfflineQueue } from "@/lib/offline-sync";
 import { fmtDate, usePrefs } from "@/lib/prefs";
+import { syncQueueView, type SyncSlipState } from "@/lib/sync-queue-view";
 import { cn } from "@/lib/utils";
 
 function useOfflineSnapshot(): OfflineSnapshot {
@@ -59,6 +61,63 @@ export function SyncPill() {
       <span className="max-w-24 truncate sm:max-w-40">{label}</span>
       {snapshot.queue.total > 0 ? (
         <span className="tabular-nums sm:hidden">{snapshot.queue.total}</span>
+      ) : null}
+    </span>
+  );
+}
+
+const SLIP_INK: Record<SyncSlipState, string> = {
+  sending: "border-primary text-primary",
+  waiting: "border-brass/70 text-brass",
+  failed: "border-destructive text-destructive",
+  conflict: "border-destructive text-destructive",
+};
+
+/**
+ * Attendance slips advancing toward the stamp: each drawn slip is a
+ * real queued entry (at most five drawn, the rest stated as +N),
+ * the sending slip leans in while a flush actually runs, and the
+ * notebook stamp carries the honest done/total of this run. The
+ * whole stack is one status for assistive tech, not five noises.
+ */
+function SyncSlips({ snapshot, peak }: { snapshot: OfflineSnapshot; peak: number }) {
+  const { t } = useTranslation();
+  const view = syncQueueView(snapshot, peak);
+  if (view.total === 0 && !view.stamp) return null;
+  const label = view.stamp
+    ? t("offline.queueStamped", { done: view.stamp.done, total: view.stamp.total })
+    : t("offline.queueLabel");
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2" role="status" aria-label={label}>
+      <span className="inline-flex items-center gap-1" aria-hidden>
+        {view.slips.map((slip, index) => (
+          <span
+            key={`${slip.key}-${view.total}`}
+            style={{ animationDelay: `${index * 70}ms` }}
+            className={cn(
+              "sync-slip ledger-margin grid h-7 w-5 place-items-center rounded-[3px] border bg-card text-[10px] font-bold tabular-nums",
+              SLIP_INK[slip.state],
+              slip.state === "sending" && "sync-slip-active",
+            )}
+          >
+            {index + 1}
+          </span>
+        ))}
+        {view.overflow > 0 ? (
+          <span className="text-xs font-semibold text-muted-foreground tabular-nums">
+            {t("offline.queueMore", { count: view.overflow })}
+          </span>
+        ) : null}
+      </span>
+      {view.stamp ? (
+        <span
+          key={view.stamp.done}
+          className="stamp-in stamp-outline inline-flex items-center gap-1 px-1.5 py-0.5 text-xs font-bold text-primary tabular-nums"
+          aria-hidden
+        >
+          <Check className="size-3.5" aria-hidden />
+          {label}
+        </span>
       ) : null}
     </span>
   );
@@ -151,6 +210,7 @@ export function SyncBanner() {
             <span className="text-muted-foreground">{t("offline.pendingHint")}</span>
           </span>
         ) : null}
+        <SyncSlips snapshot={snapshot} peak={peak} />
         {snapshot.syncing ? (
           <span className="inline-flex flex-wrap items-center gap-2">
             <MosaicProgress
@@ -182,22 +242,21 @@ export function SyncBanner() {
           <>
             <span className="text-muted-foreground">{t("offline.parkedHint")}</span>
             <span className="ms-auto flex gap-2">
-              <Button
-                type="button"
+              <ActionButton
                 size="sm"
                 variant="outline"
                 className="min-h-11"
                 disabled={snapshot.syncing}
-                aria-busy={snapshot.syncing || undefined}
-                onClick={() => {
-                  if (snapshot.syncing) return;
+                phase={snapshot.syncing ? "working" : undefined}
+                workingLabel={t("offline.syncing")}
+                onAction={async () => {
                   retryParkedEntries();
-                  void flushOfflineQueue();
+                  await flushOfflineQueue();
                 }}
               >
                 <RefreshCw className="size-4" aria-hidden />
                 {t("offline.retry")}
-              </Button>
+              </ActionButton>
               <Button
                 type="button"
                 size="sm"

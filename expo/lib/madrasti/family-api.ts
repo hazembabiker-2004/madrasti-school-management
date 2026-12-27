@@ -28,6 +28,7 @@ import {
   type RedeemOutcome,
 } from "./family";
 import { NO_ORG, type OfflineScope } from "./offline-core";
+import type { InstantPaint } from "./api";
 import { cachedRead, getOfflineScope } from "./offline-store";
 import { supabase } from "./supabase";
 
@@ -74,10 +75,13 @@ function userScope(orgId: string): OfflineScope | null {
 }
 
 /** The schools this account is portal-linked to (active links). */
-export async function fetchPortalLinks(): Promise<PortalLink[]> {
+export async function fetchPortalLinks(
+  onCached?: InstantPaint<PortalLink[]>,
+): Promise<PortalLink[]> {
   return cachedRead({
     scope: userScope(NO_ORG),
     name: "portal-links",
+    onCached: onCached ? (meta) => onCached(meta.data) : undefined,
     ttlMs: PORTAL_LINKS_TTL_MS,
     load: async (signal) =>
       parsePortalLinks(await callFamilyRpc("my_portal_links", undefined, signal)),
@@ -85,10 +89,14 @@ export async function fetchPortalLinks(): Promise<PortalLink[]> {
 }
 
 /** One school's family page: children/self, sections, notifications. */
-export async function fetchFamilyPage(orgId: string): Promise<FamilyPage | null> {
+export async function fetchFamilyPage(
+  orgId: string,
+  onCached?: InstantPaint<FamilyPage | null>,
+): Promise<FamilyPage | null> {
   return cachedRead({
     scope: userScope(orgId),
     name: "family-page",
+    onCached: onCached ? (meta) => onCached(meta.data) : undefined,
     ttlMs: FAMILY_PAGE_TTL_MS,
     load: async (signal) => {
       const data = await callFamilyRpc("my_portal_page", { _org: orgId }, signal);
@@ -115,8 +123,37 @@ export type FamilyDiscovery = {
  */
 export async function fetchFamilyDiscovery(
   preferredOrgId?: string | null,
+  onCached?: InstantPaint<FamilyDiscovery>,
 ): Promise<FamilyDiscovery> {
-  const links = (await fetchPortalLinks()).filter((link) => link.status === "active");
+  // Instant paint only once BOTH cached pieces are in hand, composed
+  // exactly as the fresh result is; a half-known family page (links
+  // without the page, or the reverse) is never painted.
+  let cachedLinks: PortalLink[] | null = null;
+  let cachedPage: FamilyPage | null | undefined;
+  let cachedOrgId: string | null = null;
+  const maybePaint = () => {
+    if (!onCached || cachedLinks === null || cachedPage === undefined) return;
+    const organizations: FamilyDiscovery["organizations"] = [];
+    for (const link of cachedLinks) {
+      if (!organizations.some((org) => org.organizationId === link.organizationId)) {
+        organizations.push({
+          organizationId: link.organizationId,
+          name: link.organizationName,
+          nameEn: link.organizationNameEn,
+        });
+      }
+    }
+    const chosen =
+      organizations.find((org) => org.organizationId === preferredOrgId) ?? organizations[0];
+    if ((chosen?.organizationId ?? null) !== cachedOrgId) return;
+    onCached({ links: cachedLinks, organizations, page: cachedPage });
+  };
+  const links = (
+    await fetchPortalLinks((cached) => {
+      cachedLinks = cached.filter((link) => link.status === "active");
+      maybePaint();
+    })
+  ).filter((link) => link.status === "active");
   const organizations: FamilyDiscovery["organizations"] = [];
   for (const link of links) {
     if (!organizations.some((org) => org.organizationId === link.organizationId)) {
@@ -129,7 +166,13 @@ export async function fetchFamilyDiscovery(
   }
   const chosen =
     organizations.find((org) => org.organizationId === preferredOrgId) ?? organizations[0];
-  const page = chosen ? await fetchFamilyPage(chosen.organizationId) : null;
+  const page = chosen
+    ? await fetchFamilyPage(chosen.organizationId, (cached) => {
+        cachedPage = cached;
+        cachedOrgId = chosen.organizationId;
+        maybePaint();
+      })
+    : null;
   return { links, organizations, page };
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AccessibilityInfo,
   Animated,
@@ -22,7 +22,17 @@ import {
 import { useComfort } from "@/lib/madrasti/comfort-provider";
 import { DirectionProvider, resolveDirection, useDirection } from "@/lib/madrasti/direction";
 import { t } from "@/lib/madrasti/i18n";
+import {
+  ACTION_PHASE_HOLD_MS,
+  actionAcceptsTap,
+  actionPhaseAfter,
+  skeletonLineWidths,
+  skeletonRows,
+  type ActionPhase,
+} from "@/lib/madrasti/live-ux";
 import { stripBidiControls, type Locale } from "@/lib/madrasti/logic";
+import { useReduceMotion } from "@/lib/motion";
+import { isLite } from "@/lib/variant";
 
 import { fontFamily, palettes, useMadrastiColors, type MadrastiColors } from "./theme";
 
@@ -125,40 +135,199 @@ export function Card({ children }: { children: ReactNode }) {
   return <View style={[styles.card, { direction: dir.direction }, margin]}>{children}</View>;
 }
 
+/**
+ * The one action button. With `live`, a promise-returning onPress
+ * drives the phase itself: busy tiles + phase text while it runs,
+ * دفتر's stamp (✓) on success, a shake + honest text on failure —
+ * a resolved `false` (handled failure) stamps error, never success.
+ * Duplicate taps are refused while busy and while success is stamped;
+ * error rests tappable for retry. Callers that manage their own busy
+ * state keep working: `busy` still shows the busy phase, and phase
+ * labels are optional. Reduced motion stills every animation; the
+ * phase text and symbol always carry the meaning alone.
+ */
 export function Btn({
   label,
   onPress,
   disabled,
   busy,
   tone = "primary",
+  live = false,
+  busyLabel,
+  successLabel,
+  errorLabel,
 }: {
   label: string;
-  onPress: () => void;
+  onPress: () => unknown;
   disabled?: boolean;
   busy?: boolean;
   tone?: "primary" | "ghost" | "danger";
+  /** Drive busy/success/error phases from the returned promise. */
+  live?: boolean;
+  busyLabel?: string;
+  successLabel?: string;
+  errorLabel?: string;
 }) {
   const styles = useMadrastiStyles();
+  const palette = useMadrastiColors();
+  const reduceMotion = useReduceMotion();
+  const [phase, setPhase] = useState<ActionPhase>("idle");
+  const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const effective: ActionPhase = busy ? "busy" : phase;
   // Display-only Bidi stripping (pentest5): labels can carry
   // user-controlled names (organizations, sections).
-  const shownLabel = stripBidiControls(label);
+  const shownLabel = stripBidiControls(
+    effective === "busy"
+      ? (busyLabel ?? label)
+      : effective === "success"
+        ? (successLabel ?? label)
+        : effective === "error"
+          ? (errorLabel ?? label)
+          : label,
+  );
+
+  useEffect(
+    () => () => {
+      if (holdTimer.current) clearTimeout(holdTimer.current);
+    },
+    [],
+  );
+
+  // Busy tiles breathe; success stamps in; error shakes once.
+  const pulse = useRef(new Animated.Value(0)).current;
+  const stamp = useRef(new Animated.Value(1)).current;
+  const shake = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (effective !== "busy" || reduceMotion) {
+      pulse.setValue(0);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.timing(pulse, {
+        toValue: 1,
+        duration: isLite ? 640 : 900,
+        useNativeDriver: true,
+      }),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [effective, pulse, reduceMotion]);
+  useEffect(() => {
+    if (reduceMotion) return;
+    if (effective === "success") {
+      stamp.setValue(1.4);
+      Animated.timing(stamp, { toValue: 1, duration: 240, useNativeDriver: true }).start();
+    } else if (effective === "error") {
+      Animated.sequence([
+        Animated.timing(shake, { toValue: 1, duration: 55, useNativeDriver: true }),
+        Animated.timing(shake, { toValue: -1, duration: 55, useNativeDriver: true }),
+        Animated.timing(shake, { toValue: 1, duration: 55, useNativeDriver: true }),
+        Animated.timing(shake, { toValue: 0, duration: 55, useNativeDriver: true }),
+      ]).start();
+    }
+  }, [effective, reduceMotion, shake, stamp]);
+
+  const settle = (next: "success" | "error") => {
+    setPhase(next);
+    if (holdTimer.current) clearTimeout(holdTimer.current);
+    holdTimer.current = setTimeout(() => setPhase("idle"), ACTION_PHASE_HOLD_MS);
+  };
+  const handlePress = () => {
+    if (disabled || !actionAcceptsTap(effective)) return;
+    const result = onPress();
+    if (!live) return;
+    if (result instanceof Promise) {
+      setPhase("busy");
+      void result.then(
+        (value) => settle(actionPhaseAfter(value)),
+        () => settle("error"),
+      );
+    } else if (result === false) {
+      settle("error");
+    }
+  };
+  const blocked = Boolean(disabled || effective === "busy" || effective === "success");
+  const symbol = effective === "success" ? "✓" : effective === "error" ? "!" : null;
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={shownLabel}
-      accessibilityState={{ disabled: Boolean(disabled || busy), busy: Boolean(busy) }}
-      disabled={disabled || busy}
-      onPress={onPress}
+      accessibilityLiveRegion="polite"
+      accessibilityState={{ disabled: blocked, busy: effective === "busy" }}
+      disabled={blocked}
+      onPress={handlePress}
       style={({ pressed }) => [
         styles.btn,
         tone === "primary" && styles.btnPrimary,
         tone === "danger" && styles.btnDanger,
         tone === "ghost" && styles.btnGhost,
-        pressed && !disabled && !busy && styles.btnPressed,
-        (disabled || busy) && styles.btnDim,
+        effective === "error" && tone !== "ghost" && styles.btnDanger,
+        effective === "error" && tone === "ghost" && { borderColor: palette.stamp },
+        pressed && !blocked && styles.btnPressed,
+        disabled && styles.btnDim,
       ]}
     >
-      <Text style={[styles.btnText, tone === "ghost" && styles.btnGhostText]}>{shownLabel}</Text>
+      <Animated.View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 8,
+          transform: [
+            { translateX: shake.interpolate({ inputRange: [-1, 1], outputRange: [-4, 4] }) },
+          ],
+        }}
+      >
+        {effective === "busy" ? (
+          <View
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            style={{ flexDirection: "row", gap: 3 }}
+          >
+            {[0, 1, 2].map((i) => (
+              <Animated.View
+                key={i}
+                style={{
+                  width: 7,
+                  height: 7,
+                  borderRadius: 2,
+                  backgroundColor: tone === "ghost" ? palette.primary : palette.onPrimary,
+                  opacity: reduceMotion
+                    ? 0.7
+                    : pulse.interpolate({
+                        inputRange: [i / 3, (i + 1) / 3, 1],
+                        outputRange: [0.35, 1, 0.35],
+                        extrapolate: "clamp",
+                      }),
+                }}
+              />
+            ))}
+          </View>
+        ) : null}
+        {symbol ? (
+          <Animated.Text
+            accessibilityElementsHidden
+            style={[
+              styles.btnText,
+              tone === "ghost" && {
+                color: effective === "error" ? palette.stamp : palette.primary,
+              },
+              { transform: [{ scale: stamp }] },
+            ]}
+          >
+            {symbol}
+          </Animated.Text>
+        ) : null}
+        <Text
+          style={[
+            styles.btnText,
+            tone === "ghost" && styles.btnGhostText,
+            effective === "error" && tone === "ghost" && { color: palette.stamp },
+          ]}
+        >
+          {shownLabel}
+        </Text>
+      </Animated.View>
     </Pressable>
   );
 }
@@ -255,6 +424,98 @@ export function Field({
   );
 }
 
+/**
+ * Live skeleton: an empty كشف page breathing while data loads —
+ * ruled lines under the margin rule, shaped like the register rows
+ * that will land, never like data it does not have. Opacity pulse on
+ * the native driver, fewer rows on lite, still under reduced motion,
+ * and hidden from screen readers (the mosaic above announces).
+ */
+export function LiveSkeleton() {
+  const palette = useMadrastiColors();
+  const dir = useDirection();
+  const reduceMotion = useReduceMotion();
+  const pulse = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (reduceMotion) {
+      pulse.setValue(0.5);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, {
+          toValue: 1,
+          duration: isLite ? 700 : 950,
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulse, {
+          toValue: 0,
+          duration: isLite ? 700 : 950,
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [pulse, reduceMotion]);
+  const margin =
+    dir.marginEdge === "right"
+      ? { borderRightWidth: 3, borderRightColor: palette.margin }
+      : { borderLeftWidth: 3, borderLeftColor: palette.margin };
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={{ gap: 10 }}
+    >
+      {Array.from({ length: skeletonRows(isLite) }, (_, row) => {
+        const [first, second] = skeletonLineWidths(row);
+        return (
+          <Animated.View
+            key={row}
+            style={[
+              {
+                backgroundColor: palette.card,
+                borderRadius: 10,
+                borderWidth: 1,
+                borderColor: palette.border,
+                padding: 16,
+                gap: 10,
+                direction: dir.direction,
+                opacity: reduceMotion
+                  ? 0.75
+                  : pulse.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [0.55 + row * 0.08, 1 - row * 0.08],
+                    }),
+              },
+              margin,
+            ]}
+          >
+            <View
+              style={{
+                height: 14,
+                borderRadius: 3,
+                backgroundColor: palette.border,
+                width: `${first}%`,
+              }}
+            />
+            <View
+              style={{
+                height: 11,
+                borderRadius: 3,
+                backgroundColor: palette.border,
+                width: `${second}%`,
+                opacity: 0.7,
+              }}
+            />
+          </Animated.View>
+        );
+      })}
+    </View>
+  );
+}
+
 export function StateView({
   locale,
   kind,
@@ -274,12 +535,13 @@ export function StateView({
     // Every wait speaks the one mosaic language: دفتر beside the
     // name assembling tile by tile, ruled-tile progress, no spinner.
     return (
-      <View style={{ paddingVertical: 16 }}>
+      <View style={{ paddingVertical: 16, gap: 12 }}>
         <MosaicLoading
           locale={locale}
           {...(orgName ? { orgName } : {})}
           {...(message ? { message } : {})}
         />
+        <LiveSkeleton />
       </View>
     );
   }

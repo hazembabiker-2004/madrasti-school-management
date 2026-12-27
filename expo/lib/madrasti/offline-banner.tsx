@@ -10,6 +10,7 @@ import { Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { MosaicProgress } from "@/components/madrasti/mosaic-welcome";
+import { SyncQueueStrip } from "@/components/madrasti/sync-queue";
 import { fontFamily, rtl, useMadrastiColors } from "@/components/madrasti/ui";
 import { scaledFontSize, scaledLineHeight } from "./comfort";
 import { useComfort } from "./comfort-provider";
@@ -23,6 +24,7 @@ import {
   type Locale,
   type ScopedConfirmation,
 } from "./logic";
+import { SYNC_DONE_STAMP_MS, syncQueueView } from "./live-ux";
 import { syncProgress } from "./opening";
 import {
   discardOfflineCorrupt,
@@ -32,6 +34,8 @@ import {
   retryOfflineRested,
   subscribeOffline,
 } from "./offline-store";
+import { useReduceMotion } from "@/lib/motion";
+import { isLite } from "@/lib/variant";
 
 const INTEGRITY_MESSAGE: Record<IntegrityReasonKey, MessageKey> = {
   emulator: "connIntegrityEmulator",
@@ -70,6 +74,30 @@ export function OfflineBanner({ locale }: { locale: Locale }) {
     syncPeak.current = 0;
   }
   const progress = offline.syncing ? syncProgress(syncPeak.current, offline.pending) : null;
+  const reduceMotion = useReduceMotion();
+  // The «تم» stamp rests after a few seconds; re-render once so it
+  // leaves on time instead of lingering until the next state change.
+  const [, setStampTick] = useState(0);
+  useEffect(() => {
+    if (offline.lastFlushAt === null) return;
+    const left = offline.lastFlushAt + SYNC_DONE_STAMP_MS - Date.now();
+    if (left <= 0) return;
+    const timer = setTimeout(() => setStampTick((value) => value + 1), left + 50);
+    return () => clearTimeout(timer);
+  }, [offline.lastFlushAt]);
+  const queueView = syncQueueView({
+    pending: offline.pending,
+    failed: offline.failed,
+    corrupt: offline.corrupt,
+    syncing: offline.syncing,
+    connectivity: offline.connectivity,
+    peak: syncPeak.current,
+    lastFlushSent: offline.lastFlushSent,
+    lastFlushAt: offline.lastFlushAt,
+    now: Date.now(),
+    lite: isLite,
+    reduceMotion,
+  });
   // One retry at a time: a second tap while a retry is starting must
   // not queue a duplicate flush request.
   const [retrying, setRetrying] = useState(false);
@@ -119,7 +147,11 @@ export function OfflineBanner({ locale }: { locale: Locale }) {
   if (offline.pending > 0) {
     parts.push(t(locale, "connPending").replace("{count}", formatNumber(offline.pending, locale)));
   }
-  if (offline.servingStale) parts.push(t(locale, "connStale"));
+  if (offline.servingStale) {
+    // Cached paint with the connection up is refreshing, not stuck:
+    // say which one it is.
+    parts.push(t(locale, offline.connectivity === "offline" ? "connStale" : "connRefreshing"));
+  }
   const statusText = parts.join(" · ");
 
   return (
@@ -153,6 +185,7 @@ export function OfflineBanner({ locale }: { locale: Locale }) {
           {statusText}
         </Text>
       </View>
+      <SyncQueueStrip locale={locale} view={queueView} />
       {offline.syncing ? (
         <View style={{ gap: 4 }}>
           <MosaicProgress

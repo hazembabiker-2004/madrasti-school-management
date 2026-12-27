@@ -80,15 +80,15 @@ export default function LoginScreen() {
     if (!token) setCaptchaNotice("required");
   }
 
-  async function signIn() {
-    if (!valid || busy) return;
+  async function signIn(): Promise<boolean> {
+    if (!valid || busy) return false;
     if (captcha.kind === "invalid") {
       setCaptchaNotice("config");
-      return;
+      return false;
     }
     if (captcha.kind === "on" && !captchaToken) {
       setCaptchaNotice("required");
-      return;
+      return false;
     }
     setBusy(true);
     setFailed(false);
@@ -109,12 +109,13 @@ export default function LoginScreen() {
     if (error) {
       setBusy(false);
       setFailed(true);
-      return;
+      return false;
     }
     // No automatic invitation claim (wave324 vuln 7): each organization
     // invitation needs the invitee's explicit accept/reject.
     setBusy(false);
     router.replace("/(tabs)");
+    return true;
   }
 
   return (
@@ -181,8 +182,12 @@ export default function LoginScreen() {
           />
         ) : null}
         <Btn
-          label={busy ? t(locale, "loading") : t(locale, "signIn")}
-          onPress={() => void signIn()}
+          label={t(locale, "signIn")}
+          live
+          busyLabel={t(locale, "loading")}
+          successLabel={t(locale, "actionDone")}
+          errorLabel={t(locale, "actionFailed")}
+          onPress={() => signIn()}
           disabled={!valid || busy || !configured}
           busy={busy}
         />

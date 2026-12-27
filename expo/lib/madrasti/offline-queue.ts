@@ -770,6 +770,12 @@ export function createOfflineQueue(
     flush(
       execute: (op: QueuedOp) => Promise<void>,
       shouldContinue?: () => boolean,
+      // Called after each operation's outcome is persisted, with a
+      // snapshot of the running summary, so the sync strip can show
+      // cards actually advancing instead of a count frozen until the
+      // whole flush ends. Best-effort: a throwing listener must never
+      // break the flush.
+      onProgress?: (summary: FlushSummary) => void,
     ): Promise<FlushSummary> {
       if (flushPromise) return flushPromise;
       const run = (async (): Promise<FlushSummary> => {
@@ -912,6 +918,11 @@ export function createOfflineQueue(
             });
           } finally {
             inFlight.delete(op.id);
+          }
+          try {
+            onProgress?.({ ...summary });
+          } catch {
+            // Progress display is never worth losing a send over.
           }
           if (outcome === "transport") {
             summary.stoppedOffline = true;
