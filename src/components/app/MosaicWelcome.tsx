@@ -21,7 +21,7 @@ import { cn } from "@/lib/utils";
  * 40px on a weak phone and costs one inline SVG, so it works offline
  * and adds nothing to the bundle but its own paths.
  */
-export type DaftarPose = "wave" | "point" | "stamp" | "carry";
+export type DaftarPose = "wave" | "point" | "stamp" | "carry" | "trip";
 
 export function DaftarMascot({
   className,
@@ -35,6 +35,7 @@ export function DaftarMascot({
     <svg
       viewBox="0 0 96 96"
       aria-hidden="true"
+      data-pose={pose}
       className={cn("daftar-mascot size-16 shrink-0", className)}
     >
       {/* Pencil arm: waves in greeting, points at the register rows,
@@ -49,7 +50,9 @@ export function DaftarMascot({
               ? "rotate(62 74 58)"
               : pose === "carry"
                 ? "rotate(88 74 58)"
-                : undefined
+                : pose === "trip"
+                  ? "rotate(128 74 58)"
+                  : undefined
         }
       >
         <path
@@ -68,11 +71,24 @@ export function DaftarMascot({
         fill="none"
         strokeWidth="4"
         strokeLinejoin="round"
+        pathLength={1}
         className="fill-card stroke-foreground"
       />
-      <path d="M48 22v52" strokeWidth="3" strokeLinecap="round" className="stroke-brass" />
+      <path
+        d="M48 22v52"
+        strokeWidth="3"
+        strokeLinecap="round"
+        pathLength={1}
+        className="stroke-brass"
+      />
       {/* Red margin line on the reading-start leaf, as in every register. */}
-      <path d="M64 19.5v49" strokeWidth="2.6" strokeLinecap="round" className="stroke-stamp" />
+      <path
+        d="M64 19.5v49"
+        strokeWidth="2.6"
+        strokeLinecap="round"
+        pathLength={1}
+        className="stroke-stamp"
+      />
       {/* Ruled rows under the face. */}
       <path
         d="M31 62h11M54 62h11M31 68h11M54 68h11"
@@ -83,13 +99,15 @@ export function DaftarMascot({
       {/* Eyes and smile: the دفتر is pleased to see you. */}
       <circle cx="39" cy="40" r="3.2" className="fill-foreground" />
       <circle cx="57" cy="40" r="3.2" className="fill-foreground" />
-      <path
-        d="M42 50c2 2.4 10 2.4 12 0"
-        fill="none"
-        strokeWidth="3.2"
-        strokeLinecap="round"
-        className="stroke-foreground"
-      />
+      {pose === "trip" ? null : (
+        <path
+          d="M42 50c2 2.4 10 2.4 12 0"
+          fill="none"
+          strokeWidth="3.2"
+          strokeLinecap="round"
+          className="stroke-foreground"
+        />
+      )}
       {/* Stamp-red cheek: the school stamp, kept rare and friendly. */}
       <circle cx="33" cy="49" r="3.4" className="fill-stamp/70" />
       <circle cx="63" cy="49" r="3.4" className="fill-stamp/70" />
@@ -144,6 +162,42 @@ export function DaftarMascot({
           strokeLinejoin="round"
           className="stroke-primary"
         />
+      ) : null}
+      {pose === "trip" ? (
+        <g>
+          {/* The pencil, dropped on the floor; دفتر is sheepish, not hurt. */}
+          <path
+            d="M18 88l20-4"
+            fill="none"
+            strokeWidth="4.5"
+            strokeLinecap="round"
+            className="stroke-primary"
+          />
+          <path d="M38 84l6-1-4.5 4z" className="fill-brass" />
+          {/* A wavy mouth and one raised brow: "oops". */}
+          <path
+            d="M42 52c2-2 4 2 6 0s4 2 6 0"
+            fill="none"
+            strokeWidth="3"
+            strokeLinecap="round"
+            className="stroke-foreground"
+          />
+          <path
+            d="M34 32l9-3M53 29l9 3"
+            fill="none"
+            strokeWidth="2.6"
+            strokeLinecap="round"
+            className="stroke-foreground"
+          />
+          {/* Motion arcs where the stumble happened. */}
+          <path
+            d="M14 66c-3 4-3 9 0 13M82 66c3 4 3 9 0 13"
+            fill="none"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+            className="stroke-brass"
+          />
+        </g>
       ) : null}
       {/* Feet: two register tabs. */}
       <path
@@ -201,12 +255,15 @@ export function WelcomeMosaic({
   greeting,
   hint,
   compact = false,
+  draw = false,
   className,
 }: {
   orgName?: string | undefined;
   greeting?: string | undefined;
   hint?: string | undefined;
   compact?: boolean;
+  /** The mosaic finishes drawing دفتر stroke by stroke (splash). */
+  draw?: boolean;
   className?: string;
 }) {
   const { t } = useTranslation();
@@ -220,10 +277,12 @@ export function WelcomeMosaic({
         className,
       )}
     >
-      <DaftarMascot className={compact ? "size-11" : "size-20"} />
+      <DaftarMascot className={cn(compact ? "size-11" : "size-20", draw && "daftar-draw")} />
       <div className="min-w-0">
         {greeting ? (
-          <p className={cn("text-muted-foreground", compact ? "text-xs" : "text-sm")}>{greeting}</p>
+          <p className={cn("text-muted-foreground", compact ? "text-sm" : "text-base")}>
+            {greeting}
+          </p>
         ) : null}
         <p
           className={cn(
@@ -234,7 +293,7 @@ export function WelcomeMosaic({
           <MosaicName name={name} />
         </p>
         {hint ? (
-          <p className={cn("text-muted-foreground", compact ? "text-xs" : "mt-1 text-sm")}>
+          <p className={cn("text-muted-foreground", compact ? "text-sm" : "mt-1 text-base")}>
             {hint}
           </p>
         ) : null}
@@ -300,7 +359,7 @@ export function MosaicProgress({
  * reduced motion) and never stays past SPLASH_MAX_MS. It does not
  * trap input: pointer events pass through while it fades.
  */
-export function OpeningSplash({ ready }: { ready: boolean }) {
+export function OpeningSplash({ ready, onDone }: { ready: boolean; onDone?: () => void }) {
   const { t } = useTranslation();
   const [phase, setPhase] = useState<"shown" | "leaving" | "gone">("shown");
   const mountedAt = useRef<number | null>(null);
@@ -322,6 +381,10 @@ export function OpeningSplash({ ready }: { ready: boolean }) {
     };
   }, [ready, phase]);
 
+  const skip = () => {
+    setPhase("gone");
+    onDone?.();
+  };
   if (phase === "gone") return null;
   return (
     <div
@@ -333,11 +396,23 @@ export function OpeningSplash({ ready }: { ready: boolean }) {
         phase === "leaving" && "opacity-0",
       )}
     >
-      <WelcomeMosaic
-        greeting={t("common.welcomeMosaic")}
-        hint={t("common.tagline")}
-        className="w-full max-w-md justify-center"
-      />
+      <div className="w-full max-w-md">
+        <WelcomeMosaic
+          greeting={t("common.welcomeMosaic")}
+          hint={t("common.tagline")}
+          draw
+          className="justify-center"
+        />
+        <div className="mt-4 text-center">
+          <button
+            type="button"
+            onClick={skip}
+            className="pointer-events-auto inline-flex min-h-11 items-center rounded-md border border-border bg-card px-5 py-2 text-base font-semibold text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {t("connection.skipSplash")}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

@@ -10,19 +10,34 @@ import {
   Scripts,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { useTranslation } from "react-i18next";
 
 import appCss from "../styles.css?url";
+import { ConnectionCheckingPage, ConnectionErrorPage } from "@/components/app/ConnectionState";
+import { ConnectionContext, type ConnectionReason } from "@/lib/connection-context";
 import { DaftarMascot, OpeningSplash } from "@/components/app/MosaicWelcome";
 import { FirstRunWelcome } from "@/components/app/WelcomeFlow";
-import { LoadingState } from "@/components/app/states";
 import { Button } from "@/components/ui/button";
 import {
   ensureSupabaseConfig,
   hasBuildSupabaseConfig,
 } from "@/integrations/supabase/runtime-config";
-import { shouldBlockForConfig } from "@/lib/public-config";
+import {
+  hasSeenSplashThisSession,
+  hasSeenWelcome,
+  isSplashEntryPath,
+  isWelcomeForced,
+  markSplashSeenThisSession,
+} from "@/lib/mosaic";
+import { connectionGate, type ConnectionStatus } from "@/lib/public-config";
 import { CREDENTIAL_SCRUB_BOOT_SCRIPT, scrubCredentialUrlAnyPath } from "@/lib/device-security";
 import "@/lib/i18n";
 import { usePrefs } from "@/lib/prefs";
@@ -148,40 +163,109 @@ function RootShell({ children }: { children: ReactNode }) {
   );
 }
 
+// First-entry greeting decision, cached for the page's lifetime so
+// later navigation (or a re-render) can never re-greet.
+let splashDecision: boolean | null = null;
+
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const hydrate = usePrefs((s) => s.hydrate);
   const href = useRouterState({ select: (s) => s.location.href });
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  // Hydrated = ready: the opening mosaic leaves as soon as the app
-  // is up; before sign-in it assembles «مدرستي», after sign-in the
-  // cached institution name. Server snapshot keeps it shown in SSR.
-  const ready = useSyncExternalStore(
-    () => () => undefined,
-    () => true,
-    () => false,
-  );
+  const search = useRouterState({ select: (s) => s.location.searchStr });
   useEffect(() => {
     hydrate();
     // Client-only and production/HTTPS-gated inside; SSR never sees it.
     registerServiceWorker();
   }, [hydrate]);
-  // When build-time VITE_* config is absent (hosting carries only
-  // server-side names), fetch the runtime public config before gated
-  // routes touch the lazy supabase client. Public pages never wait,
-  // and a failed fetch still renders the outlet so the honest config
-  // alert / public pages stay reachable.
-  const [configSettled, setConfigSettled] = useState(hasBuildSupabaseConfig);
+
+  /* Connection state, shared with every page. A build-time config
+     that passes the public guards is ready at once; an absent or
+     invalid one falls through to the runtime public config fetch.
+     Public pages render immediately either way — no loading gate in
+     front of a page that needs no connection — while gated pages
+     wait briefly, then meet the full دفتر connection-error page
+     (sign-in disabled) instead of a dead form. Retry really
+     re-checks, and the browser coming back online retries alone. */
+  const [status, setStatus] = useState<ConnectionStatus>(
+    hasBuildSupabaseConfig() ? "ready" : "checking",
+  );
+  const [reason, setReason] = useState<ConnectionReason>("server");
+  const [retrying, setRetrying] = useState(false);
+  const checkingRef = useRef(false);
+
+  const settle = useCallback((ok: boolean) => {
+    if (ok) {
+      setStatus("ready");
+    } else {
+      setReason(typeof navigator !== "undefined" && !navigator.onLine ? "offline" : "server");
+      setStatus("unavailable");
+    }
+  }, []);
+
+  // First check: state settles only when the fetch answers.
   useEffect(() => {
-    if (configSettled) return;
+    if (hasBuildSupabaseConfig()) return;
     let cancelled = false;
-    void ensureSupabaseConfig().then(() => {
-      if (!cancelled) setConfigSettled(true);
+    void ensureSupabaseConfig().then((ok) => {
+      if (!cancelled) settle(ok);
     });
     return () => {
       cancelled = true;
     };
-  }, [configSettled]);
+  }, [settle]);
+
+  const retry = useCallback(() => {
+    if (checkingRef.current) return;
+    checkingRef.current = true;
+    setRetrying(true);
+    void ensureSupabaseConfig()
+      .then(settle)
+      .finally(() => {
+        checkingRef.current = false;
+        setRetrying(false);
+      });
+  }, [settle]);
+
+  const statusRef = useRef(status);
+  useEffect(() => {
+    statusRef.current = status;
+  }, [status]);
+  useEffect(() => {
+    const onOnline = () => {
+      if (statusRef.current === "unavailable") retry();
+    };
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, [retry]);
+
+  /* First entry only: the welcome pages on a device's first run
+     (or ?welcome=1, so they stay testable), otherwise the short
+     mosaic greeting once per session on entry routes — never in
+     front of a public page, never over the welcome pages, and the
+     welcome pages render above any connection-error state. */
+  const welcomeEnabled = pathname !== "/set-password" && pathname !== "/captcha";
+  const welcomeForced = isWelcomeForced(search);
+  // Decided once, on first entry; later navigation never re-greets.
+  // The server snapshot is "no greeting" so SSR and hydration agree;
+  // the client snapshot reads the session flag exactly once.
+  const splashWanted = useSyncExternalStore(
+    () => () => undefined,
+    () => {
+      splashDecision ??=
+        !(welcomeEnabled && (welcomeForced || !hasSeenWelcome())) &&
+        isSplashEntryPath(pathname) &&
+        !hasSeenSplashThisSession();
+      return splashDecision;
+    },
+    () => false,
+  );
+  const [splashDismissed, setSplashDismissed] = useState(false);
+  useEffect(() => {
+    if (splashWanted) markSplashSeenThisSession();
+  }, [splashWanted]);
+  const splash = splashWanted && !splashDismissed;
+
   // Credential parameters belong on /set-password only, where that
   // page parses and scrubs them itself. On every other route — on
   // first load and after each navigation — strip them from the
@@ -191,17 +275,21 @@ function RootComponent() {
   useEffect(() => {
     scrubCredentialUrlAnyPath();
   }, [href]);
+
+  const gate = connectionGate(pathname, status);
   return (
     <QueryClientProvider client={queryClient}>
-      <OpeningSplash ready={ready} />
-      <FirstRunWelcome enabled={pathname !== "/set-password" && pathname !== "/captcha"} />
-      {shouldBlockForConfig(pathname, hasBuildSupabaseConfig(), configSettled) ? (
-        <main className="mx-auto flex min-h-screen w-full max-w-3xl flex-col justify-center px-4 py-10 sm:px-6">
-          <LoadingState />
-        </main>
-      ) : (
-        <Outlet />
-      )}
+      <ConnectionContext.Provider value={{ status, reason, retrying, retry }}>
+        {splash ? <OpeningSplash ready onDone={() => setSplashDismissed(true)} /> : null}
+        <FirstRunWelcome enabled={welcomeEnabled} force={welcomeForced} />
+        {gate === "checking" ? (
+          <ConnectionCheckingPage />
+        ) : gate === "connection-error" ? (
+          <ConnectionErrorPage reason={reason} retrying={retrying} onRetry={retry} />
+        ) : (
+          <Outlet />
+        )}
+      </ConnectionContext.Provider>
     </QueryClientProvider>
   );
 }

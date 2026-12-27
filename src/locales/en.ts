@@ -167,6 +167,22 @@ export const en = {
     myChildren: "My children",
     family: "My children / My page",
   },
+  connection: {
+    title: "Daftar stumbled on the way to you",
+    offlineReason:
+      "Your device seems to be offline right now, so Daftar could not reach your school. Everything saved on your device is untouched — nothing is lost.",
+    serverReason:
+      "We could not get the connection to the Madrasti server ready just now. Your data is untouched and nothing is lost; wait a little, then try again.",
+    retry: "Try again",
+    retrying: "Trying again…",
+    publicPages: "While the connection returns, you can browse the public pages:",
+    signInDisabled: "Sign-in is paused until the connection returns",
+    checking: "Daftar is opening the first page and checking the connection…",
+    skipWaiting: "Skip the wait and browse the public pages",
+    banner:
+      "The connection to the server is stumbling right now, so sign-in is paused for a moment. This page works as usual; try again whenever you like.",
+    skipSplash: "Skip the wait",
+  },
   welcome: {
     label: "Madrasti welcome pages",
     brand: "Madrasti",
@@ -2383,28 +2399,41 @@ export const en = {
       switchLanguage: "العربية",
       footerNote: "Madrasti — the digital school register, Arabic first.",
       footerNav: "Public page links",
+      signInChecking: "Checking the connection…",
+      indexTab: "Register index tab",
     },
     download: {
       title: "Download Madrasti",
       intro:
         "Choose what fits your device: the Android package, or installing from your browser to the home screen.",
-      androidTitle: "Android (APK)",
+      androidTitle: "The phone app",
+      question: "Is your phone old or modern?",
+      questionHint:
+        "Pick whichever sounds like your phone and we will give you the right version. There is no wrong answer: both carry every feature and the same security.",
+      liteChoiceTitle: "My phone is old or slow",
+      modernChoiceTitle: "My phone is modern",
+      liteButton: "Download the old-phone version",
+      modernButton: "Download the modern-phone version",
+      verifyTitle: "Check the file is genuine (for those who want to be sure)",
+      verifyBody:
+        "Every file has a unique digital fingerprint proving it is the original and was not swapped on the way — engineers call it SHA-256. Compare it before installing if you like; if it differs, do not install the file.",
+      sizeVersion: "{{size}} MiB — version {{version}}",
       androidBody:
-        "An Android package (APK) to install Madrasti directly on an Android phone, without an app store.",
+        "One install file you open on your phone to install Madrasti directly, without an app store — engineers call it an APK.",
       androidButton: "Download the Android APK",
       androidPreparing: "In preparation",
       androidPreparingHint:
         "The direct download link is not published yet; the download button will appear here once a verified package is ready. Until then, you can install the web version from your browser using the steps below.",
-      variantLiteName: "Madrasti Lite (older phones)",
-      variantModernName: "Madrasti (modern phones)",
+      variantLiteName: "Madrasti — light version for old phones",
+      variantModernName: "Madrasti — full version for modern phones",
       variantSystem: "Your system",
       variantFeatures: "Difference",
       variantLiteFeatures: "Lighter effects — every feature, with no less security",
       variantModernFeatures: "The full experience, with full effects",
       variantSize: "Size",
       variantVersion: "Version",
-      variantSha256: "File SHA-256 fingerprint",
-      variantCertSha256: "Signing certificate SHA-256 fingerprint",
+      variantSha256: "The file's digital fingerprint (SHA-256)",
+      variantCertSha256: "The developer's digital stamp fingerprint (SHA-256)",
       variantComparison: "Comparing the two versions",
       variantSystemFrom: "Android {{version}} or newer",
       variantLiteSystemHint: "or a slow phone or one low on storage",
@@ -2426,9 +2455,9 @@ export const en = {
         "Google Play Protect may warn you because the app comes from outside the store. Never disable Play Protect or any protection on your device; if a file asks you to disable protection, stop at once — it is fake. Only if you downloaded the file from this page and both the file fingerprint and the signing-certificate fingerprint match the ones published here, choose More details, then Install anyway.",
       installStep4:
         "After installing, open Madrasti from its icon and sign in with your invited account; installing alone does not create an account.",
-      pwaTitle: "Install from the browser (PWA)",
+      pwaTitle: "Install from the browser, no file",
       pwaBody:
-        "You can install Madrasti from your browser to the home screen, so it works like an app on your phone or computer without an app store.",
+        "You can put Madrasti on your home screen from the browser itself, so it opens like an app on your phone or computer without an app store — engineers call it a PWA.",
       pwaInstall: "Install Madrasti on this device",
       pwaStep1: "Open the Madrasti website in your phone or computer browser.",
       pwaStep2: "Open the browser menu and choose “Install app” or “Add to Home Screen”.",
@@ -2446,7 +2475,11 @@ export const en = {
       title: "About Madrasti",
       intro:
         "Madrasti is a management system for schools and educational institutions, designed Arabic-first to bring the school's daily work into one digital register: from attendance and grades to fees and reports.",
-      featuresTitle: "What does the system manage?",
+      featuresTitle: "The register index: what does the system manage?",
+      contentsNote:
+        "Six pages in one register — read them like the contents of an attendance book.",
+      languagesStamp: "Arabic first",
+      devicesStamp: "Web & phone",
       orgsTitle: "Multiple organizations and branches",
       orgsBody:
         "The system manages more than one educational institution, each with its own branches, departments, students and team, with every organization's data isolated from the others.",
@@ -2467,7 +2500,7 @@ export const en = {
         "In-system notifications for the team and parents, and reports that bring the school's picture together in one place.",
       languagesTitle: "Arabic first, complete English",
       languagesBody:
-        "The interface is Arabic with RTL direction from the ground up, with complete English in LTR, and you can switch between the two languages at any time.",
+        "The interface is Arabic, read right to left as you read your notebook — engineers call it RTL — with complete English read left to right (LTR), and you can switch between the two languages at any time.",
       devicesTitle: "On the web and the phone",
       devicesBody:
         "Madrasti works from a computer or phone browser and can be installed to the home screen; an Android phone app is available from the download page, and the Apple app will appear soon.",
@@ -2478,7 +2511,7 @@ export const en = {
         "This page honestly describes how Madrasti protects the data of institutions, students and teams, without invented legal promises or claimed certifications.",
       isolationTitle: "Organization isolation",
       isolationBody:
-        "Each organization's data is isolated from the others by row-level security (RLS) policies in the database, so no organization can see another organization's data.",
+        "Every school sees only its own data, and no institution can look into another's — a lock inside the database checks every row before showing it; engineers call it RLS.",
       rolesTitle: "Role permissions and branch scopes",
       rolesBody:
         "Every user has a role with defined permissions, and their access can be limited to specific branches, so they reach only what their work needs.",
@@ -2494,9 +2527,9 @@ export const en = {
       offlineTitle: "Local copies for working offline",
       offlineBody:
         "So work can continue when the internet is gone for days, the web browser keeps local copies of your institution's data (such as the dashboard, attendance, grades and timetable) for up to 7 days, and entries not yet synced until they are sent or deleted by signing out. These copies on the web are not encrypted on the device, so whoever can reach your browser profile could read them; sign out on shared computers, or turn on shared-device mode, which shortens the copies' life to minutes. The phone app, by contrast, encrypts its local store. Signing out deletes all local copies from this device.",
-      captchaTitle: "Security check (Captcha) and a third party",
+      captchaTitle: "Proving you are human, and a third party",
       captchaBody:
-        "When the security check is enabled on sign-in and password recovery, the check widget is loaded from an external provider (hCaptcha or Cloudflare Turnstile, depending on the deployment's configuration), so that provider receives your device's IP address and the browser signals it needs to tell a person from automated programs, under its own privacy policy. The widget is not loaded on the rest of the system's pages, and if the check is not enabled in the deployment, your browser does not contact any captcha provider.",
+        "When the \u201cprove you are human\u201d step is enabled on sign-in and password recovery — engineers call it a Captcha — the check widget is loaded from an external provider (hCaptcha or Cloudflare Turnstile, depending on the deployment's configuration), so that provider receives your device's network address (its IP address) and the browser signals it needs to tell a person from automated programs, under its own privacy policy. The widget is not loaded on the rest of the system's pages, and if the check is not enabled in the deployment, your browser does not contact any captcha provider.",
       noSaleTitle: "No data selling, no advertising",
       noSaleBody: "Institution and student data is not sold, and is not used for advertising.",
       studentsTitle: "Student data stays within their institution",
@@ -2514,6 +2547,11 @@ export const en = {
       body2:
         "He built Madrasti to be the digital school register, Arabic first: a system that brings attendance, grades, the timetable, fees and reports together in one place, on the web and the phone, with an original design inspired by the paper notebooks and registers of the school.",
       stamp: "The school register",
+      coverNote: "The cover page: who wrote this register?",
+      signatureLabel: "Developer signature",
+      factSudan: "From Sudan",
+      factArabic: "Arabic first",
+      factRegister: "An original digital register",
     },
   },
   errors: {

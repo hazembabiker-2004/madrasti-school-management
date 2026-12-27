@@ -2,11 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { EXPECTED_PROJECT_REF } from "@/integrations/supabase/project-guard";
 import {
+  buildSupabaseConfig,
   ensureSupabaseConfig,
+  hasBuildSupabaseConfig,
   resetRuntimeConfigForTests,
   resolveSupabaseConfig,
 } from "@/integrations/supabase/runtime-config";
 import {
+  connectionGate,
   parsePublicConfig,
   resolvePublicConfigFromEnv,
   shouldBlockForConfig,
@@ -102,6 +105,61 @@ describe("shouldBlockForConfig", () => {
     expect(shouldBlockForConfig("/", true, false)).toBe(false);
     expect(shouldBlockForConfig("/download", false, false)).toBe(false);
     expect(shouldBlockForConfig("/about", false, false)).toBe(false);
+  });
+});
+
+describe("build-time config validation", () => {
+  beforeEach(() => {
+    resetRuntimeConfigForTests();
+    window.localStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    resetRuntimeConfigForTests();
+    window.localStorage.clear();
+  });
+
+  it("a valid build config is ready at once", () => {
+    vi.stubEnv("VITE_SUPABASE_URL", `${URL_OK}/`);
+    vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", KEY_OK);
+    expect(buildSupabaseConfig()).toEqual({ url: URL_OK, key: KEY_OK });
+    expect(hasBuildSupabaseConfig()).toBe(true);
+    expect(connectionGate("/login", "ready")).toBe("render");
+  });
+
+  it("present-but-invalid build config never opens an enabled login", async () => {
+    // Non-publishable key present at build time: presence alone used
+    // to mark the connection ready and render a doomed /login.
+    vi.stubEnv("VITE_SUPABASE_URL", URL_OK);
+    vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "not-a-publishable-key");
+    expect(buildSupabaseConfig()).toBeNull();
+    expect(hasBuildSupabaseConfig()).toBe(false);
+    expect(resolveSupabaseConfig()).toBeNull();
+
+    // It falls through to the runtime config instead…
+    const fetchFn = vi.fn<typeof fetch>(async () => Response.json({ url: URL_OK, key: KEY_OK }));
+    await expect(ensureSupabaseConfig(fetchFn)).resolves.toBe(true);
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(resolveSupabaseConfig()).toEqual({ url: URL_OK, key: KEY_OK });
+
+    // …and when runtime also fails, /login meets the connection-error
+    // page (sign-in disabled), never an enabled form.
+    resetRuntimeConfigForTests();
+    window.localStorage.clear();
+    const unavailable = vi.fn<typeof fetch>(async () =>
+      Response.json({ error: "config_unavailable" }, { status: 503 }),
+    );
+    await expect(ensureSupabaseConfig(unavailable)).resolves.toBe(false);
+    expect(connectionGate("/login", "unavailable")).toBe("connection-error");
+  });
+
+  it("a wrong-project build URL is invalid too, not ready", () => {
+    vi.stubEnv("VITE_SUPABASE_URL", "https://aaaaaaaaaaaaaaaaaaaa.supabase.co");
+    vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", KEY_OK);
+    expect(buildSupabaseConfig()).toBeNull();
+    expect(hasBuildSupabaseConfig()).toBe(false);
+    expect(resolveSupabaseConfig()).toBeNull();
   });
 });
 

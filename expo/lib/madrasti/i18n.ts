@@ -22,7 +22,12 @@ const ar = {
   captchaDone: "اكتمل التحقق الأمني",
   captchaRequired: "أكمل التحقق الأمني أولاً ثم حاول مجدداً.",
   captchaConfigError: "إعدادات التحقق الأمني غير مكتملة. تواصل مع مسؤول المنصة.",
-  configMissing: "التطبيق غير مهيأ بعد: اضبط EXPO_PUBLIC_SUPABASE_URL والمفتاح العام.",
+  configMissing:
+    "تعثّر دفتر: لم يكتمل إعداد الاتصال في هذا التطبيق بعد، فتسجيل الدخول متوقف حتى يكتمل. الصفحات العامة أسفل الشاشة تعمل كما هي.",
+  connectionTitle: "تعثّر دفتر في الطريق إليك",
+  connectionReason:
+    "تعذّر تجهيز الاتصال بخادم مدرستي الآن. بياناتك كما هي، ولم يضع منها شيء؛ انتظر قليلاً ثم حاول مجدداً.",
+  connectionRetry: "حاول مجدداً",
   loading: "جارٍ التحميل…",
   retry: "إعادة المحاولة",
   error: "حدث خطأ",
@@ -332,15 +337,15 @@ const ar = {
   publicDeveloper: "عن المطور",
   publicDownloadIntro:
     "اختر الطريقة المناسبة لجهازك لاستخدام مدرستي. الدخول إلى حسابك يكون بالدعوة فقط، أياً كانت الطريقة.",
-  publicDownloadAndroidTitle: "أندرويد (APK)",
+  publicDownloadAndroidTitle: "هاتفك قديم أم حديث؟",
   publicDownloadAndroidBody:
-    "حزمة APK لأجهزة أندرويد قيد التجهيز: سيظهر زر تنزيلها في صفحة التنزيل في موقع مدرستي فور تجهيز حزمة متحقق منها. افتح الصفحة من الزر أدناه لمتابعة حالتها، أو ثبّت نسخة المتصفح (PWA) الآن.",
-  publicDownloadPwaTitle: "المتصفح (PWA)",
+    "في صفحة التنزيل بالموقع سؤال واحد: هاتفك قديم أم حديث؟ ولكل إجابة زر تنزيل واضح باسمها — نسخة خفيفة للهاتف القديم ونسخة كاملة للحديث، وكلتاهما بكل الوظائف والأمان نفسه. افتح الصفحة من الزر أدناه.",
+  publicDownloadPwaTitle: "التثبيت من المتصفح دون ملف",
   publicDownloadPwaBody:
-    "يعمل مدرستي أيضاً من متصفح الجهاز كتطبيق ويب تقدمي (PWA) دون تثبيت من متجر: افتح موقع مدرستي في المتصفح وأضفه إلى الشاشة الرئيسية إن أتاح المتصفح ذلك.",
+    "يمكنك وضع مدرستي على الشاشة الرئيسية من المتصفح نفسه، فيفتح كتطبيق دون متجر — يسميها المهندسون PWA: افتح موقع مدرستي في المتصفح وأضفه إلى الشاشة الرئيسية إن أتاح المتصفح ذلك.",
   publicDownloadAppleTitle: "أجهزة Apple",
   publicDownloadAppleBody:
-    "تطبيق Apple سيظهر قريباً. حتى ذلك الحين يمكن استخدام مدرستي من متصفح الجهاز عبر نسخة الويب (PWA).",
+    "تطبيق Apple سيظهر قريباً. حتى ذلك الحين يمكن استخدام مدرستي من متصفح الجهاز أو إضافته إلى الشاشة الرئيسية.",
   publicDownloadInviteTitle: "الدخول بالدعوة فقط",
   publicDownloadInviteBody:
     "لا يوجد تسجيل عام مفتوح: تُنشأ الحسابات بدعوة من إدارة المؤسسة أو المنصة، ثم يعيّن صاحب الحساب كلمة مروره من رابط الدعوة.",
@@ -373,7 +378,7 @@ const ar = {
     "هذه الصفحة شرح مبسط وصادق لطريقة حماية البيانات داخل مدرستي، وليست نصاً قانونياً ولا وعداً بما لم يُبنَ بعد.",
   publicPrivacyIsolationTitle: "عزل بيانات كل مؤسسة",
   publicPrivacyIsolationBody:
-    "تُعزل بيانات كل مؤسسة عن غيرها في قاعدة البيانات بقواعد أمان على مستوى الصفوف (RLS)، فلا يصل حساب إلى بيانات مؤسسة لا ينتمي إليها.",
+    "كل مدرسة ترى بياناتها هي فقط، ولا يصل حساب إلى بيانات مؤسسة لا ينتمي إليها — يحرس ذلك قفل داخل قاعدة البيانات يفحص كل صف قبل عرضه، يسميه المهندسون RLS.",
   publicPrivacyRolesTitle: "أدوار ونطاقات صلاحية",
   publicPrivacyRolesBody:
     "لكل حساب دور ونطاق محددان — مثل إدارة المؤسسة أو فرع أو شعبة — وتُفحص الصلاحية عند كل عملية، لا بمجرد إخفاء الأزرار من الواجهة.",
@@ -469,7 +474,12 @@ const en: Record<MessageKey, string> = {
   captchaDone: "Security check complete",
   captchaRequired: "Complete the security check first, then try again.",
   captchaConfigError: "Security-check settings are incomplete. Contact the platform administrator.",
-  configMissing: "App not configured: set EXPO_PUBLIC_SUPABASE_URL and the publishable key.",
+  configMissing:
+    "Daftar stumbled: this app's connection setup is not complete yet, so sign-in is paused until it is. The public pages below work as usual.",
+  connectionTitle: "Daftar stumbled on the way to you",
+  connectionReason:
+    "We could not get the connection to the Madrasti server ready just now. Your data is untouched and nothing is lost; wait a little, then try again.",
+  connectionRetry: "Try again",
   loading: "Loading…",
   retry: "Retry",
   error: "Something went wrong",
@@ -791,15 +801,15 @@ const en: Record<MessageKey, string> = {
   publicDeveloper: "About the developer",
   publicDownloadIntro:
     "Choose the way that suits your device to use Madrasti. Access to your account is by invitation only, whichever way you choose.",
-  publicDownloadAndroidTitle: "Android (APK)",
+  publicDownloadAndroidTitle: "Is your phone old or modern?",
   publicDownloadAndroidBody:
-    "The Android APK package is in preparation: its download button will appear on the download page on the Madrasti website as soon as a verified package is ready. Open the page with the button below to follow its status, or install the browser version (PWA) now.",
-  publicDownloadPwaTitle: "Browser (PWA)",
+    "The website download page asks one question — is your phone old or modern? — and each answer has its own clearly named download button: a light version for old phones and the full version for modern ones, both with every feature and the same security. Open the page with the button below.",
+  publicDownloadPwaTitle: "Install from the browser, no file",
   publicDownloadPwaBody:
-    "Madrasti also runs in the device browser as a progressive web app (PWA), with no store installation: open the Madrasti website in your browser and add it to the home screen if the browser offers that.",
+    "You can put Madrasti on your home screen from the browser itself, so it opens like an app without a store — engineers call it a PWA: open the Madrasti website in your browser and add it to the home screen if the browser offers that.",
   publicDownloadAppleTitle: "Apple devices",
   publicDownloadAppleBody:
-    "The Apple app is coming soon. Until then, Madrasti can be used from the device browser through the web version (PWA).",
+    "The Apple app is coming soon. Until then, Madrasti can be used from the device browser or added to the home screen.",
   publicDownloadInviteTitle: "Invitation-only access",
   publicDownloadInviteBody:
     "There is no open public sign-up: accounts are created by invitation from the institution or platform administration, and the account holder then sets their own password from the invitation link.",
@@ -833,7 +843,7 @@ const en: Record<MessageKey, string> = {
     "This page is a plain, honest explanation of how data is protected inside Madrasti. It is not a legal text, and it promises nothing that has not been built.",
   publicPrivacyIsolationTitle: "Each institution's data is isolated",
   publicPrivacyIsolationBody:
-    "Every institution's data is isolated from the others in the database with row-level security rules (RLS), so an account cannot reach data of an institution it does not belong to.",
+    "Every school sees only its own data, and no account can reach an institution it does not belong to — a lock inside the database checks every row before showing it; engineers call it RLS.",
   publicPrivacyRolesTitle: "Roles and permission scopes",
   publicPrivacyRolesBody:
     "Each account has a defined role and scope — such as institution, branch or section administration — and permission is checked on every operation, not merely by hiding buttons in the interface.",

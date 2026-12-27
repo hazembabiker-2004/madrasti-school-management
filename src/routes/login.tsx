@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } fro
 import { useTranslation } from "react-i18next";
 
 import { Brand } from "@/components/app/Brand";
+import { ConnectionRetryButton } from "@/components/app/ConnectionState";
 import { DaftarMascot } from "@/components/app/MosaicWelcome";
 import { useCaptchaField } from "@/components/app/CaptchaField";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -13,11 +14,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
 import {
+  isSupabaseConfigError,
   scrubCredentialUrl,
   sessionIdentityTracker,
   validateLogin,
   type LoginErrors,
 } from "@/lib/auth-flow";
+import { useConnection } from "@/lib/connection-context";
 import { isSharedDevice, setSharedDevice } from "@/lib/device-security";
 import { errorKey } from "@/lib/errors";
 import { usePrefs } from "@/lib/prefs";
@@ -31,6 +34,7 @@ function LoginPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const connection = useConnection();
   const { lang, setLang } = usePrefs();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -38,6 +42,9 @@ function LoginPage() {
   const [fieldErrors, setFieldErrors] = useState<LoginErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  // Once the connection itself is proven down, sign-in stays
+  // disabled with the human reason — no repeated doomed submits.
+  const [connectionDown, setConnectionDown] = useState(false);
   // Duplicate-submit guard: the ref closes the gap before the
   // disabled state re-renders (double tap / Enter repeat).
   const submittingRef = useRef(false);
@@ -93,14 +100,31 @@ function LoginPage() {
     } catch (error) {
       // Captcha tokens are single-use; re-arm the widget for the retry.
       captcha.reset();
-      const message = (error as { message?: string })?.message ?? "";
-      setFormError(
-        /Missing Supabase environment/i.test(message) ? t("auth.configError") : t(errorKey(error)),
-      );
+      // Every configuration failure the guards can throw (missing env,
+      // non-publishable key, wrong project, …), not only the missing
+      // one: sign-in pauses with the honest reason and a retry that
+      // re-checks the connection and re-enables the form, instead of
+      // a generic error on a button that can only fail again.
+      if (isSupabaseConfigError(error)) {
+        setConnectionDown(true);
+        setFormError(t("connection.serverReason"));
+      } else {
+        setFormError(t(errorKey(error)));
+      }
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
     }
+  }
+
+  // Retry is never a dead end: it re-checks the connection through
+  // the root (runtime config fetch; failure settles onto the full
+  // connection-error page) and re-enables sign-in right away, so a
+  // repaired configuration works without reloading the page.
+  function onRetryConnection() {
+    setConnectionDown(false);
+    setFormError(null);
+    connection.retry();
   }
 
   const features = [
@@ -118,10 +142,10 @@ function LoginPage() {
         </div>
         <div className="max-w-lg">
           <h2 className="text-4xl font-bold leading-snug">{t("auth.panelTitle")}</h2>
-          <p className="mt-4 leading-8 opacity-80">{t("auth.panelBody")}</p>
+          <p className="mt-4 text-lg leading-9 opacity-90">{t("auth.panelBody")}</p>
           <ul className="mt-8 space-y-3">
             {features.map((f) => (
-              <li key={f.label} className="flex items-center gap-3 text-sm">
+              <li key={f.label} className="flex items-center gap-3 text-base">
                 <span className="stamp-outline grid size-9 place-items-center text-sidebar-primary">
                   <f.icon className="size-4" aria-hidden />
                 </span>
@@ -130,7 +154,7 @@ function LoginPage() {
             ))}
           </ul>
         </div>
-        <p className="text-xs opacity-60">{t("common.tagline")}</p>
+        <p className="text-sm opacity-80">{t("common.tagline")}</p>
       </section>
 
       <section className="flex items-center justify-center px-4 py-10 sm:px-8">
@@ -142,11 +166,11 @@ function LoginPage() {
           <div className="mb-6 flex items-start justify-between gap-4">
             <div>
               <h1 className="text-3xl font-bold leading-tight">{t("auth.title")}</h1>
-              <p className="mt-2 text-sm leading-6 text-muted-foreground">{t("auth.subtitle")}</p>
+              <p className="mt-2 text-base leading-7 text-muted-foreground">{t("auth.subtitle")}</p>
             </div>
             <Button
               variant="ghost"
-              size="sm"
+              className="min-h-11 text-base"
               aria-label={t("common.language")}
               onClick={() => setLang(lang === "ar" ? "en" : "ar")}
             >
@@ -154,7 +178,11 @@ function LoginPage() {
             </Button>
           </div>
 
-          <form onSubmit={onSubmit} noValidate className="space-y-5 notebook-surface p-6 sm:p-8">
+          <form
+            onSubmit={onSubmit}
+            noValidate
+            className="notebook-surface ruled-paper ledger-margin space-y-5 p-6 sm:p-8"
+          >
             {formError ? (
               <Alert variant="destructive">
                 <AlertDescription>{formError}</AlertDescription>
@@ -197,7 +225,7 @@ function LoginPage() {
                 />
                 <button
                   type="button"
-                  className="absolute end-2 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="absolute end-1 top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   aria-label={showPassword ? t("auth.hidePassword") : t("auth.showPassword")}
                   onClick={() => setShowPassword((v) => !v)}
                 >
@@ -210,7 +238,7 @@ function LoginPage() {
                 </p>
               ) : null}
             </div>
-            <label className="flex cursor-pointer items-start gap-3 text-sm">
+            <label className="flex min-h-11 cursor-pointer items-start gap-3 text-base">
               <input
                 type="checkbox"
                 className="mt-1 size-4 shrink-0 accent-primary"
@@ -226,11 +254,21 @@ function LoginPage() {
               </span>
             </label>
             {captcha.element}
+            {connectionDown ? (
+              <div className="space-y-3">
+                <p className="text-base font-medium text-stamp">{t("connection.signInDisabled")}</p>
+                <ConnectionRetryButton
+                  retrying={connection.retrying}
+                  onRetry={onRetryConnection}
+                  className="w-full"
+                />
+              </div>
+            ) : null}
             <Button
               type="submit"
               size="lg"
-              className="h-11 w-full rounded-xl"
-              disabled={submitting}
+              className="min-h-12 w-full rounded-xl text-base"
+              disabled={submitting || connectionDown}
               aria-busy={submitting || undefined}
             >
               {submitting ? t("auth.signingIn") : t("auth.signIn")}
@@ -238,7 +276,7 @@ function LoginPage() {
             <p className="text-center text-sm">
               <Link
                 to="/set-password"
-                className="text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                className="inline-flex min-h-11 items-center px-2 text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
               >
                 {t("auth.forgotPassword")}
               </Link>
@@ -246,7 +284,7 @@ function LoginPage() {
           </form>
           <nav
             aria-label={t("public.nav.footerNav")}
-            className="mt-6 flex flex-wrap justify-center gap-x-4 gap-y-1 text-sm text-muted-foreground"
+            className="mt-6 flex flex-wrap justify-center gap-x-4 gap-y-1 text-base text-muted-foreground"
           >
             {(
               [

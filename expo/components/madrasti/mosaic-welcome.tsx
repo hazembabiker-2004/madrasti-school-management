@@ -17,8 +17,28 @@ import { useReduceMotion } from "@/lib/motion";
  * react-native-svg paths only — no image asset, works offline, and
  * stays legible at 44pt on a weak phone.
  */
-export function DaftarMascot({ size = 64 }: { size?: number }) {
+export type DaftarPose = "wave" | "point" | "stamp" | "carry" | "trip";
+
+export function DaftarMascot({
+  size = 64,
+  pose = "wave",
+}: {
+  size?: number;
+  /** Same gestures as the web register: greeting, pointing, stamping,
+      carrying the sheet, or tripped over its pencil (connection). */
+  pose?: DaftarPose;
+}) {
   const c = useMadrastiColors();
+  const arm =
+    pose === "point"
+      ? "rotate(38 74 58)"
+      : pose === "stamp"
+        ? "rotate(62 74 58)"
+        : pose === "carry"
+          ? "rotate(88 74 58)"
+          : pose === "trip"
+            ? "rotate(128 74 58)"
+            : undefined;
   return (
     <Svg width={size} height={size} viewBox="0 0 96 96" accessibilityElementsHidden>
       <Path
@@ -27,8 +47,9 @@ export function DaftarMascot({ size = 64 }: { size?: number }) {
         stroke={c.primary}
         strokeWidth={5}
         strokeLinecap="round"
+        transform={arm}
       />
-      <Path d="M88 34 l3.5-8 2.5 8.5z" fill={c.brass} />
+      <Path d="M88 34 l3.5-8 2.5 8.5z" fill={c.brass} transform={arm} />
       <Path
         d="M48 22c-6.5-4-14-5.2-22-4v52c8-1.2 15.5 0 22 4 6.5-4 14-5.2 22-4V18c-8-1.2-15.5 0-22 4z"
         fill={c.card}
@@ -47,13 +68,40 @@ export function DaftarMascot({ size = 64 }: { size?: number }) {
       />
       <Circle cx={39} cy={40} r={3.2} fill={c.ink} />
       <Circle cx={57} cy={40} r={3.2} fill={c.ink} />
-      <Path
-        d="M42 50c2 2.4 10 2.4 12 0"
-        fill="none"
-        stroke={c.ink}
-        strokeWidth={3.2}
-        strokeLinecap="round"
-      />
+      {pose === "trip" ? (
+        <>
+          <Path
+            d="M42 52c2-2 4 2 6 0s4 2 6 0"
+            fill="none"
+            stroke={c.ink}
+            strokeWidth={3}
+            strokeLinecap="round"
+          />
+          <Path
+            d="M34 32l9-3M53 29l9 3"
+            fill="none"
+            stroke={c.ink}
+            strokeWidth={2.6}
+            strokeLinecap="round"
+          />
+          <Path
+            d="M18 88l20-4"
+            fill="none"
+            stroke={c.primary}
+            strokeWidth={4.5}
+            strokeLinecap="round"
+          />
+          <Path d="M38 84l6-1-4.5 4z" fill={c.brass} />
+        </>
+      ) : (
+        <Path
+          d="M42 50c2 2.4 10 2.4 12 0"
+          fill="none"
+          stroke={c.ink}
+          strokeWidth={3.2}
+          strokeLinecap="round"
+        />
+      )}
       <Circle cx={33} cy={49} r={3.4} fill={c.stamp} opacity={0.7} />
       <Circle cx={63} cy={49} r={3.4} fill={c.stamp} opacity={0.7} />
       <Path d="M36 76v6M60 76v6" stroke={c.primary} strokeWidth={4.5} strokeLinecap="round" />

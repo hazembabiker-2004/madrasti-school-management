@@ -38,7 +38,7 @@ export default function LoginScreen() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<"credentials" | "connection" | null>(null);
   // Inert unless EXPO_PUBLIC_CAPTCHA_URL is configured (see lib/madrasti/captcha.ts).
   const [captcha] = useState(expoCaptchaState);
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
@@ -91,7 +91,7 @@ export default function LoginScreen() {
       return false;
     }
     setBusy(true);
-    setFailed(false);
+    setFailed(null);
     setCaptchaNotice(null);
     const options = captchaOptions(captchaToken);
     // Deadline-bounded (pentest5): a hung sign-in fails visibly
@@ -108,7 +108,10 @@ export default function LoginScreen() {
     setCaptchaToken(null);
     if (error) {
       setBusy(false);
-      setFailed(true);
+      // A network/timeout failure is دفتر tripping, not wrong
+      // credentials: say so in human words and offer a real retry.
+      const message = error.message ?? "";
+      setFailed(/timeout|network|fetch|connection/i.test(message) ? "connection" : "credentials");
       return false;
     }
     // No automatic invitation claim (wave324 vuln 7): each organization
@@ -130,9 +133,15 @@ export default function LoginScreen() {
       <Card>
         <Text style={[styles.heading, dir.align]}>{t(locale, "login")}</Text>
         {!configured ? (
-          <Text accessibilityRole="alert" style={[styles.warn, dir.align]}>
-            {t(locale, "configMissing")}
-          </Text>
+          <View style={styles.connectionSheet}>
+            <DaftarMascot size={72} pose="trip" />
+            <Text accessibilityRole="header" style={[styles.heading, dir.align]}>
+              {t(locale, "connectionTitle")}
+            </Text>
+            <Text accessibilityRole="alert" style={[styles.connectionBody, dir.align]}>
+              {t(locale, "configMissing")}
+            </Text>
+          </View>
         ) : null}
         <Field
           label={t(locale, "email")}
@@ -159,7 +168,14 @@ export default function LoginScreen() {
           error={passwordError}
           locale={locale}
         />
-        {failed ? (
+        {failed === "connection" ? (
+          <View style={styles.connectionSheet}>
+            <DaftarMascot size={64} pose="trip" />
+            <Text accessibilityRole="alert" style={[styles.connectionBody, dir.align]}>
+              {t(locale, "connectionReason")}
+            </Text>
+          </View>
+        ) : failed ? (
           <Text accessibilityRole="alert" style={[styles.warn, dir.align]}>
             {t(locale, "loginFailed")}
           </Text>
@@ -182,7 +198,7 @@ export default function LoginScreen() {
           />
         ) : null}
         <Btn
-          label={t(locale, "signIn")}
+          label={t(locale, failed === "connection" ? "connectionRetry" : "signIn")}
           live
           busyLabel={t(locale, "loading")}
           successLabel={t(locale, "actionDone")}
@@ -239,10 +255,17 @@ function makeStyles(colors: MadrastiColors, eff: EffectiveComfort) {
       fontFamily: fontFamily.bold,
       color: colors.ink,
     },
+    connectionSheet: { alignItems: "center", gap: 8, paddingVertical: 4 },
+    connectionBody: {
+      color: colors.text,
+      fontSize: fs(17),
+      lineHeight: lh(17),
+      fontFamily: fontFamily.regular,
+    },
     warn: {
       color: colors.absent,
-      fontSize: fs(15),
-      lineHeight: lh(15),
+      fontSize: fs(16),
+      lineHeight: lh(16),
       fontFamily: fontFamily.regular,
     },
     publicLinks: {

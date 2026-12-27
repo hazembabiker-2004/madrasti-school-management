@@ -144,3 +144,47 @@ export function useGuardedAction<Args extends unknown[]>(
   );
   return { run, pending };
 }
+
+/* ------------------------------------------------------------------ */
+/* Opening splash: first entry of the session only, never on public   */
+/* pages, instantly skippable. Public pages must open straight onto   */
+/* their content — no loading gate in front of a page that needs no   */
+/* connection at all.                                                 */
+/* ------------------------------------------------------------------ */
+
+export const SPLASH_SESSION_KEY = "madrasti.splash.v1";
+
+/** Pages that open with the greeting; everything else opens directly. */
+export function isSplashEntryPath(pathname: string): boolean {
+  return pathname === "/" || pathname === "/login";
+}
+
+export function hasSeenSplashThisSession(): boolean {
+  try {
+    if (typeof sessionStorage === "undefined") return true;
+    return sessionStorage.getItem(SPLASH_SESSION_KEY) !== null;
+  } catch {
+    return true;
+  }
+}
+
+export function markSplashSeenThisSession(): void {
+  try {
+    sessionStorage.setItem(SPLASH_SESSION_KEY, "done");
+  } catch {
+    // Session-only dismissal; the caller also hides it in state.
+  }
+}
+
+/**
+ * The welcome pages stay testable on a real device: `?welcome=1`
+ * replays them even after they were seen, so anyone can check the
+ * four pages actually appear. Harmless — it only replays a greeting.
+ */
+export function isWelcomeForced(search: string): boolean {
+  try {
+    return new URLSearchParams(search).get("welcome") === "1";
+  } catch {
+    return false;
+  }
+}

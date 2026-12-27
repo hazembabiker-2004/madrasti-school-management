@@ -158,7 +158,7 @@ export function DownloadSheet({
 
       {phase === "downloading" && onCancel ? (
         <div className="mt-3">
-          <Button type="button" variant="outline" size="sm" onClick={onCancel}>
+          <Button type="button" variant="outline" className="min-h-11 text-base" onClick={onCancel}>
             {t("downloadSheet.cancel")}
           </Button>
         </div>
@@ -166,12 +166,12 @@ export function DownloadSheet({
       {(phase === "error" || phase === "cancelled") && (onRetry || directUrl) ? (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {onRetry ? (
-            <Button type="button" size="sm" onClick={onRetry}>
+            <Button type="button" className="min-h-11 text-base" onClick={onRetry}>
               {t("downloadSheet.retry")}
             </Button>
           ) : null}
           {directUrl ? (
-            <Button asChild variant="outline" size="sm">
+            <Button asChild variant="outline" className="min-h-11 text-base">
               <a href={directUrl} download>
                 {t("downloadSheet.directLink")}
               </a>
@@ -256,16 +256,44 @@ export function ApkDownloadButton({
 
   const view = downloadProgressView(phase, received, total);
 
+  const percent = view.percent;
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" disabled={phase === "downloading"} onClick={() => void start()}>
-          {label}
+        <Button
+          type="button"
+          size="lg"
+          disabled={phase === "downloading"}
+          aria-busy={phase === "downloading" || undefined}
+          onClick={() => void start()}
+          className="relative min-h-12 w-full overflow-hidden text-base sm:w-auto sm:min-w-64"
+        >
+          {/* Progress lives inside the button: ruled rows fill as
+              real bytes land; no invented percent without a total. */}
+          {phase === "downloading" ? (
+            <span aria-hidden="true" className="absolute inset-0 overflow-hidden">
+              {percent !== null ? (
+                <span
+                  className="absolute inset-y-0 start-0 bg-primary-foreground/30 transition-[width] duration-300 motion-reduce:transition-none"
+                  style={{ width: `${percent}%` }}
+                />
+              ) : (
+                <span className="download-row-waiting absolute inset-y-0 start-0 w-1/3 bg-primary-foreground/30 motion-reduce:animate-none" />
+              )}
+            </span>
+          ) : null}
+          <span className="relative">
+            {phase === "downloading"
+              ? percent !== null
+                ? `${label} — ${t("downloadSheet.percent", { percent })}`
+                : t("downloadSheet.preparing", { name })
+              : label}
+          </span>
         </Button>
         <a
           href={url}
           download
-          className="text-sm font-semibold text-primary underline decoration-brass decoration-2 underline-offset-4"
+          className="inline-flex min-h-11 items-center px-2 text-base font-semibold text-primary underline decoration-brass decoration-2 underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {t("downloadSheet.directLink")}
         </a>

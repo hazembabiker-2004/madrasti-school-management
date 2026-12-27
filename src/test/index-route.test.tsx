@@ -23,6 +23,11 @@ vi.mock("@/integrations/supabase/client", () => ({
 vi.mock("@tanstack/react-router", () => ({
   createFileRoute: (path: string) => (options: unknown) => ({ options, path }),
   useNavigate: () => fake.navigate,
+  Link: ({ to, children, ...rest }: { to?: string; children?: React.ReactNode }) => (
+    <a href={typeof to === "string" ? to : "#"} {...rest}>
+      {children}
+    </a>
+  ),
 }));
 
 // Imported after the mocks above (vitest hoists vi.mock).
@@ -65,9 +70,14 @@ describe("entry route failure handling", () => {
       ),
     );
     renderIndex();
+    // Full دفتر connection page: human reason, retry, public pages,
+    // sign-in disabled until the connection works.
     expect(
-      await screen.findByText("إعدادات الاتصال غير مكتملة. تواصل مع مسؤول المنصة."),
+      await screen.findByRole("heading", { name: "تعثّر دفتر في الطريق إليك" }),
     ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "حاول مجدداً" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "تسجيل الدخول" })).toBeDisabled();
+    expect(screen.getByRole("link", { name: "عن مدرستي" })).toBeInTheDocument();
     expect(fake.navigate).not.toHaveBeenCalled();
   });
 
@@ -77,7 +87,7 @@ describe("entry route failure handling", () => {
     await waitFor(() =>
       expect(fake.navigate).toHaveBeenCalledWith({ to: "/login", replace: true }),
     );
-    expect(screen.queryByText("إعدادات الاتصال غير مكتملة. تواصل مع مسؤول المنصة.")).toBeNull();
+    expect(screen.queryByText("تعثّر دفتر في الطريق إليك")).toBeNull();
   });
 
   it("sends a transient session failure to /login with no configuration alert", async () => {
@@ -86,6 +96,6 @@ describe("entry route failure handling", () => {
     await waitFor(() =>
       expect(fake.navigate).toHaveBeenCalledWith({ to: "/login", replace: true }),
     );
-    expect(screen.queryByText("إعدادات الاتصال غير مكتملة. تواصل مع مسؤول المنصة.")).toBeNull();
+    expect(screen.queryByText("تعثّر دفتر في الطريق إليك")).toBeNull();
   });
 });

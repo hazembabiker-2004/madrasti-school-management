@@ -109,7 +109,7 @@
   --secondary: oklch(0.921 0.025 83.4); /* sand #EDE4D3 */
   --secondary-foreground: oklch(0.275 0.02 169.2);
   --muted: oklch(0.933 0.02 84.6);
-  --muted-foreground: oklch(0.463 0.023 157.2);
+  --muted-foreground: oklch(0.415 0.025 157.2); /* stronger ink for sub-text, all ages */
   --accent: oklch(0.929 0.021 136.6); /* pale ledger tint */
   --accent-foreground: oklch(0.334 0.062 158.3);
   --destructive: oklch(0.503 0.148 31.8); /* stamp red #A83A28 */
@@ -158,7 +158,7 @@
   --secondary: oklch(0.308 0.02 159.3);
   --secondary-foreground: oklch(0.931 0.019 90.5);
   --muted: oklch(0.289 0.019 161.1);
-  --muted-foreground: oklch(0.803 0.022 134.1);
+  --muted-foreground: oklch(0.84 0.022 134.1);
   --accent: oklch(0.349 0.035 160);
   --accent-foreground: oklch(0.925 0.028 138.7);
   --destructive: oklch(0.719 0.11 33.9);
@@ -370,6 +370,80 @@ body {
   to {
     opacity: 1;
     transform: none;
+  }
+}
+
+/*
+ * Public register pages: faint ruled rows under the writing, a fixed
+ * red margin, and index tabs that stick out of the sheet like the
+ * thumb-tabs of a paper register. Light lines only — the text stays
+ * the darkest thing on the page.
+ */
+@utility ruled-paper {
+  background-color: var(--card);
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 31px,
+    color-mix(in oklch, var(--border) 42%, transparent) 31px,
+    color-mix(in oklch, var(--border) 42%, transparent) 32px
+  );
+}
+@utility index-tab {
+  border: 1px solid var(--border);
+  border-block-end: none;
+  border-start-start-radius: 0.625rem;
+  border-start-end-radius: 0.625rem;
+  box-shadow: 0 -1px 2px oklch(0.275 0.02 169.2 / 0.08);
+}
+@utility sticker {
+  border: 1.5px dashed color-mix(in oklch, var(--brass) 65%, transparent);
+  border-radius: 999px;
+  background-color: color-mix(in oklch, var(--warning) 45%, var(--card));
+  color: var(--foreground);
+}
+/* The mosaic finishes drawing دفتر: strokes ink themselves in, then
+   the name tiles land. Reduced motion shows the finished drawing. */
+.daftar-draw path,
+.daftar-draw circle {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: madrasti-draw 0.65s ease-out forwards;
+}
+@keyframes madrasti-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+/* دفتر tripped: a small sheepish wobble, never a shake of alarm. */
+.daftar-trip {
+  transform-origin: 50% 85%;
+  animation: madrasti-trip 0.9s ease-in-out 1;
+}
+@keyframes madrasti-trip {
+  0% {
+    transform: rotate(0deg);
+  }
+  35% {
+    transform: rotate(-5deg) translateY(2px);
+  }
+  65% {
+    transform: rotate(2deg);
+  }
+  100% {
+    transform: rotate(-2deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .daftar-draw path,
+  .daftar-draw circle {
+    stroke-dasharray: none;
+    stroke-dashoffset: 0;
+    animation: none;
+  }
+  .daftar-trip {
+    animation: none;
+    transform: rotate(-2deg);
   }
 }
 
