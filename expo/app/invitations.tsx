@@ -70,20 +70,20 @@ export default function InvitationsScreen() {
 
   if (ready && !session) return <Redirect href="/login" />;
 
-  async function redeem() {
-    if (busyId || !normalizedCode) return;
+  async function redeem(): Promise<boolean> {
+    if (busyId || !normalizedCode) return false;
     const forIdentity = identityKey;
     setBusyId("portal-code");
     setNotice(null);
     setFailed(null);
     try {
       const outcome = await redeemPortalCode(normalizedCode);
-      if (identityRef.current !== forIdentity) return;
+      if (identityRef.current !== forIdentity) return false;
       if (outcome.ok) {
         setCode("");
         setNotice(t(locale, "portalCodeLinked"));
         router.replace("/(tabs)/me");
-        return;
+        return true;
       }
       setFailed(
         t(
@@ -95,35 +95,39 @@ export default function InvitationsScreen() {
               : "portalCodeInvalid",
         ),
       );
+      return false;
     } catch {
-      if (identityRef.current !== forIdentity) return;
+      if (identityRef.current !== forIdentity) return false;
       setFailed(t(locale, "invitationActionFailed"));
+      return false;
     } finally {
       if (identityRef.current === forIdentity) setBusyId(null);
     }
   }
 
-  async function respond(invitation: FamilyInvitation, accept: boolean) {
-    if (busyId) return;
+  async function respond(invitation: FamilyInvitation, accept: boolean): Promise<boolean> {
+    if (busyId) return false;
     const forIdentity = identityKey;
     setBusyId(invitation.membershipId);
     setNotice(null);
     setFailed(null);
     try {
       const outcome = await respondToInvitation(invitation.membershipId, accept);
-      if (identityRef.current !== forIdentity) return;
+      if (identityRef.current !== forIdentity) return false;
       if (outcome === "active") {
         await reload();
-        if (identityRef.current !== forIdentity) return;
+        if (identityRef.current !== forIdentity) return false;
         setNotice(t(locale, "invitationAccepted"));
         router.replace("/(tabs)/me");
-        return;
+        return true;
       }
       setNotice(t(locale, "invitationRejected"));
       state.reload();
+      return true;
     } catch {
-      if (identityRef.current !== forIdentity) return;
+      if (identityRef.current !== forIdentity) return false;
       setFailed(t(locale, "invitationActionFailed"));
+      return false;
     } finally {
       if (identityRef.current === forIdentity) setBusyId(null);
     }
@@ -160,14 +164,18 @@ export default function InvitationsScreen() {
           locale={locale}
         />
         <Btn
-          label={busyId === "portal-code" ? t(locale, "loading") : t(locale, "portalCodeAccept")}
+          label={t(locale, "portalCodeAccept")}
+          live
+          busyLabel={t(locale, "loading")}
+          successLabel={t(locale, "actionDone")}
+          errorLabel={t(locale, "actionFailed")}
           busy={busyId === "portal-code"}
           disabled={busyId !== null || !normalizedCode}
-          onPress={() => void redeem()}
+          onPress={() => redeem()}
         />
       </Card>
 
-      {state.loading ? <StateView locale={locale} kind="loading" /> : null}
+      {state.loading && !state.data ? <StateView locale={locale} kind="loading" /> : null}
       {state.error ? (
         <Card>
           <Text style={[styles.muted, dir.align]}>{t(locale, "invitationsFailed")}</Text>
@@ -194,16 +202,24 @@ export default function InvitationsScreen() {
             {invitation.state === "pending" ? (
               <>
                 <Btn
-                  label={busy ? t(locale, "loading") : t(locale, "invitationAccept")}
+                  label={t(locale, "invitationAccept")}
+                  live
+                  busyLabel={t(locale, "loading")}
+                  successLabel={t(locale, "actionDone")}
+                  errorLabel={t(locale, "actionFailed")}
                   busy={busy}
                   disabled={busyId !== null}
-                  onPress={() => void respond(invitation, true)}
+                  onPress={() => respond(invitation, true)}
                 />
                 <Btn
                   label={t(locale, "invitationReject")}
                   tone="ghost"
+                  live
+                  busyLabel={t(locale, "loading")}
+                  successLabel={t(locale, "actionDone")}
+                  errorLabel={t(locale, "actionFailed")}
                   disabled={busyId !== null}
-                  onPress={() => void respond(invitation, false)}
+                  onPress={() => respond(invitation, false)}
                 />
               </>
             ) : null}

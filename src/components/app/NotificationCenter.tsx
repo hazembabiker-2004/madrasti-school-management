@@ -47,6 +47,7 @@ import {
 import { usePrefs } from "@/lib/prefs";
 import { familyNotificationTarget, parseFamilyDeepLink } from "@/lib/family";
 import { classifyMemberRole } from "@/lib/role-nav";
+import { hasPerm, ORG_PERMS } from "@/lib/org";
 import { useOrgPerms } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
@@ -145,13 +146,17 @@ export function NotificationCenter() {
   const [open, setOpen] = useState(false);
   const generatedFor = useRef<string>("");
 
+  // No notifications.view, no requests: the unread RPC (and its
+  // 60-second refetch) used to fire for every member regardless of
+  // permission, including roles the database refuses.
+  const canView = hasPerm(perms.rows, ORG_PERMS.notificationsView);
   const unread = useQuery({
     ...unreadNotificationsOptions(orgId),
-    enabled: Boolean(orgId),
+    enabled: Boolean(orgId) && canView,
   });
   const latest = useQuery({
     ...notificationsOptions(orgId, "all", 12),
-    enabled: open && Boolean(orgId),
+    enabled: open && Boolean(orgId) && canView,
   });
 
   // Grouped quiet view (ux-notifications plan): urgent first, one
@@ -201,7 +206,7 @@ export function NotificationCenter() {
       .catch(() => undefined);
   }, [open, orgId, invalidate]);
 
-  if (!orgId) {
+  if (!orgId || (perms.rows.length > 0 && !canView)) {
     return (
       <Button variant="ghost" size="icon" disabled aria-label={t("common.notifications")}>
         <Bell className="size-5" aria-hidden />

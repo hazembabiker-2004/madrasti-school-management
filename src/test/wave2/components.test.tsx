@@ -357,7 +357,7 @@ describe("ui primitives", () => {
     expect(screen.getByText("الوصف")).toBeInTheDocument();
     expect(screen.getByText("نشط")).toBeInTheDocument();
     expect(screen.getByText("التذييل")).toBeInTheDocument();
-    expect(screen.getByTestId("sk")).toHaveClass("animate-pulse");
+    expect(screen.getByTestId("sk")).toHaveClass("madrasti-skeleton");
     expect(container.querySelector(".mine")).not.toBeNull();
   });
 

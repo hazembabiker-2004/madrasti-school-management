@@ -14,6 +14,8 @@ import {
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
+import { cacheDisplayState } from "@/lib/live-cache";
+import { fmtDate, usePrefs } from "@/lib/prefs";
 import { recordDaftarError } from "@/lib/ux/daftar-help";
 import { MosaicProgress, WelcomeMosaic } from "@/components/app/MosaicWelcome";
 import { Button } from "@/components/ui/button";
@@ -251,6 +253,75 @@ export function LoadingState({
         </div>
       )}
     </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Live skeleton for one section: register lines being ruled in,     */
+/* shaped like the cards that will replace them. The sweep is ink    */
+/* moving along the ruled line (styles.css madrasti-skeleton),       */
+/* staggered per line, and stills completely under reduced motion.  */
+/* ------------------------------------------------------------------ */
+
+export function SectionSkeleton({ label, cards = 2 }: { label?: string; cards?: number }) {
+  const { t } = useTranslation();
+  return (
+    <div role="status" aria-live="polite" aria-busy="true" className="space-y-4 print:hidden">
+      <span className="sr-only">{label ?? t("common.loading")}</span>
+      <div aria-hidden className="live-skeleton-group grid gap-4 sm:grid-cols-2">
+        {Array.from({ length: cards }, (_, i) => (
+          <div key={i} className="notebook-surface ledger-margin space-y-3 p-5">
+            <div className="flex items-center gap-3">
+              <Skeleton className="size-10 rounded-md" />
+              <Skeleton className="h-4 w-32" />
+            </div>
+            <Skeleton className="h-3.5 w-full" />
+            <Skeleton className="h-3.5 w-3/4" />
+            <Skeleton className="h-3.5 w-1/2" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Honest freshness caption for instantly-displayed cached data: a
+ * small register stamp naming the real saved-at time while a
+ * background refresh runs, or when the copy on screen is older than
+ * the freshness window. Fresh data says nothing — no decoration,
+ * no invented "just now". The stamp lands once (stamp-in) when the
+ * state changes, like a clerk stamping the page corner.
+ */
+export function CacheFreshness({
+  dataUpdatedAt,
+  isFetching,
+  hasData = true,
+}: {
+  dataUpdatedAt: number;
+  isFetching: boolean;
+  hasData?: boolean;
+}) {
+  const { t } = useTranslation();
+  const { lang } = usePrefs();
+  const state = cacheDisplayState({ hasData, dataUpdatedAt, isFetching });
+  if (state === "loading" || state === "instant-fresh" || dataUpdatedAt <= 0) return null;
+  const time = fmtDate(new Date(dataUpdatedAt).toISOString(), lang, true);
+  return (
+    <p
+      key={state}
+      role="status"
+      className="stamp-in inline-flex items-center gap-2 text-xs font-medium text-muted-foreground print:hidden"
+    >
+      <span className="stamp-outline grid size-6 place-items-center text-brass" aria-hidden>
+        <RotateCcw
+          className={cn("size-3.5", isFetching && "animate-spin motion-reduce:animate-none")}
+        />
+      </span>
+      {state === "instant-refreshing"
+        ? t("common.refreshingSaved", { time })
+        : t("common.savedAt", { time })}
+    </p>
   );
 }
 

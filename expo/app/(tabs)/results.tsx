@@ -30,6 +30,7 @@ import {
 import { searchArabic } from "@/lib/madrasti/arabic-search";
 import { persona } from "@/lib/madrasti/roles";
 import { useSession } from "@/lib/madrasti/session";
+import { instantParts } from "@/lib/madrasti/live-ux";
 import { useAsync } from "@/lib/madrasti/use-async";
 
 export default function ResultsScreen() {
@@ -54,34 +55,69 @@ export default function ResultsScreen() {
   // results are only ever requested for a branch the user may view,
   // and student names load only for the students in those results.
   const allowed = can("grades.view");
-  const base = useAsync(async () => {
-    if (!orgId || !allowed) return null;
-    const [terms, sections, subjects] = await Promise.all([
-      fetchTerms(orgId),
-      fetchSections(orgId),
-      fetchSubjects(orgId),
-    ]);
-    return {
-      terms,
-      sections: sections.filter((section) => canIn("grades.view", section.branch_id)),
-      subjects,
-    };
-  }, [orgId, allowed, perms, identityKey]);
+  const base = useAsync<{
+    terms: Awaited<ReturnType<typeof fetchTerms>>;
+    sections: Awaited<ReturnType<typeof fetchSections>>;
+    subjects: Awaited<ReturnType<typeof fetchSubjects>>;
+  } | null>(
+    async (emit) => {
+      if (!orgId || !allowed) return null;
+      type Parts = {
+        terms: Awaited<ReturnType<typeof fetchTerms>>;
+        sections: Awaited<ReturnType<typeof fetchSections>>;
+        subjects: Awaited<ReturnType<typeof fetchSubjects>>;
+      };
+      const paint = instantParts<Parts, Parts>(emit, (parts) =>
+        parts.terms && parts.sections && parts.subjects
+          ? {
+              terms: parts.terms,
+              sections: parts.sections.filter((section) => canIn("grades.view", section.branch_id)),
+              subjects: parts.subjects,
+            }
+          : null,
+      );
+      const [terms, sections, subjects] = await Promise.all([
+        fetchTerms(orgId, paint("terms")),
+        fetchSections(orgId, paint("sections")),
+        fetchSubjects(orgId, paint("subjects")),
+      ]);
+      return {
+        terms,
+        sections: sections.filter((section) => canIn("grades.view", section.branch_id)),
+        subjects,
+      };
+    },
+    [orgId, allowed, perms, identityKey],
+  );
 
   const term = base.data?.terms.find((row) => row.status === "active") ?? base.data?.terms[0];
   const sectionAllowed = (base.data?.sections ?? []).some((section) => section.id === sectionId);
-  const results = useAsync(async () => {
-    if (!allowed || !orgId || !sectionId || !term || !sectionAllowed) {
-      return { rows: [], names: new Map<string, string>() };
-    }
-    const rows = await fetchResults(orgId, sectionId, term.id);
-    // Names for the students in these results only.
-    const names = await fetchStudentNames(
-      orgId,
-      rows.map((row) => row.student_id),
-    );
-    return { rows, names };
-  }, [allowed, orgId, sectionId, term?.id ?? "", sectionAllowed, identityKey]);
+  const results = useAsync<{
+    rows: Awaited<ReturnType<typeof fetchResults>>;
+    names: Map<string, string>;
+  }>(
+    async (emit) => {
+      if (!allowed || !orgId || !sectionId || !term || !sectionAllowed) {
+        return { rows: [], names: new Map<string, string>() };
+      }
+      type Parts = {
+        rows: Awaited<ReturnType<typeof fetchResults>>;
+        names: Map<string, string>;
+      };
+      const paint = instantParts<Parts, Parts>(emit, (parts) =>
+        parts.rows && parts.names ? { rows: parts.rows, names: parts.names } : null,
+      );
+      const rows = await fetchResults(orgId, sectionId, term.id, paint("rows"));
+      // Names for the students in these results only.
+      const names = await fetchStudentNames(
+        orgId,
+        rows.map((row) => row.student_id),
+        paint("names"),
+      );
+      return { rows, names };
+    },
+    [allowed, orgId, sectionId, term?.id ?? "", sectionAllowed, identityKey],
+  );
 
   // Student names are shared by invoices/results/attendance: they are
   // purged only when no permission that may show them remains.
@@ -136,7 +172,7 @@ export default function ResultsScreen() {
         error={Boolean(base.error || results.error)}
       />
       <Text style={[styles.muted, dir.align]}>{t(locale, "publishedOnly")}</Text>
-      {base.loading ? (
+      {base.loading && !base.data ? (
         <StateView
           locale={locale}
           kind="loading"
@@ -163,7 +199,7 @@ export default function ResultsScreen() {
         </Card>
       ) : null}
 
-      {sectionId && results.loading ? (
+      {sectionId && results.loading && !results.data?.rows.length ? (
         <StateView
           locale={locale}
           kind="loading"

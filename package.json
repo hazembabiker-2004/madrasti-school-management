@@ -25,7 +25,7 @@
     "audit": "node scripts/audit-deps.mjs",
     "check:docs": "node scripts/check-docs.mjs",
     "check:build": "node scripts/check-build.mjs",
-    "test:scripts": "node --test scripts/gates.test.mjs scripts/supply.test.mjs scripts/assemble-downloads.test.mjs",
+    "test:scripts": "node --test scripts/gates.test.mjs scripts/supply.test.mjs scripts/assemble-downloads.test.mjs scripts/page-requests.test.mjs",
     "quality:db": "bash scripts/ci-db.sh",
     "quality:all": "bun run quality && bun run quality:db && bun run quality:rollback",
     "test:expo": "cd expo && bun test",

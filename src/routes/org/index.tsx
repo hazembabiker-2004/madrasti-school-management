@@ -1,4 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   Award,
@@ -18,6 +19,7 @@ import {
 import { useTranslation } from "react-i18next";
 
 import {
+  CacheFreshness,
   ErrorState,
   FirstRunGuide,
   LoadingState,
@@ -30,10 +32,12 @@ import { OrgStatusBadge, StatCard } from "@/components/platform/shared";
 import { Button } from "@/components/ui/button";
 import { formatPercent, initials, sharePercent } from "@/lib/dashboard";
 import { hasPerm, ORG_PERMS } from "@/lib/org";
-import { branchesOptions, departmentsOptions, orgProfileOptions } from "@/lib/org-api";
+import { orgHomeBundleOptions, prefetchForRole } from "@/lib/home-bundle";
+import { roleFingerprint } from "@/lib/live-cache";
+import { getOfflineUserId } from "@/lib/offline";
 import { orgName, usePrefs } from "@/lib/prefs";
-import { dailyShortcuts } from "@/lib/role-nav";
-import { useOrgPerms, type Membership } from "@/lib/session";
+import { classifyMemberRole, dailyShortcuts } from "@/lib/role-nav";
+import { useCtx, useOrgPerms, type Membership } from "@/lib/session";
 
 export const Route = createFileRoute("/org/")({
   head: () => ({ meta: [{ title: "لوحة المؤسسة | مدرستي" }] }),
@@ -66,24 +70,53 @@ function OrgHome({ orgId, membership }: { orgId: string; membership: Membership 
   const { t } = useTranslation();
   const { lang } = usePrefs();
   const perms = useOrgPerms(orgId);
-  const profile = useQuery(orgProfileOptions(orgId));
+  const ctx = useCtx();
+  const queryClient = useQueryClient();
   const canBranches = hasPerm(perms.rows, ORG_PERMS.branchesView);
   const canDepartments = hasPerm(perms.rows, ORG_PERMS.departmentsView);
-  const branches = useQuery({ ...branchesOptions(orgId), enabled: canBranches });
-  const departments = useQuery({ ...departmentsOptions(orgId), enabled: canDepartments });
+  // One bundled, scope-isolated query (user+school+branch+role):
+  // profile, branches and departments in parallel through the
+  // deduplicated fetchers, painted instantly from the on-device
+  // copies and refreshed in the background. Permission-gated parts
+  // are not requested at all for roles that may not see them.
+  const bundle = useQuery({
+    ...orgHomeBundleOptions(
+      {
+        userId: ctx.data?.user_id ?? getOfflineUserId() ?? "",
+        orgId,
+        branchId: null,
+        role: roleFingerprint(classifyMemberRole(perms.rows), perms.rows),
+      },
+      { branches: canBranches, departments: canDepartments },
+    ),
+    // Starts once permissions are known (instantly, from the saved
+    // copy, on reopen): the scope key carries the permission
+    // fingerprint and the gated parts, so starting earlier would
+    // change the key when permissions land and refetch the profile
+    // if it finished first — dedupe only shares in-flight work.
+    enabled: Boolean(ctx.data?.user_id ?? getOfflineUserId()) && !perms.loading,
+  });
+  const bundleReady = Boolean(bundle.data?.profile.ok);
+  useEffect(() => {
+    if (!bundleReady || perms.loading || perms.error) return;
+    return prefetchForRole(queryClient, orgId, perms.rows);
+  }, [bundleReady, orgId, perms.error, perms.loading, perms.rows, queryClient]);
 
-  if (perms.loading || profile.isLoading) return <LoadingState variant="page" />;
-  if (profile.isError)
-    return <ErrorState title={t("org.profileError")} onRetry={() => void profile.refetch()} />;
-  const organization = profile.data?.organization;
+  if (perms.loading || bundle.isLoading) return <LoadingState variant="page" />;
+  const profile = bundle.data?.profile;
+  if (!profile?.ok)
+    return <ErrorState title={t("org.profileError")} onRetry={() => void bundle.refetch()} />;
+  const organization = profile.data.organization;
   if (!organization) return <ErrorState title={t("org.profileNotFound")} />;
 
-  const branchRows = branches.data ?? [];
-  const departmentRows = departments.data ?? [];
+  const branchesPart = bundle.data?.branches ?? null;
+  const departmentsPart = bundle.data?.departments ?? null;
+  const branchRows = branchesPart?.ok ? branchesPart.data : [];
+  const departmentRows = departmentsPart?.ok ? departmentsPart.data : [];
   // First-run guide: only steps this member may actually act on, so the
   // guide never links into a page their role cannot open.
-  const branchesReady = canBranches && !branches.isLoading;
-  const departmentsReady = canDepartments && !departments.isLoading;
+  const branchesReady = canBranches && Boolean(branchesPart?.ok);
+  const departmentsReady = canDepartments && Boolean(departmentsPart?.ok);
   const firstRun =
     (branchesReady && branchRows.length === 0) || (departmentsReady && departmentRows.length === 0);
   const firstRunSteps: FirstRunStep[] = [
@@ -166,7 +199,15 @@ function OrgHome({ orgId, membership }: { orgId: string; membership: Membership 
         }))}
       />
 
-      {canBranches || canDepartments ? (
+      <CacheFreshness
+        dataUpdatedAt={bundle.dataUpdatedAt}
+        isFetching={bundle.isFetching}
+        hasData={Boolean(bundle.data)}
+      />
+
+      {(branchesPart && !branchesPart.ok) || (departmentsPart && !departmentsPart.ok) ? (
+        <ErrorState title={t("org.profileError")} onRetry={() => void bundle.refetch()} />
+      ) : canBranches || canDepartments ? (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {canBranches ? (
             <>

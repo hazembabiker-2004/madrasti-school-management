@@ -24,6 +24,7 @@ import { dayName, formatNumber, stripBidiControls } from "@/lib/madrasti/logic";
 import { useComfort } from "@/lib/madrasti/comfort-provider";
 import { homeShortcuts, persona, type ShortcutKey } from "@/lib/madrasti/roles";
 import { useSession } from "@/lib/madrasti/session";
+import { instantParts } from "@/lib/madrasti/live-ux";
 import { useAsync } from "@/lib/madrasti/use-async";
 
 /** Explicit names for today's tasks; the first shortcut is the one
@@ -49,44 +50,86 @@ export default function DashboardScreen() {
   // Pentest3-5: today's lessons are timetable data -- never fetch or
   // serve them from the offline cache without timetable.view.
   const canViewTimetable = can("timetable.view");
-  const state = useAsync(async () => {
-    if (!orgId) return null;
-    const unread = await fetchUnreadCount(orgId).catch(() => 0);
-    // Timetable data is fetched only with the permission, and only
-    // the branches the user may view are counted or listed.
-    if (!canViewTimetable) {
-      return { unread, sections: 0, todayLessons: [], today: new Date().getDay() };
-    }
-    const [terms, allSections, subjects] = await Promise.all([
-      fetchTerms(orgId),
-      fetchSections(orgId),
-      fetchSubjects(orgId),
-    ]);
-    const sections = allSections.filter((section) => canIn("timetable.view", section.branch_id));
-    const sectionIds = new Set(sections.map((section) => section.id));
-    const term = terms.find((row) => row.status === "active") ?? terms[0];
-    const entries = (term ? await fetchTimetable(orgId, term.id) : []).filter((entry) =>
-      sectionIds.has(entry.class_section_id),
-    );
-    const today = new Date().getDay();
-    return {
-      unread,
-      sections: sections.length,
-      todayLessons: entries
-        .filter((entry) => entry.day_of_week === today)
-        .sort((a, b) => a.period - b.period)
-        .map((entry) => ({
-          id: entry.id,
-          period: entry.period,
-          subject:
-            subjects.find((s) => s.id === entry.subject_id)?.name ?? entry.subject_id.slice(0, 6),
-          section:
-            sections.find((s) => s.id === entry.class_section_id)?.name ??
-            entry.class_section_id.slice(0, 6),
-        })),
-      today,
-    };
-  }, [orgId, canViewTimetable, perms]);
+  const state = useAsync<{
+    unread: number;
+    sections: number;
+    todayLessons: { id: string; period: number; subject: string; section: string }[];
+    today: number;
+  } | null>(
+    async (emit) => {
+      if (!orgId) return null;
+      type Parts = {
+        unread: number;
+        terms: Awaited<ReturnType<typeof fetchTerms>>;
+        allSections: Awaited<ReturnType<typeof fetchSections>>;
+        subjects: Awaited<ReturnType<typeof fetchSubjects>>;
+        entries: Awaited<ReturnType<typeof fetchTimetable>>;
+      };
+      type Home = {
+        unread: number;
+        sections: number;
+        todayLessons: { id: string; period: number; subject: string; section: string }[];
+        today: number;
+      };
+      const compose = (parts: Partial<Parts>): Home | null => {
+        if (parts.unread === undefined) return null;
+        if (!canViewTimetable) {
+          return {
+            unread: parts.unread,
+            sections: 0,
+            todayLessons: [],
+            today: new Date().getDay(),
+          };
+        }
+        if (!parts.terms || !parts.allSections || !parts.subjects || !parts.entries) return null;
+        const sections = parts.allSections.filter((section) =>
+          canIn("timetable.view", section.branch_id),
+        );
+        const sectionIds = new Set(sections.map((section) => section.id));
+        const today = new Date().getDay();
+        return {
+          unread: parts.unread,
+          sections: sections.length,
+          todayLessons: parts.entries
+            .filter(
+              (entry) => sectionIds.has(entry.class_section_id) && entry.day_of_week === today,
+            )
+            .sort((a, b) => a.period - b.period)
+            .map((entry) => ({
+              id: entry.id,
+              period: entry.period,
+              subject:
+                parts.subjects?.find((subject) => subject.id === entry.subject_id)?.name ??
+                entry.subject_id.slice(0, 6),
+              section:
+                sections.find((section) => section.id === entry.class_section_id)?.name ??
+                entry.class_section_id.slice(0, 6),
+            })),
+          today,
+        };
+      };
+      const paint = instantParts<Parts, Home>(emit, compose);
+      // Unread rides WITH the reference bundle, not alone before it:
+      // the old sequential await wasted a whole wave at cold start.
+      // Timetable data is fetched only with the permission, and only
+      // the branches the user may view are counted or listed.
+      const [unread, terms, allSections, subjects] = await Promise.all([
+        fetchUnreadCount(orgId, paint("unread")).catch(() => 0),
+        canViewTimetable ? fetchTerms(orgId, paint("terms")) : Promise.resolve([]),
+        canViewTimetable ? fetchSections(orgId, paint("allSections")) : Promise.resolve([]),
+        canViewTimetable ? fetchSubjects(orgId, paint("subjects")) : Promise.resolve([]),
+      ]);
+      if (!canViewTimetable) {
+        return { unread, sections: 0, todayLessons: [], today: new Date().getDay() };
+      }
+      const term = terms.find((row) => row.status === "active") ?? terms[0];
+      const entries = term ? await fetchTimetable(orgId, term.id, paint("entries")) : [];
+      const home = compose({ unread, terms, allSections, subjects, entries });
+      if (!home) throw new Error("dashboard compose failed");
+      return home;
+    },
+    [orgId, canViewTimetable, perms],
+  );
 
   if (!org) {
     return (
@@ -147,7 +190,7 @@ export default function DashboardScreen() {
         </Card>
       ) : null}
 
-      {state.loading ? (
+      {state.loading && !state.data ? (
         <StateView
           locale={locale}
           kind="loading"

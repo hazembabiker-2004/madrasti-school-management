@@ -15,6 +15,8 @@ import {
   type RedeemOutcome,
 } from "@/lib/family";
 import { isMissingRpcError } from "@/lib/invitations-api";
+import { dedupeRequest } from "@/lib/live-cache";
+import { getOfflineUserId, offlineReadSelf, READ_TTL_MS } from "@/lib/offline";
 
 // Client half of the portal contract (see family.ts; migration
 // 20261226200000_family_portal_links, the same RPCs the Expo slice
@@ -52,17 +54,44 @@ function throwIfError(error: { code?: string; message?: string } | null): void {
   throw error;
 }
 
-/** Schools this account is portal-linked to (active or suspended). */
+/**
+ * Schools this account is portal-linked to (active or suspended).
+ * Raw fetcher shared by the shell, the dashboard bundle and the
+ * family routes: deduplicated in flight under the signed-in user,
+ * cancellable by the caller, and cached on-device under that user
+ * (school names and link kind only — the same class of data as the
+ * cached memberships in ctx; purged on sign-out/user change). A
+ * missing RPC is a backend refusal and is never masked by the copy.
+ */
+export function fetchPortalLinks(signal?: AbortSignal): Promise<PortalLinkSummary[]> {
+  const userId = getOfflineUserId();
+  return dedupeRequest(
+    userId ? `${userId}/self/portal-links` : null,
+    (sharedSignal) =>
+      offlineReadSelf(
+        "portal-links",
+        READ_TTL_MS.identity,
+        async (): Promise<PortalLinkSummary[]> => {
+          const call = supabase.rpc("my_portal_links");
+          const result = await (typeof call.abortSignal === "function"
+            ? call.abortSignal(sharedSignal)
+            : call);
+          throwIfError(result.error);
+          const parsed = parsePortalLinks(result.data);
+          if (!parsed) throw new Error("my_portal_links returned an unexpected shape");
+          return parsed;
+        },
+        undefined,
+        sharedSignal,
+      ),
+    signal,
+  );
+}
+
 export function portalLinksOptions() {
   return queryOptions({
     queryKey: ["portal-links"],
-    queryFn: async (): Promise<PortalLinkSummary[]> => {
-      const result = await supabase.rpc("my_portal_links");
-      throwIfError(result.error);
-      const parsed = parsePortalLinks(result.data);
-      if (!parsed) throw new Error("my_portal_links returned an unexpected shape");
-      return parsed;
-    },
+    queryFn: ({ signal }) => fetchPortalLinks(signal),
     staleTime: 30_000,
     // A missing portal RPC is a deployment state, not a transient
     // error: retrying cannot fix it and delays the honest message.

@@ -91,10 +91,19 @@ function applyAndroidManifest(manifest) {
 
 // Tasks 11, 12 (Android): R8 minify + resource shrinking in release
 // builds (code obfuscation), and Hermes bytecode explicitly on.
+// Build weight (docs/build-size.md): R8 full mode shrinks dex
+// further than the default compatibility mode, and PNG crunching
+// recompresses launcher/resource PNGs — both are build-time only,
+// no feature or runtime behavior changes. Full mode is the one to
+// watch at the next APK rebuild: reflection-heavy paths (Expo
+// modules, SQLite, secure store) must pass the device feature pass
+// before the smaller APK ships.
 const GRADLE_PROPERTIES = {
   hermesEnabled: "true",
   "android.enableMinifyInReleaseBuilds": "true",
   "android.enableShrinkResourcesInReleaseBuilds": "true",
+  "android.enableR8.fullMode": "true",
+  "android.enablePngCrunchInReleaseBuilds": "true",
 };
 
 function applyGradleProperties(items) {

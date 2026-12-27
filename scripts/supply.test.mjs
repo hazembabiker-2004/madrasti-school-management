@@ -590,6 +590,7 @@ describe("pentest5-12 gate discovery", () => {
       "audit-deps.mjs",
       "assemble-downloads.test.mjs",
       "gates.test.mjs",
+      "page-requests.test.mjs",
       "supply.test.mjs",
     ];
     assert.deepEqual(checkGateDiscovery(rootPkg, files), []);

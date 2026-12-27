@@ -53,6 +53,9 @@ export type OfflineState = {
   servingStale: boolean;
   staleSince: number | null;
   scope: OfflineScope | null;
+  /** Sent by the most recent finished flush of this scope (session). */
+  lastFlushSent: number;
+  lastFlushAt: number | null;
   /** SQLite unavailable: weaker fallback storage in use (Expo-9). */
   storageDegraded: boolean;
 };
@@ -97,6 +100,8 @@ let state: OfflineState = {
   servingStale: false,
   staleSince: null,
   scope: null,
+  lastFlushSent: 0,
+  lastFlushAt: null,
   storageDegraded: false,
 };
 
@@ -113,6 +118,8 @@ function setState(patch: Partial<OfflineState>): void {
     next.servingStale === state.servingStale &&
     next.staleSince === state.staleSince &&
     next.scope === state.scope &&
+    next.lastFlushSent === state.lastFlushSent &&
+    next.lastFlushAt === state.lastFlushAt &&
     next.storageDegraded === state.storageDegraded
   ) {
     return;
@@ -159,6 +166,7 @@ export function initOfflineStore(next: KeyValueStore): void {
   cache = createOfflineCache(store);
   queues.clear();
   flushInFlight.clear();
+  readsInFlight.clear();
   sealedUsers.clear();
   generation += 1;
   installTriggers();
@@ -226,6 +234,8 @@ export function setOfflineScope(scope: OfflineScope | null): void {
     pending: 0,
     failed: 0,
     corrupt: 0,
+    lastFlushSent: 0,
+    lastFlushAt: null,
     syncing: scope !== null && flushInFlight.has(scopeKeyOf(scope)),
   });
   void refreshCounts().then(() => flushOfflineQueue());
@@ -271,6 +281,7 @@ export async function wipeAllOfflineData(): Promise<boolean> {
   generation += 1;
   queues.clear();
   flushInFlight.clear();
+  readsInFlight.clear();
   if (state.scope) sealedUsers.add(state.scope.userId);
   setState({ pending: 0, failed: 0, corrupt: 0, servingStale: false, staleSince: null });
   if (!store.getAllKeys) return false;
@@ -425,10 +436,34 @@ export function flushOfflineQueue(): Promise<void> {
   const run = (async () => {
     if (state.scope && scopeKeyOf(state.scope) === key) setState({ syncing: true });
     try {
-      const summary = await queueFor(scope).flush(send, () => isCurrentScope(scope));
+      // Live counts while sending: refresh after each persisted
+      // outcome (coalesced — one count read in flight, one queued),
+      // so pending actually falls card by card on the sync strip
+      // instead of jumping from full to empty at the end.
+      let counting = false;
+      let recount = false;
+      const onProgress = () => {
+        if (counting) {
+          recount = true;
+          return;
+        }
+        counting = true;
+        void refreshCounts().finally(() => {
+          counting = false;
+          if (recount) {
+            recount = false;
+            onProgress();
+          }
+        });
+      };
+      const summary = await queueFor(scope).flush(send, () => isCurrentScope(scope), onProgress);
       if (state.scope && scopeKeyOf(state.scope) === key) {
         if (summary.stoppedOffline) setState({ connectivity: "offline" });
         else if (summary.sent > 0) setState({ connectivity: "online" });
+        // The honest «تم» stamp: only a flush that really sent.
+        if (summary.sent > 0) {
+          setState({ lastFlushSent: summary.sent, lastFlushAt: Date.now() });
+        }
       }
     } catch {
       // Queue persistence errors must not crash the app; counts below
@@ -513,7 +548,7 @@ function staleApplicable(scope: OfflineScope): boolean {
  * scope's key would poison that cache. `validate` adds an identity
  * check on the payload itself (e.g. ctx.user_id) for the same reason.
  */
-export async function cachedReadMeta<T, S = T>(args: {
+type CachedReadArgs<T, S> = {
   scope: OfflineScope | null;
   name: string;
   ttlMs: number;
@@ -522,13 +557,78 @@ export async function cachedReadMeta<T, S = T>(args: {
   deserialize?: (stored: S) => T;
   validate?: (value: T) => boolean;
   timeoutMs?: number;
-}): Promise<ReadMeta<T>> {
+  /**
+   * Instant paint (stale-while-revalidate): when a valid cached copy
+   * exists it is handed to the screen immediately — marked stale in
+   * the banner — while the network load below still runs and its
+   * fresh result (or its server error) replaces it. The cache read
+   * is the same scoped, validated, sealed-checked read as the
+   * offline path; nothing new is stored and SQLite is untouched.
+   * Never pass this for identity/permission reads: those must wait
+   * for the server's current truth before rendering anything.
+   */
+  onCached?: (meta: ReadMeta<T>) => void;
+  /**
+   * Freshness window: a cached copy younger than this is served
+   * without a network request at all. For reference data and the
+   * unread badge, which several screens ask for in one open cycle
+   * (badge + dashboard + «صفحتي» paid my_unread_notifications three
+   * times). Never for identity/permissions or editable data.
+   */
+  freshMs?: number;
+};
+
+const readsInFlight = new Map<string, Promise<ReadMeta<unknown>>>();
+
+/**
+ * In-flight dedupe: concurrent reads of the same scope+name share
+ * one network request (tab badge, dashboard and «صفحتي» asking for
+ * the unread count together; INITIAL_SESSION racing startup). A
+ * joiner still paints its cached copy instantly and still applies
+ * its own validate to the shared result; the first caller's load,
+ * serialize and TTL own the cache write, which is safe because one
+ * cache name has one contract in api.ts/family-api.ts.
+ */
+export async function cachedReadMeta<T, S = T>(args: CachedReadArgs<T, S>): Promise<ReadMeta<T>> {
+  const { scope, name } = args;
+  if (!scope) return cachedReadMetaOnce(args);
+  const key = `${scopeKeyOf(scope)}\n${name}`;
+  const existing = readsInFlight.get(key);
+  if (existing) {
+    if (args.onCached && state.connectivity !== "offline") {
+      const stored = await peekCachedValue<S>(scope, name).catch(() => null);
+      if (stored !== null) {
+        const deserialize = args.deserialize ?? ((value: S) => value as unknown as T);
+        const data = deserialize(stored);
+        if (!args.validate || args.validate(data)) {
+          try {
+            args.onCached({ data, stale: true, savedAt: null });
+          } catch {
+            // A screen that cannot paint must not break the read.
+          }
+        }
+      }
+    }
+    const shared = (await existing) as ReadMeta<T>;
+    if (args.validate && !args.validate(shared.data)) throw new ScopeChangedError();
+    return shared;
+  }
+  const run = cachedReadMetaOnce(args) as Promise<ReadMeta<unknown>>;
+  readsInFlight.set(key, run);
+  try {
+    return (await run) as ReadMeta<T>;
+  } finally {
+    if (readsInFlight.get(key) === run) readsInFlight.delete(key);
+  }
+}
+
+async function cachedReadMetaOnce<T, S = T>(args: CachedReadArgs<T, S>): Promise<ReadMeta<T>> {
   const { scope, name, ttlMs, load } = args;
   const serialize = args.serialize ?? ((value: T) => value as unknown as S);
   const deserialize = args.deserialize ?? ((stored: S) => stored as unknown as T);
   const gen = generation;
 
-  async function fromCache(): Promise<ReadMeta<T> | null> {
+  async function fromCache(markStale = true): Promise<ReadMeta<T> | null> {
     if (!scope || sealedUsers.has(scope.userId)) return null;
     const hit = await cache.get<S>(scope, name);
     if (!hit) return null;
@@ -539,7 +639,7 @@ export async function cachedReadMeta<T, S = T>(args: {
       await cache.remove(scope, name).catch(() => undefined);
       return null;
     }
-    if (gen === generation && staleApplicable(scope)) {
+    if (markStale && gen === generation && staleApplicable(scope)) {
       setState({ servingStale: true, staleSince: hit.savedAt });
     }
     return { data, stale: true, savedAt: hit.savedAt };
@@ -548,6 +648,31 @@ export async function cachedReadMeta<T, S = T>(args: {
   if (scope && state.connectivity === "offline") {
     const hit = await fromCache();
     if (hit) return hit;
+  }
+  let emittedSavedAt: number | null = null;
+  if (scope && (args.onCached || args.freshMs)) {
+    // One peek serves both: a copy inside its freshness window is
+    // the answer (no request); otherwise it paints instantly while
+    // revalidation continues below. A scope move during the peek
+    // means the copy is no longer ours to show — drop it and let
+    // the load decide.
+    const hit = await fromCache(false).catch(() => null);
+    if (hit && gen === generation) {
+      if (args.freshMs && hit.savedAt !== null && Date.now() - hit.savedAt < args.freshMs) {
+        return { data: hit.data, stale: false, savedAt: hit.savedAt };
+      }
+      if (args.onCached) {
+        if (staleApplicable(scope)) {
+          setState({ servingStale: true, staleSince: hit.savedAt });
+        }
+        emittedSavedAt = hit.savedAt;
+        try {
+          args.onCached(hit);
+        } catch {
+          // A screen that cannot paint must not break the read.
+        }
+      }
+    }
   }
   try {
     const data = await withTimeoutSignal(
@@ -562,7 +687,15 @@ export async function cachedReadMeta<T, S = T>(args: {
     }
     return { data, stale: false, savedAt: Date.now() };
   } catch (err) {
-    if (!isNetworkError(err)) throw err;
+    if (!isNetworkError(err)) {
+      // The server answered and refused: the instantly-painted copy
+      // is withdrawn by the screen, so the stale banner must not
+      // keep claiming saved data is on show for this read.
+      if (emittedSavedAt !== null && state.staleSince === emittedSavedAt) {
+        setState({ servingStale: false, staleSince: null });
+      }
+      throw err;
+    }
     noteNetworkFailure(gen);
     // Scope moved while loading: do not serve the old scope's cache to
     // a caller whose world has changed underneath it.

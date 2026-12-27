@@ -22,16 +22,24 @@ export default function FamilyChildScreen() {
   const orgParam = typeof params.org === "string" && isUuid(params.org) ? params.org : null;
   const initialSection = isFamilySection(params.section) ? params.section : null;
 
-  const state = useAsync(async () => {
-    if (!session || !isUuid(studentId)) return { page: null, unavailable: false };
-    try {
-      const discovery = await fetchFamilyDiscovery(orgParam);
-      return { page: discovery.page, unavailable: false };
-    } catch (error) {
-      if (error instanceof FamilyUnavailableError) return { page: null, unavailable: true };
-      throw error;
-    }
-  }, [identityKey, studentId, orgParam, Boolean(session)]);
+  const state = useAsync<{
+    page: Awaited<ReturnType<typeof fetchFamilyDiscovery>>["page"];
+    unavailable: boolean;
+  }>(
+    async (emit) => {
+      if (!session || !isUuid(studentId)) return { page: null, unavailable: false };
+      try {
+        const discovery = await fetchFamilyDiscovery(orgParam, (cached) =>
+          emit({ page: cached.page, unavailable: false }),
+        );
+        return { page: discovery.page, unavailable: false };
+      } catch (error) {
+        if (error instanceof FamilyUnavailableError) return { page: null, unavailable: true };
+        throw error;
+      }
+    },
+    [identityKey, studentId, orgParam, Boolean(session)],
+  );
 
   if (ready && !session) return <Redirect href="/login" />;
 
@@ -45,9 +53,9 @@ export default function FamilyChildScreen() {
 
   return (
     <Screen locale={locale} title={t(locale, "myChildren")}>
-      {state.loading ? (
+      {state.loading && !page ? (
         <StateView locale={locale} kind="loading" orgName={orgName} />
-      ) : state.error ? (
+      ) : state.error && !page ? (
         <StateView locale={locale} kind="error" onRetry={state.reload} />
       ) : page && student ? (
         <FamilyStudentDetail

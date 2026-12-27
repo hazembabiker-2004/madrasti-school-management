@@ -270,62 +270,84 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     userId: null,
   });
 
-  const loadContext = useCallback(async () => {
-    const gen = ++generation.current;
-    setError(false);
-    let next: Ctx;
-    try {
-      next = await fetchContext();
-    } catch {
-      // Total failure: offline cache already had its chance inside
-      // fetchContext. Keep the current same-user context (bounded by
-      // the identity TTL) and flag the error; a user change clears
-      // ctx/org/perms in the auth listener before this can run.
-      if (generation.current === gen) setError(true);
-      return;
-    }
-    if (generation.current !== gen) return;
-    // Only an active organization of an active account is ever the
-    // working org. A suspended/removed membership stays listed for
-    // explanation but never receives the offline scope, permissions,
-    // or queue flushes. The org choice is not persisted (shared
-    // device, see LEGACY_ORG_KEY), so no saved id is consulted.
-    const accountActive = !next.account || next.account.status === "active";
-    const chosen = resolveContextCommit(
-      next.memberships,
-      accountActive,
-      [],
-      chosenOrgId.current,
-    ).org;
-    let nextPerms: PermRow[] | null = [];
-    if (chosen) {
+  // One context load at a time per user: startup restore and the
+  // auth listener's INITIAL_SESSION race each other, and without
+  // this both paid my_context (+permissions) at every cold start.
+  // A different user never joins the previous user's load.
+  const contextInFlight = useRef<{ userId: string | null; run: Promise<void> } | null>(null);
+  const loadContext = useCallback((): Promise<void> => {
+    const userId = sessionUserId.current;
+    const existing = contextInFlight.current;
+    if (existing && existing.userId === userId) return existing.run;
+    const run = loadContextOnce();
+    contextInFlight.current = { userId, run };
+    void run.finally(() => {
+      if (contextInFlight.current?.run === run) contextInFlight.current = null;
+    });
+    return run;
+    async function loadContextOnce(): Promise<void> {
+      const gen = ++generation.current;
+      setError(false);
+      let next: Ctx;
       try {
-        nextPerms = await fetchPermissions(chosen.organization_id);
+        next = await fetchContext();
       } catch {
-        // Partial failure (wave335 Expo-5): fresh context, failed
-        // permissions. Commit fail-closed below with NO permissions —
-        // never keep the previous org's/user's stale grants.
-        nextPerms = null;
+        // Total failure: offline cache already had its chance inside
+        // fetchContext. Keep the current same-user context (bounded by
+        // the identity TTL) and flag the error; a user change clears
+        // ctx/org/perms in the auth listener before this can run.
+        if (generation.current === gen) setError(true);
+        return;
       }
+      if (generation.current !== gen) return;
+      // Only an active organization of an active account is ever the
+      // working org. A suspended/removed membership stays listed for
+      // explanation but never receives the offline scope, permissions,
+      // or queue flushes. The org choice is not persisted (shared
+      // device, see LEGACY_ORG_KEY), so no saved id is consulted.
+      const accountActive = !next.account || next.account.status === "active";
+      const chosen = resolveContextCommit(
+        next.memberships,
+        accountActive,
+        [],
+        chosenOrgId.current,
+      ).org;
+      let nextPerms: PermRow[] | null = [];
+      if (chosen) {
+        try {
+          nextPerms = await fetchPermissions(chosen.organization_id);
+        } catch {
+          // Partial failure (wave335 Expo-5): fresh context, failed
+          // permissions. Commit fail-closed below with NO permissions —
+          // never keep the previous org's/user's stale grants.
+          nextPerms = null;
+        }
+      }
+      if (generation.current !== gen) return;
+      const commit = resolveContextCommit(
+        next.memberships,
+        accountActive,
+        nextPerms,
+        chosenOrgId.current,
+      );
+      // Remember the committed org (the kept choice, or the fallback
+      // when the choice went inactive) for the next revalidation.
+      chosenOrgId.current = commit.org?.organization_id ?? null;
+      // Point the offline layer at this user+org: its queue flushes and
+      // its cached reads serve; other scopes stay sealed under their keys.
+      setOfflineScope({ userId: next.user_id, orgId: commit.org?.organization_id ?? NO_ORG });
+      lastContextLoad.current = Date.now();
+      setCtx(next);
+      setOrgState(commit.org);
+      // Stable identity when grants are unchanged: screens key their
+      // loaders on `perms`, so a fresh-but-equal array every
+      // revalidation (15 min / foreground / token refresh) used to
+      // reload five screens' data for nothing.
+      setPerms((previous) =>
+        JSON.stringify(previous) === JSON.stringify(commit.perms) ? previous : commit.perms,
+      );
+      setError(commit.error);
     }
-    if (generation.current !== gen) return;
-    const commit = resolveContextCommit(
-      next.memberships,
-      accountActive,
-      nextPerms,
-      chosenOrgId.current,
-    );
-    // Remember the committed org (the kept choice, or the fallback
-    // when the choice went inactive) for the next revalidation.
-    chosenOrgId.current = commit.org?.organization_id ?? null;
-    // Point the offline layer at this user+org: its queue flushes and
-    // its cached reads serve; other scopes stay sealed under their keys.
-    setOfflineScope({ userId: next.user_id, orgId: commit.org?.organization_id ?? NO_ORG });
-    lastContextLoad.current = Date.now();
-    setCtx(next);
-    setOrgState(commit.org);
-    setPerms(commit.perms);
-    setError(commit.error);
   }, []);
 
   // Opening-mosaic name from the local cache (no network): read once
@@ -382,7 +404,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       }
       setReady(true);
     })();
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, next) => {
+    const { data: listener } = supabase.auth.onAuthStateChange((event, next) => {
       listenerDelivery.current = { fired: true, userId: next?.user.id ?? null };
       // A different user (or sign-out) invalidates the previous context in
       // the same commit as the session change; a token refresh for the
@@ -409,9 +431,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       }
       setSession(next);
       if (next) refreshCachedOrgName(next.user.id);
-      if (next && isConfigured) {
+      // A token refresh for the same user changes no membership or
+      // permission: reloading context here cost my_context +
+      // my_permissions every hour and, via a fresh perms array,
+      // reloaded every perms-keyed screen. Foreground/15-minute
+      // revalidation above still bounds revocation latency.
+      // INITIAL_SESSION joins the startup load via loadContext's
+      // in-flight dedupe instead of paying for a second one.
+      if (next && isConfigured && event !== "TOKEN_REFRESHED") {
         // Sign-in never claims invitations automatically (wave324
-        // vuln 7); context loads directly for every event.
+        // vuln 7); context loads directly.
         void loadContext();
       }
     });

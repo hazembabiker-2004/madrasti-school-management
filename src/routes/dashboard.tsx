@@ -20,13 +20,14 @@ import {
 import { WelcomeMosaic } from "@/components/app/MosaicWelcome";
 import { PendingInvitations } from "@/components/app/PendingInvitations";
 import { RequireAuth } from "@/components/app/RequireAuth";
-import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
+import { CacheFreshness, EmptyState, ErrorState, LoadingState } from "@/components/app/states";
 import { Badge } from "@/components/ui/badge";
 import { initials } from "@/lib/dashboard";
 import { useCurrentOrgStore } from "@/lib/current-org";
 import { orgName, usePrefs } from "@/lib/prefs";
 import { hasPlatformPerm, PLATFORM_PERMS } from "@/lib/platform";
-import { portalLinksOptions } from "@/lib/family-api";
+import { dashboardBundleOptions } from "@/lib/home-bundle";
+import { getOfflineUserId } from "@/lib/offline";
 import { useCtx } from "@/lib/session";
 import { useQuery } from "@tanstack/react-query";
 
@@ -65,9 +66,26 @@ function DashboardPage() {
   const { t } = useTranslation();
   const { lang } = usePrefs();
   const ctx = useCtx();
-  // Portal-linked family accounts have no membership; their
-  // school(s) come from my_portal_links, fail-closed on error.
-  const portalLinks = useQuery(portalLinksOptions());
+  // One bundled, scope-isolated query for the whole home: portal
+  // schools (family accounts have no membership; fail-closed on
+  // error) and pending invitations in parallel, seeded instantly
+  // from the on-device copies and refreshed in the background.
+  const bundle = useQuery({
+    ...dashboardBundleOptions({
+      userId: ctx.data?.user_id ?? getOfflineUserId() ?? "",
+      orgId: "self",
+      branchId: null,
+      // Portal links and invitations are account-scoped: platform
+      // permissions do not change them, so the role segment is
+      // constant. A fingerprint of ctx would change the bundle key
+      // when ctx lands and refetch both parts if they finished first.
+      role: "account",
+    }),
+    // Starts in parallel with ctx: RequireAuth has already told
+    // the offline layer who is signed in before children render.
+    enabled: Boolean(ctx.data?.user_id ?? getOfflineUserId()),
+  });
+  const portalLinks = bundle.data?.portalLinks.ok ? bundle.data.portalLinks.data : [];
   const setOrg = useCurrentOrgStore((s) => s.setOrg);
   const data = ctx.data;
   const name = data?.account?.display_name || data?.account?.email || "";
@@ -108,13 +126,26 @@ function DashboardPage() {
             allClearHint={t("dashboard.allClearHint")}
           />
 
-          <PendingInvitations />
+          <CacheFreshness
+            dataUpdatedAt={bundle.dataUpdatedAt}
+            isFetching={bundle.isFetching}
+            hasData={Boolean(bundle.data)}
+          />
 
-          {(portalLinks.data?.length ?? 0) > 0 ? (
+          <PendingInvitations
+            {...(bundle.data
+              ? {
+                  bundled: bundle.data.invitations,
+                  onRetryBundled: () => void bundle.refetch(),
+                }
+              : {})}
+          />
+
+          {portalLinks.length > 0 ? (
             <Card icon={HeartHandshake} title={t("family.navLabel")}>
               <ul className="grid gap-4 sm:grid-cols-2">
-                {portalLinks.data
-                  ?.filter(
+                {portalLinks
+                  .filter(
                     (link, index, all) =>
                       all.findIndex((other) => other.organizationId === link.organizationId) ===
                       index,

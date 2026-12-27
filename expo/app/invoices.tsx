@@ -24,6 +24,7 @@ import {
 import { searchArabic } from "@/lib/madrasti/arabic-search";
 import { persona } from "@/lib/madrasti/roles";
 import { useSession } from "@/lib/madrasti/session";
+import { instantParts } from "@/lib/madrasti/live-ux";
 import { useAsync } from "@/lib/madrasti/use-async";
 
 const STATUS_KEYS: Record<string, MessageKey> = {
@@ -60,15 +61,29 @@ export default function InvoicesScreen() {
   // holder is refused this surface instead of seeing every branch's
   // invoices (and the purge below then removes any cached copy).
   const allowed = canAllWithoutDeny("finance.view");
-  const state = useAsync(async () => {
-    if (!orgId || !allowed) return null;
-    const invoices = await fetchInvoices(orgId);
-    const names = await fetchStudentNames(
-      orgId,
-      invoices.map((invoice) => invoice.student_id),
-    );
-    return { invoices, names };
-  }, [orgId, allowed, perms]);
+  const state = useAsync<{
+    invoices: Awaited<ReturnType<typeof fetchInvoices>>;
+    names: Map<string, string>;
+  } | null>(
+    async (emit) => {
+      if (!orgId || !allowed) return null;
+      type Parts = {
+        invoices: Awaited<ReturnType<typeof fetchInvoices>>;
+        names: Map<string, string>;
+      };
+      const paint = instantParts<Parts, Parts>(emit, (parts) =>
+        parts.invoices && parts.names ? { invoices: parts.invoices, names: parts.names } : null,
+      );
+      const invoices = await fetchInvoices(orgId, paint("invoices"));
+      const names = await fetchStudentNames(
+        orgId,
+        invoices.map((invoice) => invoice.student_id),
+        paint("names"),
+      );
+      return { invoices, names };
+    },
+    [orgId, allowed, perms],
+  );
 
   // Student names are shared by invoices/results/attendance: they are
   // purged only when no permission that may show them remains.
@@ -124,7 +139,7 @@ export default function InvoicesScreen() {
         persona={persona(perms)}
         error={Boolean(state.error)}
       />
-      {state.loading ? (
+      {state.loading && !state.data ? (
         <StateView
           locale={locale}
           kind="loading"
@@ -179,7 +194,9 @@ export default function InvoicesScreen() {
               locale={locale}
             />
           ) : null}
-          {invoices.length === 0 ? <StateView locale={locale} kind="empty" /> : null}
+          {invoices.length === 0 && !state.loading ? (
+            <StateView locale={locale} kind="empty" />
+          ) : null}
           {invoices.length > 0 && visibleInvoices.length === 0 ? (
             <StateView locale={locale} kind="empty" />
           ) : null}

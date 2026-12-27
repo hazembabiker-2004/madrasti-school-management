@@ -313,8 +313,9 @@ export async function offlineRead<T>(
   orgId: string,
   scope: string,
   ttlMs: number,
-  fetcher: () => PromiseLike<T>,
+  fetcher: (signal?: AbortSignal) => PromiseLike<T>,
   sanitize?: (data: T) => T,
+  signal?: AbortSignal,
 ): Promise<T> {
   const capturedUser = currentUserId;
   const capturedGeneration = identityGeneration;
@@ -330,8 +331,28 @@ export async function offlineRead<T>(
     orgId !== "self" &&
     ((capturedCurrentOrg === orgId && currentOrgId !== orgId) ||
       (capturedCurrentOrg === null && currentOrgId !== null && currentOrgId !== orgId));
+  const cancelled = () => {
+    const error = new Error("The request was cancelled.");
+    error.name = "AbortError";
+    return error;
+  };
   try {
-    const data = await withTimeout(fetcher(), READ_TIMEOUT_MS);
+    if (signal?.aborted) throw cancelled();
+    // Cancellation wins promptly even if the fetcher ignores the
+    // signal; a cancelled read is never answered with the saved copy
+    // (AbortError otherwise counts as a network error below).
+    const data = await withTimeout(
+      signal
+        ? Promise.race([
+            fetcher(signal),
+            new Promise<never>((_resolve, reject) => {
+              signal.addEventListener("abort", () => reject(cancelled()), { once: true });
+            }),
+          ])
+        : fetcher(),
+      READ_TIMEOUT_MS,
+    );
+    if (signal?.aborted) throw cancelled();
     const namedUser =
       data && typeof data === "object" && "user_id" in data
         ? (data as { user_id: unknown }).user_id
@@ -369,6 +390,7 @@ export async function offlineRead<T>(
       emit();
     return data;
   } catch (error) {
+    if (signal?.aborted) throw cancelled();
     if (orgSwitchedAway() && isNetworkError(error)) {
       // Stale data for the previous organization is not served into
       // the new scope either; the refusal is visible to the caller.
@@ -401,10 +423,38 @@ export async function offlineRead<T>(
 export async function offlineReadSelf<T>(
   scope: string,
   ttlMs: number,
-  fetcher: () => PromiseLike<T>,
+  fetcher: (signal?: AbortSignal) => PromiseLike<T>,
   sanitize?: (data: T) => T,
+  signal?: AbortSignal,
 ): Promise<T> {
-  return offlineRead("self", scope, ttlMs, fetcher, sanitize);
+  return offlineRead("self", scope, ttlMs, fetcher, sanitize, signal);
+}
+
+/**
+ * The saved copy, synchronously, for instant display while the real
+ * query refreshes in the background (stale-while-revalidate). Pure:
+ * no stale notice is raised here — if the background refresh then
+ * fails as a network error, offlineRead raises it with the same
+ * saved-at time. Identity is checked exactly as in offlineRead: no
+ * known user, or a copy belonging to another user/organization,
+ * yields nothing. The caller seeds TanStack `initialData` with
+ * `savedAt` as `initialDataUpdatedAt`, so freshness math stays
+ * honest and an old copy always triggers the background refresh.
+ */
+export function peekOfflineCache<T>(
+  orgId: string,
+  scope: string,
+  ttlMs: number,
+): { data: T; savedAt: number } | undefined {
+  if (!currentUserId || !orgId) return undefined;
+  const cached = readReadCache<T>(
+    store,
+    { userId: currentUserId, orgId },
+    scope,
+    Date.now(),
+    effectiveReadTtlMs(ttlMs),
+  );
+  return cached ? { data: cached.data, savedAt: cached.savedAt } : undefined;
 }
 
 // ---------------------------------------------------------------------------

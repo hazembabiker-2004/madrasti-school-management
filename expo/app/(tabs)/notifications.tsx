@@ -53,8 +53,8 @@ export default function NotificationsScreen() {
     const timer = setInterval(() => setNow(new Date()), 60_000);
     return () => clearInterval(timer);
   }, []);
-  const state = useAsync(
-    async () => (orgId ? fetchNotifications(orgId) : []),
+  const state = useAsync<AppNotification[]>(
+    async (emit) => (orgId ? fetchNotifications(orgId, emit) : []),
     [orgId, identityKey],
   );
   // Local overrides belong to one user+organization (wave335 Expo-1);
@@ -128,8 +128,8 @@ export default function NotificationsScreen() {
   async function act(
     action: () => Promise<{ queued: boolean }>,
     override?: Record<string, { read?: boolean; archived?: boolean }>,
-  ) {
-    if (busy) return;
+  ): Promise<boolean> {
+    if (busy) return false;
     const forIdentity = identityKey;
     setBusy(true);
     setNotice(null);
@@ -137,15 +137,16 @@ export default function NotificationsScreen() {
       const outcome = await action();
       // A session switch mid-action: never apply the previous user's
       // override/notice under the new session (Expo-1).
-      if (identityRef.current !== forIdentity) return;
+      if (identityRef.current !== forIdentity) return false;
       if (outcome.queued) {
         if (override) setOverrides((prev) => ({ ...prev, ...override }));
         setNotice(t(locale, "savedLocally"));
       } else {
         state.reload();
       }
+      return true;
     } catch (err) {
-      if (identityRef.current !== forIdentity) return;
+      if (identityRef.current !== forIdentity) return false;
       setNotice(
         t(
           locale,
@@ -156,6 +157,7 @@ export default function NotificationsScreen() {
               : "error",
         ),
       );
+      return false;
     } finally {
       if (identityRef.current === forIdentity) setBusy(false);
     }
@@ -234,9 +236,14 @@ export default function NotificationsScreen() {
         <Btn
           label={t(locale, "archive")}
           tone="ghost"
+          live
+          busy={busy}
+          busyLabel={t(locale, "actionWorking")}
+          successLabel={t(locale, "actionDone")}
+          errorLabel={t(locale, "actionFailed")}
           disabled={busy}
           onPress={() =>
-            void act(() => setNotificationState(orgId, notification.id, null, true), {
+            act(() => setNotificationState(orgId, notification.id, null, true), {
               [notification.id]: { archived: true },
             })
           }
@@ -254,9 +261,14 @@ export default function NotificationsScreen() {
           <Btn
             label={t(locale, "markAllRead")}
             tone="ghost"
+            live
+            busy={busy}
+            busyLabel={t(locale, "actionWorking")}
+            successLabel={t(locale, "actionDone")}
+            errorLabel={t(locale, "actionFailed")}
             disabled={busy}
             onPress={() =>
-              void act(
+              act(
                 () => markAllRead(orgId),
                 Object.fromEntries(rows.map((row) => [row.id, { read: true }])),
               )
@@ -276,7 +288,7 @@ export default function NotificationsScreen() {
           {notice}
         </Text>
       ) : null}
-      {state.loading ? (
+      {state.loading && !state.data ? (
         <StateView
           locale={locale}
           kind="loading"
@@ -287,7 +299,7 @@ export default function NotificationsScreen() {
       {!state.loading && !state.error && rows.length === 0 ? (
         <StateView locale={locale} kind="empty" />
       ) : null}
-      {!state.loading && !state.error && rows.length > 0 ? (
+      {!state.error && rows.length > 0 ? (
         <Card>
           <Text style={[styles.strong, dir.align]} accessibilityLiveRegion="polite">
             {locale === "ar" ? plan.pendingSummaryAr : plan.pendingSummaryEn}

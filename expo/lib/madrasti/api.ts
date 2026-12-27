@@ -41,6 +41,27 @@ import { supabase } from "./supabase";
 // never masked by cache and never queued.
 const db = supabase;
 
+/**
+ * Instant paint for screen reads: a valid cached copy is handed to
+ * the screen immediately while the network revalidates (see
+ * cachedReadMeta's onCached). Identity reads (context, permissions)
+ * and the editable register deliberately do not take this — they
+ * must wait for the server's current truth.
+ */
+export type InstantPaint<T> = (data: T) => void;
+
+/**
+ * Freshness windows (see cachedReadMeta's freshMs): reference lists
+ * several screens share, and the unread count three surfaces ask
+ * for in one open cycle, are served from cache inside the window
+ * instead of paying a request per screen.
+ */
+const FRESH = { reference: 60_000, unread: 30_000 } as const;
+
+function instant<T>(onCached?: InstantPaint<T>) {
+  return onCached ? (meta: { data: T }) => onCached(meta.data) : undefined;
+}
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 // Identity data (context + permissions) is cached for at most a day:
 // a removed membership or revoked permission must not keep rendering
@@ -211,12 +232,17 @@ export type Section = {
 export type Term = { id: string; academic_year_id: string; name: string; status: string };
 export type Subject = { id: string; name: string; name_en: string | null; code: string };
 
-export async function fetchSections(orgId: string): Promise<Section[]> {
+export async function fetchSections(
+  orgId: string,
+  onCached?: InstantPaint<Section[]>,
+): Promise<Section[]> {
   assertReadScope(orgId);
   return cachedRead({
     scope: scopeFor(orgId),
     name: "sections",
+    onCached: instant(onCached),
     ttlMs: TTL.reference,
+    freshMs: FRESH.reference,
     load: (signal) =>
       fetchAllPages<Section>((from, to) =>
         db
@@ -232,12 +258,14 @@ export async function fetchSections(orgId: string): Promise<Section[]> {
   });
 }
 
-export async function fetchTerms(orgId: string): Promise<Term[]> {
+export async function fetchTerms(orgId: string, onCached?: InstantPaint<Term[]>): Promise<Term[]> {
   assertReadScope(orgId);
   return cachedRead({
     scope: scopeFor(orgId),
     name: "terms",
+    onCached: instant(onCached),
     ttlMs: TTL.reference,
+    freshMs: FRESH.reference,
     load: (signal) =>
       fetchAllPages<Term>((from, to) =>
         db
@@ -252,12 +280,17 @@ export async function fetchTerms(orgId: string): Promise<Term[]> {
   });
 }
 
-export async function fetchSubjects(orgId: string): Promise<Subject[]> {
+export async function fetchSubjects(
+  orgId: string,
+  onCached?: InstantPaint<Subject[]>,
+): Promise<Subject[]> {
   assertReadScope(orgId);
   return cachedRead({
     scope: scopeFor(orgId),
     name: "subjects",
+    onCached: instant(onCached),
     ttlMs: TTL.reference,
+    freshMs: FRESH.reference,
     load: (signal) =>
       fetchAllPages<Subject>((from, to) =>
         db
@@ -283,6 +316,7 @@ export async function fetchSubjects(orgId: string): Promise<Subject[]> {
 export async function fetchStudentNames(
   orgId: string,
   studentIds: readonly string[],
+  onCached?: InstantPaint<Map<string, string>>,
 ): Promise<Map<string, string>> {
   assertReadScope(orgId);
   const ids = [...new Set(studentIds)].sort();
@@ -291,7 +325,9 @@ export async function fetchStudentNames(
     scope: scopeFor(orgId),
     // Opaque cache name: the id set itself never lands in a storage key.
     name: `student-names:${sha256Hex(ids.join(",")).slice(0, 32)}`,
+    onCached: instant(onCached),
     ttlMs: TTL.reference,
+    freshMs: FRESH.reference,
     serialize: (names) => [...names.entries()],
     deserialize: (entries) => new Map(entries),
     load: async (signal) => {
@@ -653,11 +689,16 @@ export type TimetableEntry = {
   ends_at: string | null;
 };
 
-export async function fetchTimetable(orgId: string, termId: string): Promise<TimetableEntry[]> {
+export async function fetchTimetable(
+  orgId: string,
+  termId: string,
+  onCached?: InstantPaint<TimetableEntry[]>,
+): Promise<TimetableEntry[]> {
   assertReadScope(orgId);
   return cachedRead({
     scope: scopeFor(orgId),
     name: `timetable:${termId}`,
+    onCached: instant(onCached),
     ttlMs: TTL.timetable,
     load: (signal) =>
       fetchAllPages<TimetableEntry>((from, to) =>
@@ -690,11 +731,13 @@ export async function fetchResults(
   orgId: string,
   sectionId: string,
   termId: string,
+  onCached?: InstantPaint<GradeResultRow[]>,
 ): Promise<GradeResultRow[]> {
   assertReadScope(orgId);
   return cachedRead({
     scope: scopeFor(orgId),
     name: `results:${sectionId}:${termId}`,
+    onCached: instant(onCached),
     ttlMs: TTL.results,
     load: async (signal) => {
       // Set-returning RPC: page past the PostgREST 1000-row cap over the
@@ -734,11 +777,15 @@ export type AppNotification = {
   link_path?: string | null;
 };
 
-export async function fetchNotifications(orgId: string): Promise<AppNotification[]> {
+export async function fetchNotifications(
+  orgId: string,
+  onCached?: InstantPaint<AppNotification[]>,
+): Promise<AppNotification[]> {
   assertReadScope(orgId);
   return cachedRead({
     scope: scopeFor(orgId),
     name: "notifications",
+    onCached: instant(onCached),
     ttlMs: TTL.notifications,
     load: async (signal) =>
       unwrap(
@@ -749,12 +796,17 @@ export async function fetchNotifications(orgId: string): Promise<AppNotification
   });
 }
 
-export async function fetchUnreadCount(orgId: string): Promise<number> {
+export async function fetchUnreadCount(
+  orgId: string,
+  onCached?: InstantPaint<number>,
+): Promise<number> {
   assertReadScope(orgId);
   return cachedRead({
     scope: scopeFor(orgId),
     name: "unread-count",
+    onCached: instant(onCached),
     ttlMs: TTL.unread,
+    freshMs: FRESH.unread,
     load: async (signal) =>
       Number(
         unwrap(await db.rpc("my_unread_notifications", { _org: orgId }).abortSignal(signal)) ?? 0,
@@ -893,11 +945,15 @@ export type Invoice = {
   due_date: string | null;
 };
 
-export async function fetchInvoices(orgId: string): Promise<Invoice[]> {
+export async function fetchInvoices(
+  orgId: string,
+  onCached?: InstantPaint<Invoice[]>,
+): Promise<Invoice[]> {
   assertReadScope(orgId);
   return cachedRead({
     scope: scopeFor(orgId),
     name: "invoices",
+    onCached: instant(onCached),
     ttlMs: TTL.invoices,
     load: async (signal) => {
       const rows = await fetchAllPages<Invoice>((from, to) =>
@@ -933,12 +989,17 @@ export type Teacher = {
 export type Branch = { id: string; name: string };
 
 /** Branch names for picker labels (same-name teachers told apart). */
-export async function fetchBranches(orgId: string): Promise<Branch[]> {
+export async function fetchBranches(
+  orgId: string,
+  onCached?: InstantPaint<Branch[]>,
+): Promise<Branch[]> {
   assertReadScope(orgId);
   return cachedRead({
     scope: scopeFor(orgId),
     name: "branches",
+    onCached: instant(onCached),
     ttlMs: TTL.reference,
+    freshMs: FRESH.reference,
     load: (signal) =>
       fetchAllPages<Branch>((from, to) =>
         db
@@ -960,12 +1021,17 @@ export async function fetchBranches(orgId: string): Promise<Branch[]> {
  * it. Name, staff type and branch only — no phone/email/identifiers
  * on mobile; type/branch tell same-name teachers apart in the picker.
  */
-export async function fetchTeachers(orgId: string): Promise<Teacher[]> {
+export async function fetchTeachers(
+  orgId: string,
+  onCached?: InstantPaint<Teacher[]>,
+): Promise<Teacher[]> {
   assertReadScope(orgId);
   return cachedRead({
     scope: scopeFor(orgId),
     name: "teachers",
+    onCached: instant(onCached),
     ttlMs: TTL.reference,
+    freshMs: FRESH.reference,
     load: async (signal) => {
       const staff = await fetchAllPages<{
         id: string;

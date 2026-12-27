@@ -32,6 +32,11 @@ export const en = {
     sidebarDescription: "Displays the mobile sidebar.",
     toggleSidebar: "Toggle Sidebar",
     signature: "Signature",
+    refreshingSaved: "Showing the copy saved at {{time}}; refreshing in the background…",
+    savedAt: "Saved data from {{time}}",
+    actionWorking: "Working…",
+    actionSuccess: "Done",
+    actionError: "Could not complete — try again",
     receivedBy: "Received by",
   },
   offline: {
@@ -63,6 +68,9 @@ export const en = {
       "They were not deleted. Export them for review or delete them explicitly; they are never sent automatically.",
     exportCorrupt: "Export damaged",
     deleteCorrupt: "Delete damaged",
+    queueLabel: "Cards waiting to send",
+    queueStamped: "Stamped {{done}} of {{total}}",
+    queueMore: "+{{count}} more waiting their turn",
     signOutPending:
       "You have {{count}} unsent items on this device. Signing out will delete them permanently. Sign out anyway?",
   },

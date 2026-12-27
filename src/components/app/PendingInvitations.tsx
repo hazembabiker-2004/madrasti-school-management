@@ -3,10 +3,12 @@ import { MailQuestion } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { ActionButton } from "@/components/app/ActionButton";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { errorKey } from "@/lib/errors";
 import { canRespondToInvitation, type PendingInvitation } from "@/lib/invitations";
+import type { BundlePart } from "@/lib/home-bundle";
 import {
   InvitationConsentUnavailableError,
   pendingInvitationsOptions,
@@ -21,20 +23,30 @@ import { usePrefs } from "@/lib/prefs";
  * needs its own explicit accept or reject, and expired/blocked
  * invitations explain themselves instead of vanishing silently.
  */
-export function PendingInvitations() {
+export function PendingInvitations({
+  bundled,
+  onRetryBundled,
+}: {
+  /** Invitations already fetched by the dashboard bundle: no second query. */
+  bundled?: BundlePart<PendingInvitation[]>;
+  onRetryBundled?: () => void;
+} = {}) {
   const { t } = useTranslation();
   const { lang } = usePrefs();
   const queryClient = useQueryClient();
-  const invitations = useQuery(pendingInvitationsOptions);
+  const invitations = useQuery({
+    ...pendingInvitationsOptions,
+    enabled: bundled === undefined,
+  });
   const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [busy, setBusy] = useState<{ id: string; accept: boolean } | null>(null);
 
   const respond = useMutation({
     mutationFn: ({ invitation, accept }: { invitation: PendingInvitation; accept: boolean }) =>
       respondToInvitation(invitation.membershipId, accept),
-    onMutate: ({ invitation }) => {
-      setBusyId(invitation.membershipId);
+    onMutate: ({ invitation, accept }) => {
+      setBusy({ id: invitation.membershipId, accept });
       setNotice(null);
       setActionError(null);
     },
@@ -51,6 +63,7 @@ export function PendingInvitations() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["my-invitations"] }),
         queryClient.invalidateQueries({ queryKey: ["ctx"] }),
+        queryClient.invalidateQueries({ queryKey: ["madrasti"] }),
       ]);
     },
     onError: (error) => {
@@ -60,16 +73,20 @@ export function PendingInvitations() {
           : t(errorKey(error)),
       );
     },
-    onSettled: () => setBusyId(null),
+    onSettled: () => setBusy(null),
   });
 
-  if (invitations.isLoading) return null;
+  if (bundled === undefined && invitations.isLoading) return null;
 
-  if (invitations.isError) {
+  const bundledError = bundled !== undefined && !bundled.ok;
+  if (bundledError || (bundled === undefined && invitations.isError)) {
     // Fail closed and honest: until the consent RPCs are deployed the
     // invitee is told acceptance is not enabled yet — never auto-joined
     // through the old bulk claim as a fallback.
-    const unavailable = invitations.error instanceof InvitationConsentUnavailableError;
+    const unavailable =
+      bundledError && bundled !== undefined
+        ? bundled.unavailable
+        : invitations.error instanceof InvitationConsentUnavailableError;
     return (
       <section aria-label={t("invitations.title")} className="notebook-surface p-6">
         <h2 className="mb-2 flex items-center gap-2 font-bold">
@@ -88,7 +105,7 @@ export function PendingInvitations() {
             variant="outline"
             size="sm"
             className="mt-3"
-            onClick={() => void invitations.refetch()}
+            onClick={() => (onRetryBundled ? onRetryBundled() : void invitations.refetch())}
           >
             {t("common.retry")}
           </Button>
@@ -97,7 +114,7 @@ export function PendingInvitations() {
     );
   }
 
-  const rows = invitations.data ?? [];
+  const rows = bundled?.ok ? bundled.data : (invitations.data ?? []);
   if (rows.length === 0 && !notice) return null;
 
   return (
@@ -126,7 +143,7 @@ export function PendingInvitations() {
               ? invitation.organizationNameEn
               : invitation.organizationName;
           const canRespond = canRespondToInvitation(invitation);
-          const busy = busyId === invitation.membershipId;
+          const rowBusy = busy?.id === invitation.membershipId;
           return (
             <li
               key={invitation.membershipId}
@@ -148,21 +165,25 @@ export function PendingInvitations() {
               </div>
               {canRespond ? (
                 <div className="flex gap-2">
-                  <Button
+                  <ActionButton
                     size="sm"
-                    disabled={busy}
-                    onClick={() => respond.mutate({ invitation, accept: true })}
+                    disabled={rowBusy}
+                    phase={rowBusy && busy?.accept ? "working" : undefined}
+                    workingLabel={t("invitations.working")}
+                    onAction={() => respond.mutateAsync({ invitation, accept: true })}
                   >
-                    {busy ? t("invitations.working") : t("invitations.accept")}
-                  </Button>
-                  <Button
+                    {t("invitations.accept")}
+                  </ActionButton>
+                  <ActionButton
                     size="sm"
                     variant="outline"
-                    disabled={busy}
-                    onClick={() => respond.mutate({ invitation, accept: false })}
+                    disabled={rowBusy}
+                    phase={rowBusy && !busy?.accept ? "working" : undefined}
+                    workingLabel={t("invitations.working")}
+                    onAction={() => respond.mutateAsync({ invitation, accept: false })}
                   >
                     {t("invitations.reject")}
-                  </Button>
+                  </ActionButton>
                 </div>
               ) : null}
             </li>

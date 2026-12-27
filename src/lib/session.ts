@@ -4,7 +4,13 @@ import { useNavigate } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
 import { sessionIdentityTracker } from "@/lib/auth-flow";
 import { clearAuthStorage, clearStoredOrganization, signOutFailSafe } from "@/lib/device-security";
-import { clearOfflineData, offlineRead, offlineReadSelf, READ_TTL_MS } from "@/lib/offline";
+import {
+  clearOfflineData,
+  offlineRead,
+  offlineReadSelf,
+  peekOfflineCache,
+  READ_TTL_MS,
+} from "@/lib/offline";
 
 export type Membership = {
   membership_id: string;
@@ -127,13 +133,45 @@ export const ctxOptions = queryOptions({
 });
 
 export function useCtx() {
-  return useQuery(ctxOptions);
+  // Instant shell from the on-device copy while the real context
+  // refreshes in the background. The saved copy is sanitized
+  // (platform permissions and e-mail stripped), so it is seeded as
+  // already stale: it may paint, never satisfy freshness.
+  const saved = peekOfflineCache<Ctx>("self", "ctx", READ_TTL_MS.identity);
+  return useQuery({
+    ...ctxOptions,
+    ...(saved
+      ? // placeholder, not initialData: painting the saved copy
+        // must not write the cache (and wake subscribers) mid-render.
+        { placeholderData: saved.data }
+      : {}),
+  });
 }
+
+type PermRowLike = {
+  permission_key: string;
+  org_wide: boolean;
+  branch_ids: string[];
+  denied_branch_ids: string[];
+};
 
 /** What the signed-in person may do in one organization. The database enforces the same rules. */
 export function useOrgPerms(orgId: string) {
+  const saved = orgId
+    ? peekOfflineCache<PermRowLike[]>(orgId, "perms", READ_TTL_MS.identity)
+    : undefined;
   const q = useQuery({
     queryKey: ["perms", orgId],
+    // No organization yet (shell before ctx, portal-only account):
+    // my_permissions('') is a uuid-cast refusal on the server, paid
+    // on every cold open before this gate existed. Fail closed with
+    // no rows and no request instead.
+    enabled: Boolean(orgId),
+    ...(saved
+      ? // placeholder, not initialData: painting the saved copy
+        // must not write the cache (and wake subscribers) mid-render.
+        { placeholderData: saved.data }
+      : {}),
     // Cached (user+org keyed) so field screens stay usable offline;
     // UI gating only — every RPC re-checks permissions server-side,
     // and a revoked permission surfaces as a visible sync conflict.
