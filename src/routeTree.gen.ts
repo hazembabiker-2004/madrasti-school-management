@@ -45,6 +45,7 @@ import { Route as OrgSubscriptionRouteImport } from './routes/org/subscription'
 import { Route as OrgTimetableRouteImport } from './routes/org/timetable'
 import { Route as OrgUsersRouteImport } from './routes/org/users'
 import { Route as PlatformIndexRouteImport } from './routes/platform/index'
+import { Route as ApiPublicConfigRouteImport } from './routes/api/public/config'
 import { Route as ApiPublicVersionRouteImport } from './routes/api/public/version'
 import { Route as OrgFamilyIndexRouteImport } from './routes/org/family/index'
 import { Route as OrgFamilyStudentIdRouteImport } from './routes/org/family/$studentId'
@@ -232,6 +233,11 @@ const PlatformIndexRoute = PlatformIndexRouteImport.update({
   path: '/platform/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicConfigRoute = ApiPublicConfigRouteImport.update({
+  id: '/api/public/config',
+  path: '/api/public/config',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicVersionRoute = ApiPublicVersionRouteImport.update({
   id: '/api/public/version',
   path: '/api/public/version',
@@ -303,6 +309,7 @@ export interface FileRoutesByFullPath {
   '/family/': typeof FamilyIndexRoute
   '/org/': typeof OrgIndexRoute
   '/platform/': typeof PlatformIndexRoute
+  '/api/public/config': typeof ApiPublicConfigRoute
   '/api/public/version': typeof ApiPublicVersionRoute
   '/org/family/$studentId': typeof OrgFamilyStudentIdRoute
   '/platform/organizations/$orgId': typeof PlatformOrganizationsOrgIdRoute
@@ -347,6 +354,7 @@ export interface FileRoutesByTo {
   '/family': typeof FamilyIndexRoute
   '/org': typeof OrgIndexRoute
   '/platform': typeof PlatformIndexRoute
+  '/api/public/config': typeof ApiPublicConfigRoute
   '/api/public/version': typeof ApiPublicVersionRoute
   '/org/family/$studentId': typeof OrgFamilyStudentIdRoute
   '/platform/organizations/$orgId': typeof PlatformOrganizationsOrgIdRoute
@@ -392,6 +400,7 @@ export interface FileRoutesById {
   '/family/': typeof FamilyIndexRoute
   '/org/': typeof OrgIndexRoute
   '/platform/': typeof PlatformIndexRoute
+  '/api/public/config': typeof ApiPublicConfigRoute
   '/api/public/version': typeof ApiPublicVersionRoute
   '/org/family/$studentId': typeof OrgFamilyStudentIdRoute
   '/platform/organizations/$orgId': typeof PlatformOrganizationsOrgIdRoute
@@ -438,6 +447,7 @@ export interface FileRouteTypes {
     | '/family/'
     | '/org/'
     | '/platform/'
+    | '/api/public/config'
     | '/api/public/version'
     | '/org/family/$studentId'
     | '/platform/organizations/$orgId'
@@ -482,6 +492,7 @@ export interface FileRouteTypes {
     | '/family'
     | '/org'
     | '/platform'
+    | '/api/public/config'
     | '/api/public/version'
     | '/org/family/$studentId'
     | '/platform/organizations/$orgId'
@@ -526,6 +537,7 @@ export interface FileRouteTypes {
     | '/family/'
     | '/org/'
     | '/platform/'
+    | '/api/public/config'
     | '/api/public/version'
     | '/org/family/$studentId'
     | '/platform/organizations/$orgId'
@@ -571,6 +583,7 @@ export interface RootRouteChildren {
   FamilyIndexRoute: typeof FamilyIndexRoute
   OrgIndexRoute: typeof OrgIndexRoute
   PlatformIndexRoute: typeof PlatformIndexRoute
+  ApiPublicConfigRoute: typeof ApiPublicConfigRoute
   ApiPublicVersionRoute: typeof ApiPublicVersionRoute
   OrgFamilyStudentIdRoute: typeof OrgFamilyStudentIdRoute
   PlatformOrganizationsOrgIdRoute: typeof PlatformOrganizationsOrgIdRoute
@@ -833,6 +846,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PlatformIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/config': {
+      id: '/api/public/config'
+      path: '/api/public/config'
+      fullPath: '/api/public/config'
+      preLoaderRoute: typeof ApiPublicConfigRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/version': {
       id: '/api/public/version'
       path: '/api/public/version'
@@ -915,6 +935,7 @@ const rootRouteChildren: RootRouteChildren = {
   FamilyIndexRoute: FamilyIndexRoute,
   OrgIndexRoute: OrgIndexRoute,
   PlatformIndexRoute: PlatformIndexRoute,
+  ApiPublicConfigRoute: ApiPublicConfigRoute,
   ApiPublicVersionRoute: ApiPublicVersionRoute,
   OrgFamilyStudentIdRoute: OrgFamilyStudentIdRoute,
   PlatformOrganizationsOrgIdRoute: PlatformOrganizationsOrgIdRoute,

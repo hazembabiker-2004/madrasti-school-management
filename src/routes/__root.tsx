@@ -10,13 +10,19 @@ import {
   Scripts,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
-import { useEffect, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import appCss from "../styles.css?url";
 import { DaftarMascot, OpeningSplash } from "@/components/app/MosaicWelcome";
 import { FirstRunWelcome } from "@/components/app/WelcomeFlow";
+import { LoadingState } from "@/components/app/states";
 import { Button } from "@/components/ui/button";
+import {
+  ensureSupabaseConfig,
+  hasBuildSupabaseConfig,
+} from "@/integrations/supabase/runtime-config";
+import { shouldBlockForConfig } from "@/lib/public-config";
 import { CREDENTIAL_SCRUB_BOOT_SCRIPT, scrubCredentialUrlAnyPath } from "@/lib/device-security";
 import "@/lib/i18n";
 import { usePrefs } from "@/lib/prefs";
@@ -160,6 +166,22 @@ function RootComponent() {
     // Client-only and production/HTTPS-gated inside; SSR never sees it.
     registerServiceWorker();
   }, [hydrate]);
+  // When build-time VITE_* config is absent (hosting carries only
+  // server-side names), fetch the runtime public config before gated
+  // routes touch the lazy supabase client. Public pages never wait,
+  // and a failed fetch still renders the outlet so the honest config
+  // alert / public pages stay reachable.
+  const [configSettled, setConfigSettled] = useState(hasBuildSupabaseConfig);
+  useEffect(() => {
+    if (configSettled) return;
+    let cancelled = false;
+    void ensureSupabaseConfig().then(() => {
+      if (!cancelled) setConfigSettled(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [configSettled]);
   // Credential parameters belong on /set-password only, where that
   // page parses and scrubs them itself. On every other route — on
   // first load and after each navigation — strip them from the
@@ -173,7 +195,13 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       <OpeningSplash ready={ready} />
       <FirstRunWelcome enabled={pathname !== "/set-password" && pathname !== "/captcha"} />
-      <Outlet />
+      {shouldBlockForConfig(pathname, hasBuildSupabaseConfig(), configSettled) ? (
+        <main className="mx-auto flex min-h-screen w-full max-w-3xl flex-col justify-center px-4 py-10 sm:px-6">
+          <LoadingState />
+        </main>
+      ) : (
+        <Outlet />
+      )}
     </QueryClientProvider>
   );
 }

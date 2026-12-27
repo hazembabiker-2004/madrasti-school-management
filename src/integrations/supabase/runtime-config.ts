@@ -1,0 +1,104 @@
+import {
+  parsePublicConfig,
+  resolvePublicConfigFromEnv,
+  type PublicSupabaseConfig,
+} from "@/lib/public-config";
+
+/**
+ * Client-side resolution of the public Supabase config.
+ *
+ * Order: build-time VITE_* values (normal path), then the runtime
+ * config fetched from /api/public/config and cached in localStorage
+ * (so later offline boots work), then — on the server only — the
+ * process environment. The root component awaits ensureSupabaseConfig()
+ * before rendering gated routes when build-time config is absent, so
+ * the lazy supabase Proxy never creates a client before the runtime
+ * config has had its chance to arrive.
+ */
+const CACHE_KEY = "madrasti.public-config.v1";
+
+let runtimeConfig: PublicSupabaseConfig | null = null;
+let ensurePromise: Promise<boolean> | null = null;
+
+export function buildSupabaseConfig(): PublicSupabaseConfig | null {
+  const url = import.meta.env["VITE_SUPABASE_URL"] as string | undefined;
+  const key = import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"] as string | undefined;
+  if (!url || !key) return null;
+  return { url, key };
+}
+
+export function hasBuildSupabaseConfig(): boolean {
+  return buildSupabaseConfig() !== null;
+}
+
+function cachedConfig(): PublicSupabaseConfig | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(CACHE_KEY);
+    return raw ? parsePublicConfig(JSON.parse(raw) as unknown, import.meta.env.PROD) : null;
+  } catch {
+    return null;
+  }
+}
+
+function storeConfig(config: PublicSupabaseConfig): void {
+  runtimeConfig = config;
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(CACHE_KEY, JSON.stringify(config));
+  } catch {
+    // Storage may be unavailable (private mode); memory copy still works.
+  }
+}
+
+/** Synchronous resolution for client creation; null when unconfigured. */
+export function resolveSupabaseConfig(): PublicSupabaseConfig | null {
+  const build = buildSupabaseConfig();
+  if (build) return build;
+  if (runtimeConfig) return runtimeConfig;
+  const cached = cachedConfig();
+  if (cached) {
+    runtimeConfig = cached;
+    return cached;
+  }
+  if (typeof process !== "undefined" && typeof window === "undefined") {
+    return resolvePublicConfigFromEnv(process.env, process.env["NODE_ENV"] === "production");
+  }
+  return null;
+}
+
+/**
+ * Make sure a config is available, fetching the runtime public config
+ * when build-time values and the local cache are both absent. Resolves
+ * true when a config is ready; false leaves the honest config alert.
+ */
+export function ensureSupabaseConfig(
+  fetchFn: typeof fetch = (...args) => fetch(...args),
+): Promise<boolean> {
+  if (resolveSupabaseConfig()) return Promise.resolve(true);
+  if (typeof window === "undefined") return Promise.resolve(false);
+  ensurePromise ??= (async () => {
+    try {
+      const response = await fetchFn("/api/public/config", {
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!response.ok) return false;
+      const config = parsePublicConfig((await response.json()) as unknown, import.meta.env.PROD);
+      if (!config) return false;
+      storeConfig(config);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      ensurePromise = null;
+    }
+  })();
+  return ensurePromise;
+}
+
+/** Test seam: forget the in-memory runtime config. */
+export function resetRuntimeConfigForTests(): void {
+  runtimeConfig = null;
+  ensurePromise = null;
+}

@@ -75,7 +75,7 @@ describe("no privileged or vendor auth surface in web src", () => {
     // SERVICE_ROLE / supabaseAdmin stay banned everywhere, exempt
     // files included, and the ban covers all remaining src files.
     const guardFiles = new Set([
-      "src/integrations/supabase/client.ts",
+      "src/integrations/supabase/key-guard.ts",
       "src/test/pentest3-keys.test.ts",
     ]);
     expect(offenders(/SERVICE_ROLE|supabaseAdmin/)).toEqual([]);

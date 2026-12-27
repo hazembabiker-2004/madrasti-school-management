@@ -1,65 +1,12 @@
 import { createClient } from "@supabase/supabase-js";
 
 import { createAuthStorage } from "@/lib/device-security";
+import { assertPublicSupabaseKey } from "./key-guard";
 import { assertSupabaseProject, resolveServerSupabaseUrl } from "./project-guard";
+import { resolveSupabaseConfig } from "./runtime-config";
 import type { Database } from "./types";
 
-/**
- * Public-client key guard (pentest3 #8). The project guard rejects the
- * new sb_secret_ form, but a legacy service_role key is an opaque-looking
- * JWT whose payload carries role=service_role -- configured by mistake as
- * the publishable key it would ship full RLS-bypassing access in the
- * bundle. Decode the JWT payload (no signature check: this is a
- * configuration sanity gate, not authentication) and accept only
- * sb_publishable_ keys or legacy JWTs whose role is exactly "anon".
- * Anything else -- service_role, authenticated, a missing/unknown role,
- * a malformed JWT, or an unrecognized format -- fails fast before
- * createClient, so the wrong key is never used. Keep the Expo copy
- * (expo/lib/madrasti/key-guard.ts) identical: Metro cannot import from
- * src/, so the guard is duplicated by design.
- */
-function decodeJwtPayload(segment: string): Record<string, unknown> | null {
-  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-  let bits = 0;
-  let value = 0;
-  let text = "";
-  for (const char of segment) {
-    const index = alphabet.indexOf(char);
-    if (index < 0) return null;
-    value = (value << 6) | index;
-    bits += 6;
-    if (bits >= 8) {
-      bits -= 8;
-      text += String.fromCharCode((value >> bits) & 0xff);
-    }
-  }
-  try {
-    const parsed: unknown = JSON.parse(text);
-    return parsed !== null && typeof parsed === "object"
-      ? (parsed as Record<string, unknown>)
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-export function assertPublicSupabaseKey(key: string): void {
-  if (key.startsWith("sb_publishable_") && key.length > "sb_publishable_".length) return;
-  const parts = key.split(".");
-  if (parts.length === 3 && parts.every((part) => part.length > 0)) {
-    const role = decodeJwtPayload(parts[1] as string)?.["role"];
-    if (role === "anon") return;
-    throw new Error(
-      "A legacy Supabase JWT key that is not the anon key was configured for a public " +
-        "client (service_role keys bypass Row Level Security). Use the publishable/anon " +
-        "key in browser/mobile builds; service-role keys are server-only.",
-    );
-  }
-  throw new Error(
-    "The Supabase key configured for a public client is not a publishable (sb_publishable_…) " +
-      "or legacy anon key. Refusing to start; fix the Supabase environment configuration.",
-  );
-}
+export { assertPublicSupabaseKey };
 
 function isNewSupabaseApiKey(value: string): boolean {
   return value.startsWith("sb_publishable_") || value.startsWith("sb_secret_");
@@ -116,25 +63,28 @@ function createSupabaseFetch(supabaseUrl: string, supabaseKey: string): typeof f
 }
 
 function createSupabaseClient() {
-  // Use import.meta.env for client-side (Vite build-time replacement)
-  // Fall back to process.env for SSR (server-side rendering)
-  const serverEnv = typeof process === "undefined" ? undefined : process.env;
-  const SUPABASE_URL = import.meta.env["VITE_SUPABASE_URL"] || serverEnv?.["SUPABASE_URL"];
-  const SUPABASE_PUBLISHABLE_KEY =
-    import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"] || serverEnv?.["SUPABASE_PUBLISHABLE_KEY"];
+  // Build-time VITE_* values first; when the hosting project only
+  // carries server-side names, the runtime config fetched from
+  // /api/public/config (cached locally) or, on the server, the process
+  // environment supplies the same public values. See runtime-config.ts.
+  const config = resolveSupabaseConfig();
+  const SUPABASE_URL = config?.url;
+  const SUPABASE_PUBLISHABLE_KEY = config?.key;
 
   if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
-    const missing = [
-      ...(!SUPABASE_URL ? ["SUPABASE_URL"] : []),
-      ...(!SUPABASE_PUBLISHABLE_KEY ? ["SUPABASE_PUBLISHABLE_KEY"] : []),
-    ];
-    const message = `Missing Supabase environment variable(s): ${missing.join(", ")}. Set them in the environment configuration.`;
+    const message =
+      "Missing Supabase environment variable(s): SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY. " +
+      "Set them in the environment configuration.";
     console.error(`[Supabase] ${message}`);
     throw new Error(message);
   }
 
   assertPublicSupabaseKey(SUPABASE_PUBLISHABLE_KEY);
-  assertSupabaseProject({ url: SUPABASE_URL, key: SUPABASE_PUBLISHABLE_KEY });
+  assertSupabaseProject({
+    url: SUPABASE_URL,
+    key: SUPABASE_PUBLISHABLE_KEY,
+    production: import.meta.env.PROD,
+  });
 
   const client = createClient<Database>(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
     global: {
