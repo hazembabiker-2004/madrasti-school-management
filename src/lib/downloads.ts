@@ -24,7 +24,7 @@
  * from — so filling the URLs can never point the download buttons
  * at an arbitrary host, however valid the rest of the shape is.
  * The values below are filled from the measured, release-signed
- * 1.1.0 build (versionCode 2, from main 7ac1985 after PR #121) and may only ship in
+ * 1.2.0 build (versionCode 3, from main 696a0c4 after PR #123, with the download-sheet slice) and may only ship in
  * the same change that carries both APKs as fingerprint-pinned
  * gzip+base64 parts under downloads-src/, assembled into
  * public/downloads/ at build time by
@@ -51,21 +51,21 @@ export interface AndroidDownload {
 export const ANDROID_DOWNLOADS: AndroidDownload[] = [
   {
     variant: "lite",
-    url: "https://madrasti-azure.vercel.app/downloads/madrasti-lite-1.1.0.apk",
-    sizeMiB: 55.1,
-    sha256: "c05e1d4bc3d56bd03f17e5f31c8f10c79c116cda812f1fec72070f217e26654e",
+    url: "https://madrasti-azure.vercel.app/downloads/madrasti-lite-1.2.0.apk",
+    sizeMiB: 52.9,
+    sha256: "e9d61baa01d97e4cc705b662c5e8bbf3fa98128073b2ab8f0dae6f448871f4b8",
     signingCertSha256: "b7392e70a4d039a74eb747fcd1fb50a7fa489acc712e4c17a87046d6c54149d5",
     minAndroid: "8.0",
-    version: "1.1.0",
+    version: "1.2.0",
   },
   {
     variant: "modern",
-    url: "https://madrasti-azure.vercel.app/downloads/madrasti-modern-1.1.0.apk",
-    sizeMiB: 42.3,
-    sha256: "7a375798331f48ed19c4f6c9f45dd55f711802dd127d63785831d1885fa9f82e",
+    url: "https://madrasti-azure.vercel.app/downloads/madrasti-modern-1.2.0.apk",
+    sizeMiB: 40.7,
+    sha256: "82d0e4c0ba5cc16b203db07c8134225bb7f1211d6eed0e54c3b740026129fb70",
     signingCertSha256: "b7392e70a4d039a74eb747fcd1fb50a7fa489acc712e4c17a87046d6c54149d5",
     minAndroid: "11",
-    version: "1.1.0",
+    version: "1.2.0",
   },
 ];
 

@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 
+import { ApkDownloadButton } from "@/components/app/DownloadProgress";
 import { NotebookSection, PublicPage, StampBadge } from "@/components/app/PublicPage";
 import { Button } from "@/components/ui/button";
 import { ANDROID_DOWNLOADS, areDownloadsPublishable, isPublishedDownload } from "@/lib/downloads";
@@ -165,11 +166,15 @@ function DownloadPage() {
                 {ANDROID_DOWNLOADS.map((download) => (
                   <td key={download.variant} className="p-2">
                     {anyPublished && isPublishedDownload(download) && download.url ? (
-                      <Button asChild>
-                        <a href={download.url} download>
-                          {t("public.download.androidButton")}
-                        </a>
-                      </Button>
+                      <ApkDownloadButton
+                        url={download.url}
+                        name={t(
+                          download.variant === "lite"
+                            ? "public.download.variantLiteName"
+                            : "public.download.variantModernName",
+                        )}
+                        label={t("public.download.androidButton")}
+                      />
                     ) : (
                       <StampBadge>{t("public.download.androidPreparing")}</StampBadge>
                     )}

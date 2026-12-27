@@ -149,6 +149,13 @@ export function SyncBanner() {
       setPeak(0);
     }
   }, [snapshot.syncing, snapshot.queue.pending]);
+  const [quarantineExported, setQuarantineExported] = useState(false);
+  useEffect(() => {
+    if (!quarantineExported) return;
+    const timer = setTimeout(() => setQuarantineExported(false), 5000);
+    return () => clearTimeout(timer);
+  }, [quarantineExported]);
+
   const progress = snapshot.syncing ? syncProgress(peak, snapshot.queue.pending) : null;
   const showStale = snapshot.staleSince !== null;
   const showPending = snapshot.queue.pending > 0;
@@ -173,6 +180,9 @@ export function SyncBanner() {
     link.download = "madrasti-offline-quarantine.json";
     link.click();
     URL.revokeObjectURL(url);
+    // دفتر stamps the export only after the file was handed to the
+    // browser; this local export is instant, so no progress is shown.
+    setQuarantineExported(true);
   };
 
   return (
@@ -291,6 +301,15 @@ export function SyncBanner() {
               >
                 {t("offline.exportCorrupt")}
               </Button>
+              {quarantineExported ? (
+                <span
+                  role="status"
+                  className="stamp-in stamp-outline inline-flex -rotate-2 items-center gap-1 self-center px-2 py-0.5 text-xs font-bold text-primary motion-reduce:animate-none"
+                >
+                  <Check className="size-3.5" aria-hidden />
+                  {t("downloadSheet.exportDone")}
+                </span>
+              ) : null}
               <Button
                 type="button"
                 size="sm"
