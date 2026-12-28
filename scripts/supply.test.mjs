@@ -640,6 +640,7 @@ describe("pentest5-12 gate discovery", () => {
       "audit-deps.mjs",
       "assemble-downloads.test.mjs",
       "assemble-fonts.test.mjs",
+      "assemble-gallery.test.mjs",
       "gates.test.mjs",
       "page-requests.test.mjs",
       "supply.test.mjs",

@@ -1,0 +1,306 @@
+{
+  "version": 1,
+  "encoding": "gzip+base64",
+  "images": [
+    {
+      "target": "public/gallery/comparison-public.webp",
+      "sizeBytes": 93714,
+      "sha256": "a0b76423994cae7aee77d610b3d8663f65a3a1ed1b0ee73e82cb917a94c81b06",
+      "parts": [
+        {
+          "path": "comparison-public.webp.b64",
+          "chars": 124980,
+          "sha256": "3d72f1f5393e21903e3ccaea40e8f457153c9353ccd973753a8264eb4682f207"
+        }
+      ]
+    },
+    {
+      "target": "public/gallery/design-404.webp",
+      "sizeBytes": 82734,
+      "sha256": "d0fcedbfe86f4e02cba09d3e8b5f7c3c7c09eb711b689d1cf9e02585e2558ded",
+      "parts": [
+        {
+          "path": "design-404.webp.b64",
+          "chars": 110376,
+          "sha256": "679c474cccb7efcbc2f199730efb728f09334b1bb815448a5137798b6cd2abeb"
+        }
+      ]
+    },
+    {
+      "target": "public/gallery/design-about.webp",
+      "sizeBytes": 72380,
+      "sha256": "8ddbb62966beb63112b8b78c5739541e45f08549437270eec1d32df54d0e7875",
+      "parts": [
+        {
+          "path": "design-about.webp.b64",
+          "chars": 96564,
+          "sha256": "5d590723201bfc3e6ebcc3f89e95f7ba0680e7a594df589b3f5dfe5a3fecf162"
+        }
+      ]
+    },
+    {
+      "target": "public/gallery/design-attendance.webp",
+      "sizeBytes": 57250,
+      "sha256": "670b9eec5ab270953668911bdbc21204d5878c1a29945ccca6c94cc3d5d8f983",
+      "parts": [
+        {
+          "path": "design-attendance.webp.b64",
+          "chars": 76384,
+          "sha256": "704ab5a16d8e14dceea114f16c4eec9a21a50d31b2a5cd5a4e418f9022d4de32"
+        }
+      ]
+    },
+    {
+      "target": "public/gallery/design-developer.webp",
+      "sizeBytes": 81242,
+      "sha256": "baee4651407ed236d672ce2012e53ed9dbf7d6738c2eb9509d5f0b2d57c4e92b",
+      "parts": [
+        {
+          "path": "design-developer.webp.b64",
+          "chars": 108380,
+          "sha256": "8ac72144a305d59778703f24976feb3d0adaf9c1d9eb4ade7d662adc2f5b2f46"
+        }
+      ]
+    },
+    {
+      "target": "public/gallery/design-download.webp",
+      "sizeBytes": 77628,
+      "sha256": "e9fa65a8849b0955e348fb3adf29e4bac96ec4f8530c818489844e4b2e2af2e3",
+      "parts": [
+        {
+          "path": "design-download.webp.b64",
+          "chars": 103564,
+          "sha256": "3afd6b4720d23974728a4f982ebcc6780973249ac24c44a722fb0468247e4314"
+        }
+      ]
+    },
+    {
+      "target": "public/gallery/design-home.webp",
+      "sizeBytes": 65258,
+      "sha256": "66f5b3edaf4cfa4b92f7acc91ed9dc30f397b892335cece564256efee845adef",
+      "parts": [
+        {
+          "path": "design-home.webp.b64",
+          "chars": 87064,
+          "sha256": "f667abbb0bdad2bb9b30e14cf56d194c93c94f10ff74e8d774a2cf4295fd935a"
+        }
+      ]
+    },
+    {
+      "target": "public/gallery/design-invoices.webp",
+      "sizeBytes": 73940,
+      "sha256": "14806057a94e27c0b086f8fcfd5f180cd078ff63acab118b8557913166588e43",
+      "parts": [
+        {
+          "path": "design-invoices.webp.b64",
+          "chars": 98644,
+          "sha256": "a8754aebb77c6cd75ca94a5e43e1e676ae2d911f376379fa90b6e4d7e5da1177"
+        }
+      ]
+    },
+    {
+      "target": "public/gallery/design-login.webp",
+      "sizeBytes": 67420,
+      "sha256": "6f36c004860a6eb1d853960c125dd904a1bd8e13ac19185ba591b91a62fa0eb8",
+      "parts": [
+        {
+          "path": "design-login.webp.b64",
+          "chars": 89952,
+          "sha256": "3b7aabe977225cc0774681ac6b08672d9f52e804506979be3e280fb7e1fe696e"
+        }
+      ]
+    },
+    {
+      "target": "public/gallery/design-more.webp",
+      "sizeBytes": 50438,
+      "sha256": "4bb5ef20ec5e141b7604bb434f1a9c5de85440f619000d3f461ccb5089d3d0cd",
+      "parts": [
+        {
+          "path": "design-more.webp.b64",
+          "chars": 67304,
+          "sha256": "66198408322a8a6a2e17fc7ff6846b0e4da4517acaaa680849406d6fe0421499"
+        }
+      ]
+    },
+    {
+      "target": "public/gallery/design-mosaic.webp",
+      "sizeBytes": 67240,
+      "sha256": "5d674fb41468b8cc700f63b4e18b08a5873f0f8081f20dd8b33748514f831de8",
+      "parts": [
+        {
+          "path": "design-mosaic.webp.b64",
+          "chars": 89712,
+          "sha256": "e2fd1f4fb004bb1e93822d115c9fa7555dff2651a09a36d33818a4ffc2902aad"
+        }
+      ]
+    },
+    {
+      "target": "public/gallery/design-notifications.webp",
+      "sizeBytes": 61806,
+      "sha256": "82bdda5b49606138baca997f018be543e3f6e1b9ff128a0d8bda42ca80b3b7fe",
+      "parts": [
+        {
+          "path": "design-notifications.webp.b64",
+          "chars": 82460,
+          "sha256": "33ee5a1b2734b7d4b9a373125d3788424dc047c3db45cd27913b44173a11c0f5"
+        }
+      ]
+    },
+    {
+      "target": "public/gallery/design-privacy.webp",
+      "sizeBytes": 91134,
+      "sha256": "8f4cba248d6288a1332aea9bd00d4d871d3f818325f272709926fbcbd6580f0b",
+      "parts": [
+        {
+          "path": "design-privacy.webp.b64",
+          "chars": 121576,
+          "sha256": "536f6c5ea116e537d9c2aa9d1191dab36b2e7d46dc4332b525e1aeb4d63f2e3c"
+        }
+      ]
+    },
+    {
+      "target": "public/gallery/design-results.webp",
+      "sizeBytes": 86080,
+      "sha256": "f980d8915589a1f5b80b7e86997692e7bb53bed7a365a957209fd2ee87750b87",
+      "parts": [
+        {
+          "path": "design-results.webp.b64",
+          "chars": 114840,
+          "sha256": "8d5f148d74697e2608ccb010a76047b1cb8a52a4a144c554c56551abd550b909"
+        }
+      ]
+    },
+    {
+      "target": "public/gallery/design-schedule.webp",
+      "sizeBytes": 69274,
+      "sha256": "3abc306e63ae52c27bdcebc3fe27c670bfb20a21afc122c7c878635f32775ad0",
+      "parts": [
+        {
+          "path": "design-schedule.webp.b64",
+          "chars": 92424,
+          "sha256": "897040596ec92b289a2d22ae40d1845ab8f41bdb39da941118d2c5fdffe0fdd2"
+        }
+      ]
+    },
+    {
+      "target": "public/gallery/design-search.webp",
+      "sizeBytes": 43404,
+      "sha256": "597e3b3f7417244020c755f43f0d66b00b6b2d52950d05db5a3c506f21964c13",
+      "parts": [
+        {
+          "path": "design-search.webp.b64",
+          "chars": 57916,
+          "sha256": "13dc18fce9dc06b285d3757b7f68e358c1dbef9babfe14dc50b677a3485ff34e"
+        }
+      ]
+    },
+    {
+      "target": "public/gallery/design-set-password.webp",
+      "sizeBytes": 55680,
+      "sha256": "19facf0eed8cfc7b60dc48c507986553ea17c586b6ea0a7ccb1c9395949a9592",
+      "parts": [
+        {
+          "path": "design-set-password.webp.b64",
+          "chars": 74292,
+          "sha256": "64883dfabe8928e655fe60214c6afe8b50380a7b487692a9b53c66f8c19aa0d1"
+        }
+      ]
+    },
+    {
+      "target": "public/gallery/live-404.webp",
+      "sizeBytes": 18442,
+      "sha256": "828607ce22ccfeb3fefca68d2a33993c9540d5f7084d5285b12cf3d5faa749ea",
+      "parts": [
+        {
+          "path": "live-404.webp.b64",
+          "chars": 24296,
+          "sha256": "c6201729b0a0e10885328e7213e6a8d29a3a521264355601d4950f6c6665f429"
+        }
+      ]
+    },
+    {
+      "target": "public/gallery/live-about.webp",
+      "sizeBytes": 38112,
+      "sha256": "bd59e767f80a910d6e6b35cf0298d3b7bb17a2fae218b6a35969554c816eaf1e",
+      "parts": [
+        {
+          "path": "live-about.webp.b64",
+          "chars": 50800,
+          "sha256": "fd4d2b57e915929f4343cbaa2369088b8b74d5d797117bdacd67220740acd320"
+        }
+      ]
+    },
+    {
+      "target": "public/gallery/live-developer.webp",
+      "sizeBytes": 28446,
+      "sha256": "2d840984fe9c46ba74085aa9e682fdd06cee4f01eef96fce500b95751d992b99",
+      "parts": [
+        {
+          "path": "live-developer.webp.b64",
+          "chars": 37884,
+          "sha256": "208c05c9722e3c247a1700383abb3f26d62c943551b04961f9c73901a0f736e6"
+        }
+      ]
+    },
+    {
+      "target": "public/gallery/live-download.webp",
+      "sizeBytes": 44768,
+      "sha256": "9caca432a9a2a2d3475a5d41ca160fdc944628d18504b05eb9fe337afb125c59",
+      "parts": [
+        {
+          "path": "live-download.webp.b64",
+          "chars": 59672,
+          "sha256": "57b746eac0c4987c5e032545fffb8758da7a7669cadc45619ba7ceb080058450"
+        }
+      ]
+    },
+    {
+      "target": "public/gallery/live-home.webp",
+      "sizeBytes": 27208,
+      "sha256": "8ca957608c79d955a80d150e2b45a52b3bc3ac5b35559d99b1035cd4236c9bdc",
+      "parts": [
+        {
+          "path": "live-home.webp.b64",
+          "chars": 36196,
+          "sha256": "3e8fb0c8bfa04a6070006fb45347128accd55c20ccc21e94f734811dde805046"
+        }
+      ]
+    },
+    {
+      "target": "public/gallery/live-login.webp",
+      "sizeBytes": 27142,
+      "sha256": "f6f81eca8658aec4023d1f904b571de3141f62e754f306d8f0fa2d346170aa9c",
+      "parts": [
+        {
+          "path": "live-login.webp.b64",
+          "chars": 36168,
+          "sha256": "65504c42d1f9c02d026d2ebda087d0018f20b035a12b35921daa585928b7bf04"
+        }
+      ]
+    },
+    {
+      "target": "public/gallery/live-privacy.webp",
+      "sizeBytes": 36374,
+      "sha256": "6abfcda853993e9f806d54821a5fdf6c97b4fbe7af8c4244477bad78d7905a87",
+      "parts": [
+        {
+          "path": "live-privacy.webp.b64",
+          "chars": 48364,
+          "sha256": "b4ad8d71cf69d2ab4b0ab6383055d283c768ee43db2ef29851d8de7cc2277b02"
+        }
+      ]
+    },
+    {
+      "target": "public/gallery/live-set-password.webp",
+      "sizeBytes": 22428,
+      "sha256": "e1fd45ad19a053ec1173d1f7999ac122c2c87b4ffc4f5b98d2c10d6fa99ca417",
+      "parts": [
+        {
+          "path": "live-set-password.webp.b64",
+          "chars": 29632,
+          "sha256": "bbb3325aebc85d41b8c66d7e9a3a046936349fcdbacefcd3ec3d2ac81e599bba"
+        }
+      ]
+    }
+  ]
+}
