@@ -1,13 +1,15 @@
 import { Redirect, router, useLocalSearchParams } from "expo-router";
 import { useRef, useState } from "react";
-import { Text } from "react-native";
+import { Text, View } from "react-native";
 
 import {
   Btn,
   Card,
   Field,
+  IconBadge,
   rtl,
   Screen,
+  Stamp,
   StateView,
   useMadrastiStyles,
 } from "@/components/madrasti/ui";
@@ -195,9 +197,13 @@ export default function InvitationsScreen() {
         const busy = busyId === invitation.membershipId;
         return (
           <Card key={invitation.membershipId}>
-            <Text style={[styles.figure, dir.align]} accessibilityRole="header">
-              {t(locale, "invitationFrom").replace("{org}", orgName)}
-            </Text>
+            <View style={[dir.row, { alignItems: "center", gap: 12 }]}>
+              <IconBadge kind="mail" tone="green" size={52} />
+              <Text style={[styles.strong, dir.align, { flex: 1 }]} accessibilityRole="header">
+                {t(locale, "invitationFrom").replace("{org}", orgName)}
+              </Text>
+              <Stamp label={t(locale, "daftarName")} rect />
+            </View>
             {note ? <Text style={[styles.muted, dir.align]}>{t(locale, note)}</Text> : null}
             {invitation.state === "pending" ? (
               <>
@@ -213,7 +219,7 @@ export default function InvitationsScreen() {
                 />
                 <Btn
                   label={t(locale, "invitationReject")}
-                  tone="ghost"
+                  tone="danger"
                   live
                   busyLabel={t(locale, "loading")}
                   successLabel={t(locale, "actionDone")}

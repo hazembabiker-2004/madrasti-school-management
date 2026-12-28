@@ -2,6 +2,8 @@ import { Link } from "@tanstack/react-router";
 import { CalendarClock, CircleCheck, TriangleAlert, Zap, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { Squiggle } from "@/components/app/notebook";
+import { pastelClass, pastelFor } from "@/components/app/notebook-pastel";
 import { Button } from "@/components/ui/button";
 import { initials } from "@/lib/dashboard";
 import { cn } from "@/lib/utils";
@@ -38,12 +40,21 @@ function Panel({
   children: ReactNode;
 }) {
   return (
-    <section className={cn("notebook-surface p-6", margin && "ledger-margin")}>
-      <h2 className="flex items-center gap-2 font-bold">
-        <span className={cn("stamp-outline grid size-9 shrink-0 place-items-center", iconInk)}>
+    <section className={cn("notebook-surface p-5", margin && "ledger-margin")}>
+      <h2 className="flex items-center gap-3 text-xl font-bold leading-7">
+        <span
+          className={cn(
+            "stamp-outline grid size-9 shrink-0 place-items-center",
+            iconInk,
+            iconInk === "text-brass" ? "bg-chip-amber" : "bg-chip-green",
+          )}
+        >
           <Icon className="size-4" aria-hidden />
         </span>
-        {title}
+        <span>
+          {title}
+          <Squiggle className="mt-0.5 block w-16" />
+        </span>
       </h2>
       {hint ? <p className="mt-1 text-sm leading-6 text-muted-foreground">{hint}</p> : null}
       <div className="mt-4">{children}</div>
@@ -83,7 +94,7 @@ export function AttentionQueue({
     >
       {items.length === 0 ? (
         <div className="flex items-start gap-3">
-          <span className="stamp-outline grid size-10 shrink-0 place-items-center text-primary">
+          <span className="grid size-12 shrink-0 place-items-center rounded-[14px] bg-chip-green text-primary">
             <CircleCheck className="size-5" aria-hidden />
           </span>
           <div>
@@ -142,7 +153,7 @@ export function QuickActions({ title, actions }: { title: string; actions: Quick
               to={action.to}
               onClick={action.onClick}
               className={cn(
-                "flex h-full min-h-11 items-start gap-3 rounded-lg border bg-background p-4",
+                "flex h-full min-h-11 items-start gap-3 rounded-xl border border-border-green bg-card p-4",
                 "transition-colors hover:border-primary/50 hover:text-primary",
                 "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 action.primary && "ledger-margin border-primary/40",
@@ -150,8 +161,10 @@ export function QuickActions({ title, actions }: { title: string; actions: Quick
             >
               <span
                 className={cn(
-                  "stamp-outline grid size-10 shrink-0 place-items-center text-primary",
-                  action.primary && "bg-primary text-primary-foreground",
+                  "grid size-12 shrink-0 place-items-center rounded-[14px]",
+                  action.primary
+                    ? "bg-primary text-primary-foreground"
+                    : pastelClass(pastelFor(action.key)),
                 )}
               >
                 <action.icon className="size-5" aria-hidden />
@@ -213,7 +226,10 @@ export function UpcomingList({
             const body = (
               <>
                 <span
-                  className="stamp-outline grid size-11 shrink-0 place-items-center text-sm font-bold text-primary"
+                  className={cn(
+                    "grid size-11 shrink-0 place-items-center rounded-full text-sm font-bold",
+                    pastelClass(pastelFor(row.title)),
+                  )}
                   aria-hidden
                 >
                   {initials(row.title)}
@@ -228,7 +244,7 @@ export function UpcomingList({
                   {row.badge ? (
                     <span
                       className={cn(
-                        "stamp-outline mt-1 inline-flex px-1.5 py-px text-xs font-semibold text-muted-foreground",
+                        "mt-1 inline-flex rounded-full bg-chip-sand px-2.5 py-1 text-xs font-semibold text-chip-sand-foreground",
                         row.badgeTone === "warning" && "text-brass",
                         row.badgeTone === "destructive" && "text-stamp",
                       )}

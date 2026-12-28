@@ -1,0 +1,136 @@
+{
+  "version": 1,
+  "encoding": "gzip+base64",
+  "fonts": [
+    {
+      "target": "public/fonts/ibm-plex-sans-arabic-400.woff2",
+      "sizeBytes": 36280,
+      "sha256": "ad7661e5871ca8379ac6df0c23c675cdb906ae9922c193a9f40cfd7e4ef68ab5",
+      "gzipBytes": 36313,
+      "parts": [
+        {
+          "path": "web/ibm-plex-sans-arabic-400.woff2.b64",
+          "chars": 48420,
+          "sha256": "71767fbcd38e365dd1e75743af719541f413734d0302b572d98cbb166bd9cab4"
+        }
+      ]
+    },
+    {
+      "target": "public/fonts/ibm-plex-sans-arabic-500.woff2",
+      "sizeBytes": 38916,
+      "sha256": "2083c77824b0ff319e7bee168c497b253527c10d3808c8356eef43e816dc300a",
+      "gzipBytes": 38949,
+      "parts": [
+        {
+          "path": "web/ibm-plex-sans-arabic-500.woff2.b64",
+          "chars": 51932,
+          "sha256": "84d5acfcc359db0f479c43618f4f6a64e808f0b0a20fe6a3c7974ded9a150a6c"
+        }
+      ]
+    },
+    {
+      "target": "public/fonts/ibm-plex-sans-arabic-600.woff2",
+      "sizeBytes": 39236,
+      "sha256": "d50fb23669d81f73d6472b1f486b1e89cc78c841f1657e006546a1e06fea166d",
+      "gzipBytes": 39269,
+      "parts": [
+        {
+          "path": "web/ibm-plex-sans-arabic-600.woff2.b64",
+          "chars": 52360,
+          "sha256": "590b143d2976c02fbbdeefaf14019fba17d87324ec0a4e13193ce334a63ea278"
+        }
+      ]
+    },
+    {
+      "target": "public/fonts/noto-kufi-arabic-700.woff2",
+      "sizeBytes": 32644,
+      "sha256": "666dd073e875af70cc17c01ce08edb73f4955cca6f53db1af4b34e8882a78f6e",
+      "gzipBytes": 32672,
+      "parts": [
+        {
+          "path": "web/noto-kufi-arabic-700.woff2.b64",
+          "chars": 43564,
+          "sha256": "28c63f8321be08853ca0ffff928bf289112806befc354b78d9bbe6e16cb01f89"
+        }
+      ]
+    },
+    {
+      "target": "public/fonts/noto-kufi-arabic-800.woff2",
+      "sizeBytes": 34248,
+      "sha256": "1f11e435f298548b81aa3ee9f74b08bba8be653e7086e5990e1c28a9af2432a5",
+      "gzipBytes": 34281,
+      "parts": [
+        {
+          "path": "web/noto-kufi-arabic-800.woff2.b64",
+          "chars": 45708,
+          "sha256": "bb2d3145ef2e55f66f3ce6d718e0547cb8988a70ab57b1834570c6e67663ed9c"
+        }
+      ]
+    },
+    {
+      "target": "expo/assets/fonts/IBMPlexSansArabic-Regular.ttf",
+      "sizeBytes": 113084,
+      "sha256": "0509cdab914a15b3214806dab5f343182fe1b058ed548be80c22a48653ad60a0",
+      "gzipBytes": 50539,
+      "parts": [
+        {
+          "path": "expo/IBMPlexSansArabic-Regular.ttf.b64",
+          "chars": 67388,
+          "sha256": "7f4638ffbf44b0b5555b2fa49147b64a68b7f207a526701f5cb821ce0bd95f3a"
+        }
+      ]
+    },
+    {
+      "target": "expo/assets/fonts/IBMPlexSansArabic-Medium.ttf",
+      "sizeBytes": 117352,
+      "sha256": "a1e1eeb152fb61aad9aeb4317fd0f69507e90be4412b7486ffa5a2c86ecb1a97",
+      "gzipBytes": 53751,
+      "parts": [
+        {
+          "path": "expo/IBMPlexSansArabic-Medium.ttf.b64",
+          "chars": 71668,
+          "sha256": "40d5089cb74bfb3e16ddf0c63cb474f50d00d722694db79ccda33be25cc8368a"
+        }
+      ]
+    },
+    {
+      "target": "expo/assets/fonts/IBMPlexSansArabic-SemiBold.ttf",
+      "sizeBytes": 117620,
+      "sha256": "b647c3afb06e04343240902627ea8619436269b6a80ad512c82731ceb79942af",
+      "gzipBytes": 53900,
+      "parts": [
+        {
+          "path": "expo/IBMPlexSansArabic-SemiBold.ttf.b64",
+          "chars": 71868,
+          "sha256": "c92c8c9964aceffee5b94b624912fc1c22d109cf1da7c2d1b8958b1e5eab60f3"
+        }
+      ]
+    },
+    {
+      "target": "expo/assets/fonts/NotoKufiArabic-Bold.ttf",
+      "sizeBytes": 76572,
+      "sha256": "233a4bad8975ad5cf71b6a7570349d1d95e9af373e31cc86fcfee5f5639a60e4",
+      "gzipBytes": 42573,
+      "parts": [
+        {
+          "path": "expo/NotoKufiArabic-Bold.ttf.b64",
+          "chars": 56764,
+          "sha256": "7becda53957c345fe738f2cbbac31a16f7f14e2557f4c1299c7e3f06c09914b4"
+        }
+      ]
+    },
+    {
+      "target": "expo/assets/fonts/NotoKufiArabic-ExtraBold.ttf",
+      "sizeBytes": 76860,
+      "sha256": "382ed22f652f63529d73577140a78bcb3453010ba3adee59eb0069a4cd58ffce",
+      "gzipBytes": 44437,
+      "parts": [
+        {
+          "path": "expo/NotoKufiArabic-ExtraBold.ttf.b64",
+          "chars": 59252,
+          "sha256": "5251a242c5cb2e73145770ab047edf733454dde0138abdea7184ad5132267aa5"
+        }
+      ]
+    }
+  ]
+}

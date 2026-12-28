@@ -6,10 +6,16 @@ import {
   Card,
   Chip,
   Field,
+  IconBadge,
   rtl,
   Screen,
+  SectionTitle,
+  Stamp,
   StateView,
+  StatusChip,
+  useMadrastiColors,
   useMadrastiStyles,
+  type ChipTone,
 } from "@/components/madrasti/ui";
 import {
   fetchBranches,
@@ -45,6 +51,7 @@ export default function TimetableScreen() {
   const { org, locale, can, canAll, canIn, perms } = useSession();
   const dir = rtl(locale);
   const styles = useMadrastiStyles();
+  const colors = useMadrastiColors();
   const orgId = org?.organization_id ?? "";
   const [mode, setMode] = useState<"section" | "teacher">("section");
   const [sectionId, setSectionId] = useState("");
@@ -230,6 +237,64 @@ export default function TimetableScreen() {
       .filter(Boolean)
       .join(" · ");
 
+  const SUBJECT_TONES: ChipTone[] = ["blue", "green", "peach", "lavender", "amber", "rose"];
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+  const minutesOf = (value: string | null) =>
+    value ? Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5)) : null;
+  const lessonRow = (lesson: (typeof lessons)[number], forDay: number) => {
+    const start = minutesOf(lesson.starts_at);
+    const end = minutesOf(lesson.ends_at);
+    const current =
+      forDay === today && start !== null && end !== null && nowMinutes >= start && nowMinutes < end;
+    return (
+      <View
+        key={lesson.id}
+        style={[
+          dir.row,
+          {
+            gap: 10,
+            alignItems: "center",
+            borderWidth: current ? 1.5 : 1,
+            borderColor: current ? colors.borderGreen : colors.line,
+            backgroundColor: current ? colors.chipGreenBg : colors.card,
+            borderRadius: 18,
+            padding: 12,
+          },
+        ]}
+      >
+        <View style={{ alignItems: "center", gap: 4, minWidth: 52 }}>
+          <Text style={[styles.strong, { color: colors.inkNavy }]}>
+            {lesson.starts_at ? lesson.starts_at.slice(0, 5) : "—"}
+          </Text>
+          <View
+            style={{
+              width: 11,
+              height: 11,
+              borderRadius: 6,
+              borderWidth: 2,
+              borderColor: current ? colors.primary : colors.border,
+              backgroundColor: current ? colors.primaryBright : colors.card,
+            }}
+          />
+          <Text style={styles.muted}>{lesson.ends_at ? lesson.ends_at.slice(0, 5) : ""}</Text>
+        </View>
+        <IconBadge
+          kind="book"
+          tone={SUBJECT_TONES[(lesson.period - 1) % SUBJECT_TONES.length] ?? "blue"}
+          size={48}
+        />
+        <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+          <Text style={[styles.strong, dir.align]}>
+            {t(locale, "period")} {formatNumber(lesson.period, locale)} ·{" "}
+            {subjectName(lesson.subject_id)}
+          </Text>
+          <Text style={[styles.muted, dir.align]}>{sectionName(lesson.class_section_id)}</Text>
+          {current ? <Stamp label={t(locale, "nowLesson")} rect /> : null}
+        </View>
+      </View>
+    );
+  };
+
   return (
     <Screen locale={locale} title={t(locale, "timetable")}>
       <DaftarHelp
@@ -251,9 +316,11 @@ export default function TimetableScreen() {
       ) : null}
       {state.data?.term ? (
         <>
-          <Text style={[styles.muted, dir.align]}>
-            {t(locale, "term")}: {stripBidiControls(state.data.term.name)}
-          </Text>
+          <StatusChip
+            label={`${t(locale, "term")}: ${stripBidiControls(state.data.term.name)}`}
+            tone="green"
+            icon="calendar"
+          />
           <Card>
             <View style={[dir.row, styles.rowWrap]}>
               <Chip
@@ -335,22 +402,11 @@ export default function TimetableScreen() {
             )}
           </Card>
           {mode === "section" ? (
-            <Card>
-              <Text style={[styles.strong, dir.align]}>{dayName(day, locale)}</Text>
+            <>
+              <SectionTitle>{dayName(day, locale)}</SectionTitle>
               {lessons.length === 0 ? <StateView locale={locale} kind="empty" /> : null}
-              {lessons.map((lesson) => (
-                <View key={lesson.id} style={[dir.row, { justifyContent: "space-between" }]}>
-                  <Text style={[styles.strong, dir.align]}>
-                    {t(locale, "period")} {formatNumber(lesson.period, locale)} ·{" "}
-                    {subjectName(lesson.subject_id)}
-                  </Text>
-                  <Text style={styles.muted}>
-                    {sectionName(lesson.class_section_id)}
-                    {lesson.starts_at ? ` · ${lesson.starts_at.slice(0, 5)}` : ""}
-                  </Text>
-                </View>
-              ))}
-            </Card>
+              {lessons.map((lesson) => lessonRow(lesson, day))}
+            </>
           ) : canViewTeachers ? (
             <Card>
               {!teacherId ? (
@@ -397,21 +453,7 @@ export default function TimetableScreen() {
                         {dayName(group.day, locale)}
                         {group.day === today ? ` · ${t(locale, "today")}` : ""}
                       </Text>
-                      {group.lessons.map((lesson) => (
-                        <View
-                          key={lesson.id}
-                          style={[dir.row, { justifyContent: "space-between" }]}
-                        >
-                          <Text style={[styles.strong, dir.align]}>
-                            {t(locale, "period")} {formatNumber(lesson.period, locale)} ·{" "}
-                            {subjectName(lesson.subject_id)}
-                          </Text>
-                          <Text style={styles.muted}>
-                            {sectionName(lesson.class_section_id)}
-                            {lesson.starts_at ? ` · ${lesson.starts_at.slice(0, 5)}` : ""}
-                          </Text>
-                        </View>
-                      ))}
+                      {group.lessons.map((lesson) => lessonRow(lesson, group.day))}
                     </View>
                   ))}
                 </>

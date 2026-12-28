@@ -90,7 +90,7 @@ describe("dense sticky register table", () => {
     expect(table?.className).toContain("[&_td:first-child]:sticky");
     expect(table?.className).toContain("[&_td:first-child]:start-0");
     expect(container.querySelector("thead")?.className).toContain("[&_th]:sticky");
-    expect(container.querySelector("thead")?.className).toContain("border-brass/50");
+    expect(container.querySelector("thead")?.className).toContain("bg-chip-sand");
     expect(container.querySelector("tfoot")?.className).toContain("[&_td]:bottom-0");
     expect(screen.getByText("أحمد")).toBeInTheDocument();
   });
@@ -150,10 +150,10 @@ describe("responsive register shell", () => {
     expect(shell).toContain("function SidebarBody");
     expect(shell).toContain("const primaryNav");
     expect(shell).toContain("md:grid-cols-[4.75rem_minmax(0,1fr)]");
-    expect(shell).toContain("lg:grid-cols-[17rem_minmax(0,1fr)]");
+    expect(shell).toContain("lg:grid-cols-[16.5rem_minmax(0,1fr)]");
     expect(shell).toContain("fixed inset-x-0 bottom-0");
     expect(shell).toContain("md:hidden print:hidden");
-    expect(shell).toContain("border-brass/60 bg-sidebar");
+    expect(shell).toContain("border-sidebar-border bg-sidebar");
     expect(shell).toContain("pb-[calc(6rem+env(safe-area-inset-bottom))]");
     expect(shell).toContain('aria-label={t("nav.primary")}');
     expect(shell).toContain('aria-label={t("nav.index")}');

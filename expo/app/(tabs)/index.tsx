@@ -1,15 +1,22 @@
 import { router } from "expo-router";
-import { Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 
 import { DaftarHelp } from "@/components/madrasti/daftar-help";
 import {
-  Btn,
   Card,
+  IconBadge,
+  AvatarInitials,
+  KpiCard,
   rtl,
   Screen,
+  SectionTitle,
+  Stamp,
   StateView,
+  StatusChip,
   useMadrastiColors,
   useMadrastiStyles,
+  type ChipTone,
+  type GlyphKind,
 } from "@/components/madrasti/ui";
 import { WelcomeMosaic } from "@/components/madrasti/mosaic-welcome";
 import {
@@ -29,15 +36,28 @@ import { useAsync } from "@/lib/madrasti/use-async";
 
 /** Explicit names for today's tasks; the first shortcut is the one
  *  primary button, the rest stay ghost (audit: one primary per screen). */
-const SHORTCUTS: Record<ShortcutKey, { label: MessageKey; route: string }> = {
-  register: { label: "openRegister", route: "/(tabs)/attendance" },
-  attendance: { label: "viewAttendanceToday", route: "/(tabs)/attendance" },
-  invoices: { label: "invoices", route: "/invoices" },
-  timetable: { label: "openTimetable", route: "/(tabs)/timetable" },
-  results: { label: "openResults", route: "/(tabs)/results" },
-  me: { label: "openMyPage", route: "/(tabs)/me" },
-  notifications: { label: "openNotifications", route: "/(tabs)/notifications" },
-  search: { label: "searchSchool", route: "/search" },
+const SHORTCUTS: Record<
+  ShortcutKey,
+  { label: MessageKey; route: string; icon: GlyphKind; tone: ChipTone }
+> = {
+  register: { label: "openRegister", route: "/(tabs)/attendance", icon: "check", tone: "green" },
+  attendance: {
+    label: "viewAttendanceToday",
+    route: "/(tabs)/attendance",
+    icon: "check",
+    tone: "green",
+  },
+  invoices: { label: "invoices", route: "/invoices", icon: "wallet", tone: "rose" },
+  timetable: { label: "openTimetable", route: "/(tabs)/timetable", icon: "calendar", tone: "blue" },
+  results: { label: "openResults", route: "/(tabs)/results", icon: "chart", tone: "amber" },
+  me: { label: "openMyPage", route: "/(tabs)/me", icon: "people", tone: "lavender" },
+  notifications: {
+    label: "openNotifications",
+    route: "/(tabs)/notifications",
+    icon: "bell",
+    tone: "lavender",
+  },
+  search: { label: "searchSchool", route: "/search", icon: "search", tone: "blue" },
 };
 
 export default function DashboardScreen() {
@@ -161,6 +181,38 @@ export default function DashboardScreen() {
       {/* Register cover: the school's name on paper, stamped if suspended. */}
       {/* Welcome sheet: دفتر greets the person, the organization name
           assembles as mosaic, then their day follows below. */}
+      <View style={[dir.row, { justifyContent: "space-between", alignItems: "center" }]}>
+        <View style={[dir.row, { alignItems: "center", gap: 10 }]}>
+          <IconBadge kind="book" tone="green" size={48} />
+          <View>
+            <Text style={[styles.strong, dir.align]}>{t(locale, "appName")}</Text>
+            <Text style={[styles.muted, dir.align]}>{t(locale, "stampSudan")}</Text>
+          </View>
+        </View>
+        <View style={[dir.row, { alignItems: "center", gap: 10 }]}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t(locale, "notifications")}
+            onPress={() => router.push("/(tabs)/notifications")}
+          >
+            <IconBadge kind="bell" tone="lavender" size={48} round />
+          </Pressable>
+          <AvatarInitials name={ctx?.account?.display_name ?? t(locale, "appName")} size={48} />
+        </View>
+      </View>
+      <View style={[dir.row, { justifyContent: "space-between", alignItems: "center" }]}>
+        <StatusChip
+          label={new Date().toLocaleDateString(locale === "ar" ? "ar-SD" : "en-US", {
+            weekday: "long",
+            day: "numeric",
+            month: "long",
+            year: "numeric",
+          })}
+          tone="green"
+          icon="calendar"
+        />
+        <Stamp label={t(locale, "stampSudan")} />
+      </View>
       <WelcomeMosaic
         locale={locale}
         orgName={stripBidiControls(locale === "ar" ? org.name : (org.name_en ?? org.name))}
@@ -169,24 +221,7 @@ export default function DashboardScreen() {
       />
       {org.status !== "active" ? (
         <Card>
-          <Text
-            style={[
-              {
-                color: colors.stamp,
-                borderWidth: 2,
-                borderColor: colors.stamp,
-                borderRadius: 4,
-                paddingHorizontal: 8,
-                paddingVertical: 2,
-                alignSelf: "flex-start",
-                fontWeight: "800",
-                overflow: "hidden",
-              },
-              dir.align,
-            ]}
-          >
-            {t(locale, "suspended")}
-          </Text>
+          <Stamp label={t(locale, "suspended")} tone="rose" />
         </Card>
       ) : null}
 
@@ -201,26 +236,23 @@ export default function DashboardScreen() {
 
       {state.data ? (
         <>
-          {/* Ledger rows, not KPI cards: label at the margin, figure at the rule. */}
-          <Card>
-            <View style={[dir.row, { justifyContent: "space-between", alignItems: "baseline" }]}>
-              <Text style={[styles.strong, dir.align]}>
-                {t(locale, "notifications")} · {t(locale, "unread")}
-              </Text>
-              <Text style={styles.figure}>{formatNumber(state.data.unread, locale)}</Text>
-            </View>
+          {/* Pastel KPI sheets of the home image. */}
+          <View style={[dir.row, { gap: 10 }]}>
+            <KpiCard
+              label={`${t(locale, "notifications")} · ${t(locale, "unread")}`}
+              value={formatNumber(state.data.unread, locale)}
+              tone="lavender"
+              icon="bell"
+            />
             {canViewTimetable ? (
-              <>
-                <View style={{ height: 1, backgroundColor: colors.border }} />
-                <View
-                  style={[dir.row, { justifyContent: "space-between", alignItems: "baseline" }]}
-                >
-                  <Text style={[styles.strong, dir.align]}>{t(locale, "section")}</Text>
-                  <Text style={styles.figure}>{formatNumber(state.data.sections, locale)}</Text>
-                </View>
-              </>
+              <KpiCard
+                label={t(locale, "section")}
+                value={formatNumber(state.data.sections, locale)}
+                tone="blue"
+                icon="people"
+              />
             ) : null}
-          </Card>
+          </View>
 
           {persona(perms) === "family" ? (
             <Card>
@@ -230,9 +262,9 @@ export default function DashboardScreen() {
 
           {canViewTimetable ? (
             <Card>
-              <Text style={[styles.strong, dir.align]}>
-                {t(locale, "todayLessons")} · {dayName(state.data.today, locale)}
-              </Text>
+              <SectionTitle>
+                {`${t(locale, "todayLessons")} · ${dayName(state.data.today, locale)}`}
+              </SectionTitle>
               {state.data.todayLessons.length === 0 ? (
                 <Text style={[styles.muted, dir.align]}>{t(locale, "noLessonsToday")}</Text>
               ) : (
@@ -249,32 +281,54 @@ export default function DashboardScreen() {
                       },
                     ]}
                   >
-                    <Text style={[styles.strong, dir.align]}>
-                      {t(locale, "period")} {formatNumber(lesson.period, locale)} · {lesson.subject}
-                    </Text>
-                    <Text style={styles.muted}>{lesson.section}</Text>
+                    <View style={[dir.row, { alignItems: "center", gap: 10, flex: 1 }]}>
+                      <IconBadge kind="book" tone="blue" size={44} />
+                      <Text style={[styles.strong, dir.align, { flex: 1 }]}>
+                        {t(locale, "period")} {formatNumber(lesson.period, locale)} ·{" "}
+                        {stripBidiControls(lesson.subject)}
+                      </Text>
+                    </View>
+                    <StatusChip label={stripBidiControls(lesson.section)} tone="sand" />
                   </View>
                 ))
               )}
             </Card>
           ) : null}
 
-          <Card>
-            <Text style={[styles.strong, dir.align]}>{t(locale, "quickActions")}</Text>
-            {homeShortcuts(perms)
-              .filter(
-                (shortcut) =>
-                  !effective.hideSecondary || shortcut.primary || shortcut.key === "notifications",
-              )
-              .map((shortcut) => (
-                <Btn
-                  key={shortcut.key}
-                  label={t(locale, SHORTCUTS[shortcut.key].label)}
-                  tone={shortcut.primary ? "primary" : "ghost"}
-                  onPress={() => router.push(SHORTCUTS[shortcut.key].route)}
-                />
-              ))}
-          </Card>
+          <SectionTitle>{t(locale, "quickActions")}</SectionTitle>
+          {homeShortcuts(perms)
+            .filter(
+              (shortcut) =>
+                !effective.hideSecondary || shortcut.primary || shortcut.key === "notifications",
+            )
+            .map((shortcut) => {
+              const meta = SHORTCUTS[shortcut.key];
+              return (
+                <Card key={shortcut.key}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t(locale, meta.label)}
+                    onPress={() => router.push(meta.route)}
+                    style={[dir.row, { alignItems: "center", gap: 12, minHeight: 52 }]}
+                  >
+                    <IconBadge kind={meta.icon} tone={meta.tone} size={48} />
+                    <Text style={[styles.strong, dir.align, { flex: 1 }]}>
+                      {t(locale, meta.label)}
+                    </Text>
+                    {shortcut.key === "notifications" && (state.data?.unread ?? 0) > 0 ? (
+                      <StatusChip
+                        label={formatNumber(state.data?.unread ?? 0, locale)}
+                        tone="rose"
+                        icon="bell"
+                      />
+                    ) : null}
+                    <Text style={[styles.strong, { color: colors.primary }]}>
+                      {dir.marginEdge === "right" ? "‹" : "›"}
+                    </Text>
+                  </Pressable>
+                </Card>
+              );
+            })}
         </>
       ) : null}
     </Screen>

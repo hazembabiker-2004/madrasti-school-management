@@ -49,14 +49,22 @@ export function SyncPill() {
       aria-label={label}
       title={label}
       className={cn(
-        "inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium",
+        "inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-semibold",
         !snapshot.online || parked > 0
-          ? "border-destructive/50 text-destructive"
+          ? "bg-chip-amber text-chip-amber-foreground"
           : snapshot.queue.pending > 0 || snapshot.syncing
-            ? "border-brass/60 text-foreground"
-            : "border-border text-muted-foreground",
+            ? "bg-chip-amber text-chip-amber-foreground"
+            : "bg-chip-green text-chip-green-foreground",
       )}
     >
+      <span
+        aria-hidden
+        className={
+          !snapshot.online || parked > 0
+            ? "size-2 shrink-0 rounded-full bg-brass"
+            : "size-2 shrink-0 rounded-full bg-primary-bright"
+        }
+      />
       <Icon className="size-4" aria-hidden />
       <span className="max-w-24 truncate sm:max-w-40">{label}</span>
       {snapshot.queue.total > 0 ? (

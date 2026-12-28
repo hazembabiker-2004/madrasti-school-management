@@ -301,9 +301,7 @@ function Registration({ orgId }: { orgId: string }) {
                           <span className="flex flex-wrap items-center gap-2">
                             {scheme.name}
                             {scheme.allow_manual ? (
-                              <Badge variant="outline" className="rounded-md">
-                                {t("registration.manualAllowed")}
-                              </Badge>
+                              <Badge variant="outline">{t("registration.manualAllowed")}</Badge>
                             ) : null}
                           </span>
                         </TableCell>

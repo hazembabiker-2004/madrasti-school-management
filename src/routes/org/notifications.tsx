@@ -4,6 +4,8 @@ import { ArchiveRestore, BellRing, CheckCheck, MailOpen, Send } from "lucide-rea
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { DaftarMascot } from "@/components/app/MosaicWelcome";
+import { Squiggle, StampCircle, StatusChip } from "@/components/app/notebook";
 import { NotificationRow } from "@/components/app/NotificationCenter";
 import { runWithUndo } from "@/components/app/undo-store";
 import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
@@ -165,6 +167,8 @@ function Notifications({ orgId }: { orgId: string }) {
       ) : null}
 
       <div className="flex flex-wrap items-center gap-3">
+        <DaftarMascot pose="bell" className="size-16" />
+        {(unread.data ?? 0) > 0 ? <StatusChip tone="rose">{unread.data}</StatusChip> : null}
         <Tabs value={filter} onValueChange={(value) => setFilter(value as NotificationFilter)}>
           <TabsList aria-label={t("notifications.filter")}>
             {FILTERS.map((value) => (
@@ -196,7 +200,7 @@ function Notifications({ orgId }: { orgId: string }) {
           ) : rows.length === 0 ? (
             <EmptyState title={t("notifications.empty")} hint={t("notifications.emptyHint")} />
           ) : (
-            <ul className="divide-y">
+            <ul>
               {rows.map((n) => (
                 <li key={n.id} className="flex items-center gap-1">
                   <div className="min-w-0 flex-1">
@@ -239,6 +243,15 @@ function Notifications({ orgId }: { orgId: string }) {
               ))}
             </ul>
           )}
+          {rows.length > 0 ? (
+            <div className="flex flex-col items-center gap-1 py-4 text-center">
+              <p className="text-sm font-semibold text-muted-foreground">
+                — {t("notifications.endOfList")} —
+              </p>
+              <Squiggle className="w-24" />
+              <StampCircle className="size-14 text-[10px]">{t("common.sudanStamp")}</StampCircle>
+            </div>
+          ) : null}
         </CardContent>
       </Card>
 

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 
 import { DaftarMascot, MosaicName, type DaftarPose } from "@/components/app/MosaicWelcome";
+import { SpeechBubble, Squiggle } from "@/components/app/notebook";
 import { Button } from "@/components/ui/button";
 import { trapTabWithin } from "@/lib/focus-trap";
 import { hasSeenWelcome, markWelcomeSeen } from "@/lib/mosaic";
@@ -132,7 +133,7 @@ export function WelcomeFlow({ onDone }: { onDone: () => void }) {
       aria-label={t("welcome.label")}
       data-testid="welcome-flow"
       data-page={index + 1}
-      className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-background px-4 py-8 print:hidden"
+      className="spiral-holes fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto px-4 py-8 pe-6 print:hidden"
       onKeyDown={(event) => {
         if (event.key === "Escape") finish();
         else if (event.key === "Tab" && dialogRef.current)
@@ -141,7 +142,12 @@ export function WelcomeFlow({ onDone }: { onDone: () => void }) {
     >
       <section className="notebook-surface ruled-paper ledger-margin w-full max-w-lg px-6 py-8 sm:px-10">
         <div className="flex items-end justify-center gap-4" aria-hidden>
-          <DaftarMascot pose={page.pose} className="size-28 sm:size-32" />
+          <span className="relative">
+            <DaftarMascot pose={page.pose} className="size-28 sm:size-32" />
+            <SpeechBubble className="absolute -top-3 start-full ms-1 whitespace-nowrap">
+              {t("common.daftarHello")}
+            </SpeechBubble>
+          </span>
           <RegisterRows rows={page.rows} />
         </div>
         <p className="mt-6 text-center text-base text-muted-foreground">
@@ -150,10 +156,11 @@ export function WelcomeFlow({ onDone }: { onDone: () => void }) {
         <h1
           ref={headingRef}
           tabIndex={-1}
-          className="mt-2 text-center text-2xl font-bold leading-snug outline-none"
+          className="mt-2 text-center text-[28px] font-extrabold leading-[34px] outline-none"
         >
           {t(page.titleKey)}
         </h1>
+        <Squiggle className="mx-auto mt-2" />
         <p className="mx-auto mt-3 max-w-md text-center text-lg leading-9 text-foreground/85">
           {t(page.bodyKey)}
         </p>
@@ -171,8 +178,12 @@ export function WelcomeFlow({ onDone }: { onDone: () => void }) {
               key={i}
               aria-hidden
               className={cn(
-                "h-2.5 rounded-[2px] border border-border transition-all duration-300 motion-reduce:transition-none",
-                i === index ? "w-8 bg-primary" : i < index ? "w-4 bg-primary/50" : "w-4 bg-muted",
+                "h-2.5 rounded-full transition-all duration-300 motion-reduce:transition-none",
+                i === index
+                  ? "w-8 bg-primary"
+                  : i < index
+                    ? "w-2.5 bg-primary-bright"
+                    : "w-2.5 bg-paper-deep",
               )}
             />
           ))}
@@ -181,7 +192,7 @@ export function WelcomeFlow({ onDone }: { onDone: () => void }) {
         <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
           <Button
             size="lg"
-            className="min-h-11 min-w-36"
+            className="min-h-[54px] min-w-40 text-[17px]"
             onClick={() => (last ? finish() : setIndex(index + 1))}
           >
             {last ? t("welcome.start") : t("welcome.next")}

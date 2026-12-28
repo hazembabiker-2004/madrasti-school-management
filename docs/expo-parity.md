@@ -39,11 +39,15 @@
   `useMadrastiStyles` في `expo/components/madrasti/ui.tsx`، و
   `userInterfaceStyle: "automatic"` في `expo/app.json`؛ كل أزواج
   النص AA ≥ 4.5:1 في الوضعين. شاشات الويب تتبع تفضيل محفوظ/نظام.
-- الخط: الويب IBM Plex Sans Arabic من Google Fonts؛ Expo يستخدم
-  Noto Sans Arabic (OFL-1.1) من حزمة
-  `@expo-google-fonts/noto-sans-arabic` المثبتة في
-  `expo/package.json`، فلا ملفات خط ثنائية في المستودع واستنساخ
-  نظيف يعمل. توحيد العائلة مع الويب قرار منتج للمالك.
+- الخط موحّد ويباً وExpo (SPEC §3): عناوين Noto Kufi Arabic
+  ‏700/800 وجسم IBM Plex Sans Arabic ‏400/500/600، ملفات مقصوصة
+  مستضافة ذاتياً (woff2 في `public/fonts/`، TTF في
+  `expo/assets/fonts/`، OFL-1.1 من مصدر google/fonts الرسمي؛
+  المصدر والوصفة في `expo/assets/fonts/README.md`)، بلا طرف ثالث.
+  الثنائيات مولّدة من أجزاء `fonts-src/` النصية ببصمات SHA-256
+  ‏(`scripts/assemble-fonts.mjs` موصول بتشغيل/بناء/اختبار Expo
+  وخطاف EAS؛ قبل `expo prebuild` الخام شغّل `bun run fonts` داخل
+  `expo/`)، فاستنساخ نظيف يعمل بالملفات النصية الملتزمة.
 - الأيقونة من مصدر واحد `expo/assets/icon.svg`، وتولّد
   `expo/scripts/generate-icon.mjs` ثلاث PNG: كاملة، وتكيفية أندرويد داخل
   منطقة الأمان، وأحادية للثيم.
@@ -59,8 +63,7 @@
 
 ## ما ينتظر قرار المالك
 
-1. توحيد خط Expo مع IBM Plex Sans Arabic أو اعتماد Noto نهائياً.
-2. هل تبقى إدارة المنصة والإعداد ويب فقط (الموصى به) أم تُبنى في Expo؟
-3. إدخال الدرجات وتحصيل الرسوم في Expo أم تبقى قراءة/كشف فقط؟
-4. إشعارات دفع حقيقية (Expo Push) تحتاج مشروع EAS وبيانات اعتماد —
+1. هل تبقى إدارة المنصة والإعداد ويب فقط (الموصى به) أم تُبنى في Expo؟
+2. إدخال الدرجات وتحصيل الرسوم في Expo أم تبقى قراءة/كشف فقط؟
+3. إشعارات دفع حقيقية (Expo Push) تحتاج مشروع EAS وبيانات اعتماد —
    الإشعارات المحلية موجودة، والدفع عن بُعد غير مفعّل.

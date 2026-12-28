@@ -30,29 +30,29 @@ const styles = read("src/styles.css");
 
 describe("«دفتر المدرسة» identity tokens", () => {
   it("derives the palette from paper, ink, chalkboard green and stamp red", () => {
-    expect(styles).toContain("--background: oklch(0.959 0.014 84.6)"); // paper #F6F1E7
-    expect(styles).toContain("--foreground: oklch(0.275 0.02 169.2)"); // ink #1E2B26
-    expect(styles).toContain("--primary: oklch(0.423 0.088 157.2)"); // green #175C3A
-    expect(styles).toContain("--stamp: oklch(0.503 0.148 31.8)"); // stamp #A83A28
-    expect(styles).toContain("--background: oklch(0.21 0.011 163.7)"); // night ink
+    expect(styles).toContain("--background: oklch(0.965 0.028 88.7)"); // paper #FBF3DF (16 sheets)
+    expect(styles).toContain("--foreground: oklch(0.297 0.024 164.5)"); // ink #22312A
+    expect(styles).toContain("--primary: oklch(0.461 0.091 163.6)"); // green #14684A
+    expect(styles).toContain("--stamp: oklch(0.507 0.147 30.6)"); // stamp #A93B2C
+    expect(styles).toContain("--background: oklch(0.234 0.021 162.6)"); // night #15211B
     expect(styles).not.toContain("deep navy, modern blue");
     expect(styles).not.toContain("oklch(0.5 0.19 258)"); // old SaaS blue
   });
 
-  it("keeps paper geometry: small radii, hairline lift, named notebook patterns", () => {
-    expect(styles).toContain("--radius: 0.375rem");
+  it("keeps pictured geometry: 14/18/22 radii, paper lift, named notebook patterns", () => {
+    expect(styles).toContain("--radius: 0.875rem");
     expect(styles).toContain("@utility notebook-surface");
     expect(styles).toContain("@utility ledger-margin");
     expect(styles).toContain("@utility double-rule");
     expect(styles).toContain("@utility stamp-outline");
-    expect(styles).toContain("border-inline-start: 3px solid");
+    expect(styles).toContain("border-inline-start: 1.5px solid");
   });
 
   it("draws the brand as a register page, not a generic open book", () => {
     const brand = read("src/components/app/Brand.tsx");
     expect(brand).toContain("stroke-stamp");
-    expect(brand).toContain("stroke-brass");
-    expect(brand).toContain('rx="10"');
+    expect(brand).toContain("fill-chip-green");
+    expect(brand).toContain('rx="14"');
   });
 });
 
@@ -92,7 +92,7 @@ describe("design23 forms and dialogs", () => {
     expect(shared).not.toContain("rounded-2xl bg-accent");
   });
 
-  it("gives fields a paper surface, stamp invalid state and 44px height", () => {
+  it("gives fields a paper surface, stamp invalid state and 56px height", () => {
     for (const path of [
       "src/components/ui/input.tsx",
       "src/components/ui/select.tsx",
@@ -100,10 +100,10 @@ describe("design23 forms and dialogs", () => {
     ]) {
       const source = read(path);
       expect(source).toContain("rounded-lg");
-      expect(source).toContain("aria-invalid:border-destructive");
+      expect(source).toContain("aria-invalid:border-margin-red");
       expect(source).not.toContain("placeholder:text-muted-foreground/70");
     }
-    expect(read("src/components/ui/input.tsx")).toContain("h-11");
+    expect(read("src/components/ui/input.tsx")).toContain("h-14");
     expect(read("src/components/ui/select.tsx")).toContain("min-h-10");
     expect(read("src/components/ui/select.tsx")).toContain("absolute end-2.5");
   });
@@ -177,15 +177,15 @@ describe("wave-notebook remaining surfaces", () => {
     // Palette lives in theme.ts since the mosaic welcome split it out
     // of ui.tsx to avoid an import cycle; ui.tsx re-exports it.
     const theme = read("expo/components/madrasti/theme.ts");
-    expect(theme).toContain('bg: "#f6f1e7"');
-    expect(theme).toContain('bg: "#141a17"');
+    expect(theme).toContain('bg: "#FBF3DF"');
+    expect(theme).toContain('bg: "#15211B"');
     expect(read("expo/components/madrasti/ui.tsx")).toContain("useMadrastiColors");
     const css = read("expo/global.css");
-    expect(css).toContain("--primary: 23 92 58");
+    expect(css).toContain("--primary: 20 104 74");
     expect(css).toContain("--primary: 127 191 151");
     expect(css).not.toContain("0 64 221"); // iOS blue
     expect(read("expo/lib/theme.ts")).not.toContain("#0040dd");
-    expect(read("expo/lib/radius.ts")).toContain("control: 6, card: 10");
+    expect(read("expo/lib/radius.ts")).toContain("control: 14, card: 18, hero: 22");
     expect(read("expo/app.json")).toContain('"userInterfaceStyle": "automatic"');
   });
 });
@@ -200,18 +200,18 @@ describe("wave-agents design audit: no generic residue", () => {
 
   it("keeps notification severity on identity tokens, not the stock palette", () => {
     const notifications = read("src/lib/notifications.ts");
-    expect(notifications).toContain('success: "bg-success/10 text-success"');
-    expect(notifications).toContain('warning: "bg-warning text-warning-foreground"');
+    expect(notifications).toContain('success: "bg-chip-green text-chip-green-foreground"');
+    expect(notifications).toContain('warning: "bg-chip-amber text-chip-amber-foreground"');
     expect(notifications).not.toContain("emerald-");
-    expect(notifications).not.toContain("amber-");
+    expect(notifications).not.toContain("bg-amber-");
   });
 
   it("serves the last-resort error page as an Arabic RTL register sheet", () => {
     const page = read("src/lib/error-page.ts");
     expect(page).toContain('<html lang="ar" dir="rtl">');
-    expect(page).toContain("background: #f6f1e7");
-    expect(page).toContain("border-inline-start: 3px solid");
-    expect(page).toContain("border-block-end: 3px double #8a6414");
+    expect(page).toContain("background: #fbf3df");
+    expect(page).toContain("border-inline-start: 1.5px solid");
+    expect(page).toContain("#e7dcc0 28px");
     expect(page).not.toContain("#fafafa");
     expect(page).not.toContain('lang="en"');
   });
@@ -253,9 +253,9 @@ describe("wave-agents design audit: no generic residue", () => {
 
   it("keeps the Expo notebook palette identical to the web tokens", () => {
     const theme = read("expo/components/madrasti/theme.ts");
-    expect(theme).toContain('muted: "#4f5d54"');
-    expect(theme).toContain('primary: "#7fbf97"');
-    expect(theme).toContain('text: "#ede8da"');
+    expect(theme).toContain('muted: "#5C6B60"');
+    expect(theme).toContain('primary: "#7FBF97"');
+    expect(theme).toContain('text: "#EDE8DA"');
     expect(theme).not.toContain("#7ac79b");
     expect(theme).not.toContain("#ede6d6");
   });
@@ -340,13 +340,135 @@ describe("wave322 authenticity gate: no template creep", () => {
     expect(notFound).toContain("@/components/madrasti/ui");
   });
 
-  it("keeps Expo fees a divided ledger strip with a stamp, not KPI cards", () => {
+  it("keeps Expo fees the pictured pastel KPI trio with tilted stamps", () => {
+    // Image 15 / SPEC §8.15: billed/collected/outstanding as pastel
+    // KPI cards (not the old divided ledger strip), invoice cards
+    // stamped مدفوع/متأخر. Tabular figures live in KpiCard itself.
     const invoices = readFileSync("expo/app/invoices.tsx", "utf8");
-    expect(invoices).toContain("tabular-nums");
-    expect(invoices).toContain("colors.stamp");
+    expect(invoices.match(/<KpiCard/g)).toHaveLength(3);
+    for (const key of ['"billed"', '"collected"', '"outstanding"']) {
+      expect(invoices).toContain(`t(locale, ${key})`);
+    }
+    expect(invoices).toContain('tone="sand"');
+    expect(invoices).toContain('tone="green"');
+    expect(invoices).toContain('totals.overdueAmount > 0 ? "rose" : "amber"');
+    expect(invoices).toContain('label={t(locale, "stampPaid")} rect');
+    expect(invoices).toContain('label={t(locale, "stampOverdue")} tone="rose" rect');
     expect(invoices).not.toContain("styles.figure");
+    const ui = readFileSync("expo/components/madrasti/ui.tsx", "utf8");
+    expect(ui).toMatch(/kpiValue: \{[^}]*fontVariant: \["tabular-nums"\]/s);
+    expect(ui).toContain('rect ? "-6deg" : "-8deg"');
+    expect(ui).toContain('tone === "rose" ? palette.stamp : palette.primary');
     const tabs = readFileSync("expo/app/(tabs)/_layout.tsx", "utf8");
     expect(tabs).toContain("tabBarBadgeStyle");
     expect(tabs).toContain("colors.stamp");
+  });
+});
+
+describe("Nabil blocker 3: web attendance sheet on mobile", () => {
+  const sheet = readFileSync("src/components/org/attendance/sheet.tsx", "utf8");
+
+  it("leads with the present/absent/late KPI triple, the rest secondary", () => {
+    expect(sheet).not.toContain("sm:grid-cols-6");
+    const primary = sheet.indexOf('data-attendance-kpi="primary"');
+    const secondary = sheet.indexOf('data-attendance-kpi="secondary"');
+    expect(primary).toBeGreaterThan(-1);
+    expect(secondary).toBeGreaterThan(primary);
+    const primaryBlock = sheet.slice(primary, secondary);
+    for (const key of ['"present"', '"absent"', '"late"']) {
+      expect(primaryBlock).toContain(key);
+    }
+    expect(primaryBlock).not.toContain('"total"');
+    const secondaryBlock = sheet.slice(secondary, sheet.indexOf("attendance.rate", secondary));
+    for (const key of ['"total"', '"excused"', '"unmarked"']) {
+      expect(secondaryBlock).toContain(key);
+    }
+    // Secondary figures render smaller than the primary triple.
+    expect(primaryBlock).toContain("text-[30px]");
+    expect(secondaryBlock).toContain("text-lg");
+    expect(secondaryBlock).not.toContain("text-[30px]");
+  });
+
+  it("renders row cards below md and keeps the table for wide/print", () => {
+    expect(sheet).toContain(
+      '<ul className="space-y-2.5 md:hidden print:hidden" data-attendance-view="cards">',
+    );
+    expect(sheet).toContain(
+      '<div className="hidden md:block print:block" data-attendance-view="table">',
+    );
+    const cards = sheet.slice(
+      sheet.indexOf('data-attendance-view="cards"'),
+      sheet.indexOf('data-attendance-view="table"'),
+    );
+    // Pastel avatar + name + coloured status buttons per student.
+    expect(cards).toContain("notebook-surface");
+    expect(cards).toContain("pastelClass(pastelFor(mark.studentId))");
+    expect(cards).toContain("initials(studentName(mark.studentId))");
+    expect(cards).toContain('statusButtons(mark, "card")');
+    // Late minutes and note stay editable on the card itself.
+    expect(cards).toContain('mark.status === "late"');
+    expect(cards).toContain("att-card-err-");
+    // One shared button set: the table uses the same helper.
+    expect(sheet).toContain('statusButtons(mark, "table")');
+    for (const tone of ["bg-chip-green", "bg-chip-rose", "bg-chip-amber", "bg-chip-sand"]) {
+      expect(sheet).toContain(tone);
+    }
+  });
+
+  it("keeps the sticky save bar above the mobile bottom nav", () => {
+    expect(sheet).toContain("sticky bottom-20");
+    expect(sheet).toContain("md:bottom-4");
+    expect(sheet).toMatch(/sticky bottom-20[^"]*print:hidden/);
+  });
+});
+
+describe("Nabil blocker 1: Kufi/Plex fonts actually load, self-hosted", () => {
+  const faces: Array<[string, string, string]> = [
+    ["IBM Plex Sans Arabic", "400", "/fonts/ibm-plex-sans-arabic-400.woff2"],
+    ["IBM Plex Sans Arabic", "500", "/fonts/ibm-plex-sans-arabic-500.woff2"],
+    ["IBM Plex Sans Arabic", "600", "/fonts/ibm-plex-sans-arabic-600.woff2"],
+    ["Noto Kufi Arabic", "700", "/fonts/noto-kufi-arabic-700.woff2"],
+    ["Noto Kufi Arabic", "800", "/fonts/noto-kufi-arabic-800.woff2"],
+  ];
+
+  it("declares a local @font-face for every SPEC weight, no third party", () => {
+    for (const [family, weight, url] of faces) {
+      expect(styles).toContain(`font-family: "${family}";`);
+      expect(styles).toContain(`src: url("${url}") format("woff2");`);
+      expect(styles).toContain(`font-weight: ${weight};`);
+    }
+    expect(styles.match(/@font-face/g)).toHaveLength(5);
+    expect(styles).not.toContain("fonts.googleapis.com");
+    expect(styles).not.toContain("fonts.gstatic.com");
+    // Tokens name the loaded families first, system stack only as fallback.
+    expect(styles).toContain('--font-display:\n    "Noto Kufi Arabic"');
+    expect(styles).toContain('--font-sans:\n    "IBM Plex Sans Arabic"');
+  });
+
+  it("ships real subset woff2 files (assembled from fonts-src) with OFL licences", () => {
+    for (const [, , url] of faces) {
+      const bytes = readFileSync(`public${url}`);
+      expect(bytes.subarray(0, 4).toString("latin1")).toBe("wOF2");
+      // Subset, not the ~240KB full fonts: each weight stays lean.
+      expect(bytes.length).toBeGreaterThan(20_000);
+      expect(bytes.length).toBeLessThan(60_000);
+    }
+    for (const licence of ["OFL-NotoKufiArabic.txt", "OFL-IBMPlexSansArabic.txt"]) {
+      expect(readFileSync(`public/fonts/${licence}`, "utf8")).toContain(
+        "SIL Open Font License, Version 1.1",
+      );
+    }
+  });
+
+  it("preloads first-paint weights and precaches all five offline", () => {
+    const root = readFileSync("src/routes/__root.tsx", "utf8");
+    expect(root).toContain('href: "/fonts/ibm-plex-sans-arabic-400.woff2"');
+    expect(root).toContain('href: "/fonts/noto-kufi-arabic-800.woff2"');
+    expect(root).not.toContain("fonts.googleapis.com");
+    const sw = readFileSync("public/sw.js", "utf8");
+    for (const [, , url] of faces) expect(sw).toContain(`"${url}"`);
+    const errorPage = readFileSync("src/lib/error-page.ts", "utf8");
+    expect(errorPage).toContain('url("/fonts/ibm-plex-sans-arabic-400.woff2")');
+    expect(errorPage).toContain('url("/fonts/noto-kufi-arabic-800.woff2")');
   });
 });

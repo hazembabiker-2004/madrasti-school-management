@@ -171,10 +171,11 @@ describe("blocker 3: subject ink is the limited notebook series", () => {
       expect(source, path).not.toMatch(/hsl\(\$\{/);
     }
     const timetable = read("src/routes/org/timetable.tsx");
-    expect(timetable).toContain("border-s-chart-1");
-    expect(timetable).toContain("border-s-chart-5");
+    // Pictured timetable: white 18px lesson cards, pastel subject squares,
+    // deterministic tones from the token set (never algorithmic hues).
+    expect(timetable).toContain("pastelFor");
     expect(timetable).toContain("bg-card");
-    expect(timetable).not.toContain("rounded-xl");
+    expect(timetable).toContain("rounded-xl");
   });
 });
 

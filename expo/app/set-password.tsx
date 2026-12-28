@@ -3,12 +3,16 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Linking, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { DaftarMascot, SpeechBubble } from "@/components/madrasti/mosaic-welcome";
 import {
   Btn,
   Card,
   Field,
   fontFamily,
+  ProgressBar,
   rtl,
+  RuledPaper,
+  Squiggle,
   useMadrastiColors,
   type MadrastiColors,
 } from "@/components/madrasti/ui";
@@ -379,11 +383,18 @@ export default function SetPasswordScreen() {
 
   return (
     <SafeAreaView style={[styles.safe, { direction: dir.direction }]}>
+      <RuledPaper holes />
       <View style={styles.cover}>
-        <Text style={[styles.appName, dir.align]} accessibilityRole="header">
-          {t(locale, "appName")}
-        </Text>
-        <Text style={[styles.heading, dir.align]}>{t(locale, "setPassword")}</Text>
+        <View style={[dir.row, { alignItems: "center", gap: 12 }]}>
+          <DaftarMascot size={84} pose="key" />
+          <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+            <SpeechBubble>{t(locale, "daftarName")}</SpeechBubble>
+            <Text style={[styles.appName, dir.align]} accessibilityRole="header">
+              {t(locale, "setPassword")}
+            </Text>
+            <Squiggle width={130} />
+          </View>
+        </View>
       </View>
       <Card>
         {!configured ? (
@@ -503,6 +514,29 @@ export default function SetPasswordScreen() {
               }
               locale={locale}
             />
+            {password.length > 0 ? (
+              <View style={{ gap: 6 }}>
+                <View style={[dir.row, { justifyContent: "space-between" }]}>
+                  <Text style={[styles.hint, dir.align]}>{t(locale, "passwordStrength")}</Text>
+                  <Text style={[styles.hint, dir.align]}>
+                    {t(
+                      locale,
+                      password.length >= 14
+                        ? "passwordStrong"
+                        : password.length >= 10
+                          ? "passwordMedium"
+                          : "passwordWeak",
+                    )}
+                  </Text>
+                </View>
+                <ProgressBar
+                  ratio={Math.min(1, password.length / 14)}
+                  tone={password.length >= 10 ? "green" : "amber"}
+                  label={t(locale, "passwordStrength")}
+                />
+                <Text style={[styles.hint, dir.align]}>ⓘ {t(locale, "passwordRule")}</Text>
+              </View>
+            ) : null}
             <Field
               label={t(locale, "confirmPassword")}
               value={confirmation}
@@ -626,16 +660,11 @@ function makeStyles(colors: MadrastiColors, eff: EffectiveComfort) {
   const lh = (base: number) => scaledLineHeight(base, eff);
   return StyleSheet.create({
     safe: { flex: 1, backgroundColor: colors.bg, padding: 20, justifyContent: "center", gap: 20 },
-    cover: {
-      borderBottomWidth: 3,
-      borderBottomColor: colors.primary,
-      paddingBottom: 16,
-      gap: 8,
-    },
+    cover: { gap: 8 },
     appName: {
-      color: colors.ink,
-      fontSize: fs(32),
-      lineHeight: lh(32),
+      color: colors.inkNavy,
+      fontSize: fs(28),
+      lineHeight: lh(28),
       fontWeight: "900",
       fontFamily: fontFamily.bold,
     },

@@ -26,6 +26,8 @@ import {
   type FirstRunStep,
 } from "@/components/app/states";
 import { QuickActions, type QuickAction } from "@/components/app/dashboard-ui";
+import { DaftarMascot } from "@/components/app/MosaicWelcome";
+import { SpeechBubble, StampCircle, StatusChip } from "@/components/app/notebook";
 import { MyDaySection } from "@/components/org/MyDaySection";
 import { RequireOrg } from "@/components/org/RequireOrg";
 import { OrgStatusBadge, StatCard } from "@/components/platform/shared";
@@ -157,23 +159,38 @@ function OrgHome({ orgId, membership }: { orgId: string; membership: Membership 
 
   return (
     <div className="space-y-6">
-      <section className="notebook-surface p-6">
-        <div className="flex flex-wrap items-center gap-3">
+      <section className="notebook-surface ruled-paper ledger-margin relative overflow-hidden p-5 sm:p-6">
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="relative shrink-0">
+            <DaftarMascot className="size-20" />
+            <SpeechBubble className="absolute -top-3 start-full ms-1 whitespace-nowrap">
+              {t("common.daftarHello")}
+            </SpeechBubble>
+          </div>
+          <div className="min-w-56 flex-1">
+            <StatusChip>
+              {new Intl.DateTimeFormat(lang === "en" ? "en-GB" : "ar-EG", {
+                weekday: "long",
+                day: "numeric",
+                month: "long",
+                year: "numeric",
+              }).format(new Date())}
+            </StatusChip>
+            <h2 className="mt-2 truncate text-2xl font-extrabold">{orgName(organization, lang)}</h2>
+            <p className="text-sm text-muted-foreground" dir="ltr">
+              {organization.slug}
+            </p>
+            <span className="mt-2 inline-block">
+              <OrgStatusBadge status={organization.status} />
+            </span>
+          </div>
           <span
-            className="stamp-outline grid size-11 shrink-0 place-items-center font-bold text-primary"
+            className="grid size-12 shrink-0 place-items-center rounded-full bg-chip-green font-bold text-chip-green-foreground"
             aria-hidden
           >
             {initials(orgName(organization, lang))}
           </span>
-          <div className="min-w-0">
-            <h2 className="truncate text-xl font-bold">{orgName(organization, lang)}</h2>
-            <p className="text-sm text-muted-foreground" dir="ltr">
-              {organization.slug}
-            </p>
-          </div>
-          <span className="ms-auto">
-            <OrgStatusBadge status={organization.status} />
-          </span>
+          <StampCircle className="hidden lg:grid">{t("common.sudanStamp")}</StampCircle>
         </div>
       </section>
 

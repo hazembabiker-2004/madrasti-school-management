@@ -1,9 +1,17 @@
 import { useState } from "react";
-import { Linking, Text } from "react-native";
+import { Linking, Text, View } from "react-native";
 
 import { DownloadSheet } from "@/components/madrasti/download-progress";
 import { PublicPageScreen } from "@/components/madrasti/public-pages";
-import { Btn, rtl, useMadrastiStyles } from "@/components/madrasti/ui";
+import {
+  Btn,
+  Card,
+  IconBadge,
+  rtl,
+  Stamp,
+  StatusChip,
+  useMadrastiStyles,
+} from "@/components/madrasti/ui";
 import {
   DOWNLOAD_ROWS,
   DOWNLOAD_ROWS_LITE,
@@ -53,11 +61,39 @@ export default function DownloadScreen() {
         { headingKey: "publicDownloadInviteTitle", bodyKeys: ["publicDownloadInviteBody"] },
       ]}
     >
-      <Btn
-        label={t(locale, "publicDownloadOpenPage")}
-        busy={phase === "downloading"}
-        onPress={() => void openDownloadPage()}
-      />
+      {/* Lite / Modern sheets of the download image; both open the one
+          official download page (the app never bundles a binary). */}
+      <Card>
+        <View style={[dir.row, { justifyContent: "space-between", alignItems: "center" }]}>
+          <IconBadge kind="download" tone="green" size={52} />
+          <Stamp label={t(locale, "badgeLightest")} rect />
+        </View>
+        <Text style={[styles.strong, dir.align]}>Lite</Text>
+        <StatusChip label="Android 8+" tone="green" icon="check" />
+        <Text style={[styles.muted, dir.align]}>{t(locale, "publicDownloadAndroidBody")}</Text>
+        <Btn
+          label={t(locale, "publicDownloadOpenPage")}
+          busy={phase === "downloading"}
+          onPress={() => void openDownloadPage()}
+        />
+      </Card>
+      <Card>
+        <View style={[dir.row, { justifyContent: "space-between", alignItems: "center" }]}>
+          <IconBadge kind="download" tone="blue" size={52} />
+          <Stamp label={t(locale, "badgeNewest")} rect />
+        </View>
+        <Text style={[styles.strong, dir.align]}>Modern</Text>
+        <StatusChip label="Android 11+" tone="blue" icon="check" />
+        <Btn
+          label={t(locale, "publicDownloadOpenPage")}
+          tone="navy"
+          busy={phase === "downloading"}
+          onPress={() => void openDownloadPage()}
+        />
+      </Card>
+      <StatusChip label={t(locale, "worksOffline")} tone="green" icon="check" />
+      <StatusChip label={t(locale, "publicDownloadAppleTitle")} tone="sand" icon="clock" />
+      <Stamp label={t(locale, "stampSudan")} />
       {phase !== "idle" ? (
         <DownloadSheet
           locale={locale}

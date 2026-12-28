@@ -90,7 +90,7 @@ export function PendingInvitations({
     return (
       <section aria-label={t("invitations.title")} className="notebook-surface p-6">
         <h2 className="mb-2 flex items-center gap-2 font-bold">
-          <span className="stamp-outline grid size-9 place-items-center text-primary">
+          <span className="grid size-11 place-items-center rounded-[14px] bg-chip-amber text-chip-amber-foreground">
             <MailQuestion className="size-4" aria-hidden />
           </span>
           {t("invitations.title")}
@@ -120,7 +120,7 @@ export function PendingInvitations({
   return (
     <section aria-label={t("invitations.title")} className="notebook-surface p-6">
       <h2 className="mb-2 flex items-center gap-2 font-bold">
-        <span className="stamp-outline grid size-9 place-items-center text-primary">
+        <span className="grid size-11 place-items-center rounded-[14px] bg-chip-amber text-chip-amber-foreground">
           <MailQuestion className="size-4" aria-hidden />
         </span>
         {t("invitations.title")}

@@ -133,7 +133,7 @@ export function MyDaySection({ orgId, membershipId }: { orgId: string; membershi
     <section aria-label={title} className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <span
-          className="stamp-outline grid size-10 shrink-0 place-items-center text-primary"
+          className="grid size-12 shrink-0 place-items-center rounded-[14px] bg-chip-green text-primary"
           aria-hidden
         >
           <HeartHandshake className="size-5" />
@@ -359,7 +359,7 @@ function CardPart({
     <div className="rounded-lg border bg-background p-4">
       <h4 className="flex items-center gap-2 text-sm font-bold">
         <span
-          className="stamp-outline grid size-8 shrink-0 place-items-center text-primary"
+          className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-chip-blue text-chip-blue-foreground"
           aria-hidden
         >
           {icon}

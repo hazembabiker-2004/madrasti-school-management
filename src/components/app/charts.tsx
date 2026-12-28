@@ -81,6 +81,15 @@ const TONE_INK: Record<ChartTone, string> = {
   muted: "text-muted-foreground",
 };
 
+const TONE_PASTEL: Record<ChartTone, string> = {
+  primary: "bg-chip-blue",
+  success: "bg-chip-green",
+  warning: "bg-chip-amber",
+  destructive: "bg-chip-rose",
+  info: "bg-chip-lavender",
+  muted: "bg-chip-sand",
+};
+
 const DEFAULT_TONES: ChartTone[] = [
   "primary",
   "warning",
@@ -126,13 +135,13 @@ function ChartEmpty({ label, className }: { label: string; className?: string | 
   return (
     <div
       className={cn(
-        "grid min-h-40 place-items-center rounded-md border border-dashed border-input/60 px-4 py-8 text-center",
+        "grid min-h-40 place-items-center rounded-xl border border-dashed border-border-green bg-card px-4 py-8 text-center",
         className,
       )}
       role="status"
     >
       <div className="space-y-2">
-        <span className="stamp-outline mx-auto grid size-11 place-items-center text-brass">
+        <span className="mx-auto grid size-12 place-items-center rounded-full bg-chip-amber text-brass">
           <ChartNoAxesColumn className="size-5" aria-hidden />
         </span>
         <p className="text-sm text-muted-foreground">{label}</p>
@@ -144,7 +153,7 @@ function ChartEmpty({ label, className }: { label: string; className?: string | 
 function ChartHeading({ title, description }: { title: string; description?: string | undefined }) {
   return (
     <div className="double-rule pb-2">
-      <h3 className="font-bold">{title}</h3>
+      <h3 className="font-display text-lg font-bold text-ink-navy">{title}</h3>
       {description ? <p className="mt-1 text-sm text-muted-foreground">{description}</p> : null}
     </div>
   );
@@ -234,22 +243,33 @@ export const KpiCard = React.memo(function KpiCard({
   return (
     <section
       className={cn(
-        surface === "sheet" ? "notebook-surface ledger-margin p-5" : "px-5 py-4",
+        surface === "sheet"
+          ? "rounded-xl border border-border-green p-5 shadow-[var(--shadow-card)]"
+          : "rounded-xl border border-border-green px-5 py-4 shadow-[var(--shadow-card)]",
+        TONE_PASTEL[tone],
         className,
       )}
       aria-label={label}
     >
       <div className="flex items-start justify-between gap-3">
-        <p className="text-sm font-medium text-muted-foreground">{label}</p>
         {Icon ? (
           <span
-            className={cn("stamp-outline grid size-9 shrink-0 place-items-center", TONE_INK[tone])}
+            className={cn(
+              "grid size-11 shrink-0 place-items-center rounded-full bg-card",
+              TONE_INK[tone],
+            )}
           >
-            <Icon className="size-4.5" aria-hidden />
+            <Icon className="size-5" aria-hidden />
           </span>
-        ) : null}
+        ) : (
+          <span />
+        )}
+        <p className="text-sm font-semibold text-foreground/80">{label}</p>
       </div>
-      <p className="mt-2 truncate text-2xl font-bold tabular-nums" title={value}>
+      <p
+        className="mt-2 truncate font-display text-[30px] font-extrabold leading-9 tabular-nums text-ink-navy"
+        title={value}
+      >
         {value}
       </p>
       <div className="mt-2 flex min-h-6 flex-wrap items-center gap-x-2 gap-y-1">
@@ -257,7 +277,7 @@ export const KpiCard = React.memo(function KpiCard({
           <>
             <span
               className={cn(
-                "stamp-outline inline-flex items-center gap-0.5 px-2 py-0.5 text-xs font-bold tabular-nums [print-color-adjust:exact]",
+                "inline-flex items-center gap-0.5 rounded-full bg-card px-2.5 py-1 text-xs font-bold tabular-nums [print-color-adjust:exact]",
                 good === null ? TONE_INK.muted : good ? TONE_INK.success : TONE_INK.destructive,
               )}
             >

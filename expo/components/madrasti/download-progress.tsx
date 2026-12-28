@@ -185,10 +185,10 @@ export function DownloadSheet({
       style={{
         backgroundColor: colors.card,
         borderWidth: 1,
-        borderColor: colors.border,
+        borderColor: colors.borderGreen,
         borderStartWidth: 3,
         borderStartColor: colors.margin,
-        borderRadius: 10,
+        borderRadius: 18,
         paddingHorizontal: 14,
         paddingVertical: 12,
         gap: 10,
@@ -248,7 +248,7 @@ export function DownloadSheet({
             style={{
               borderWidth: 1.5,
               borderColor: colors.primary,
-              borderRadius: 6,
+              borderRadius: 999,
               paddingHorizontal: 8,
               paddingVertical: 2,
             }}
@@ -272,7 +272,7 @@ export function DownloadSheet({
             style={{
               borderWidth: 2,
               borderColor: colors.primary,
-              borderRadius: 6,
+              borderRadius: 999,
               paddingHorizontal: 8,
               paddingVertical: 2,
               transform: [{ rotate: "-6deg" }, { scale: stampScale }],

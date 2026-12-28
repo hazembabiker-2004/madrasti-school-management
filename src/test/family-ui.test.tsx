@@ -133,7 +133,7 @@ function wrap(node: ReactNode) {
   return render(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
 }
 
-const child = (id: string, name: string) => ({
+const child = (id: string, name: string): FamilyHomeData["children"][number] => ({
   studentId: id,
   name,
   nameEn: null,
@@ -219,6 +219,114 @@ describe("FamilyHome", () => {
     wrap(<FamilyHome orgId="org-1" membershipId="m1" requestedStudentId={null} tab="attendance" />);
     expect(await screen.findByText("صفحة الأسرة غير مفعّلة في هذه المدرسة بعد")).toBeInTheDocument();
     expect(screen.getByText(/لا نعرض بيانات مخترعة/)).toBeInTheDocument();
+  });
+
+  it("results are pictured cards: progress bars, medal average, no invented stamp", async () => {
+    const kid = child("s1", "أحمد حازم");
+    kid.gradeName = "الصف الأول";
+    kid.results = [
+      {
+        assessmentId: "a1",
+        title: "اختبار الرياضيات",
+        subjectName: "الرياضيات",
+        subjectNameEn: "Maths",
+        score: 92,
+        maxScore: 100,
+        date: "2026-12-20",
+      },
+      {
+        assessmentId: "a2",
+        title: "اختبار العربي",
+        subjectName: "اللغة العربية",
+        subjectNameEn: "Arabic",
+        score: 88,
+        maxScore: 100,
+        date: "2026-12-21",
+      },
+    ];
+    fixture.home = home("guardian", [kid]);
+    wrap(<FamilyHome orgId="org-1" membershipId="m1" requestedStudentId={null} tab="results" />);
+    expect(await screen.findByText("اختبار الرياضيات")).toBeInTheDocument();
+    expect(screen.getByText("النتائج: 2")).toBeInTheDocument();
+    expect(screen.getByText("الصف الأول")).toBeInTheDocument();
+    const bars = screen.getAllByRole("progressbar");
+    expect(bars).toHaveLength(2);
+    expect(bars[0]).toHaveAttribute("aria-valuenow", "92");
+    // Medal summary: average of the two real percents, total, band.
+    expect(screen.getByText("المعدل")).toBeInTheDocument();
+    expect(
+      screen.getByText((text) => text.includes("90") && text.includes("%")),
+    ).toBeInTheDocument();
+    expect(screen.getByText("المجموع: 180 من 200")).toBeInTheDocument();
+    expect(screen.getByText("ممتاز")).toBeInTheDocument();
+    // No published field on a family result row: no stamp is invented.
+    expect(screen.queryByText("منشورة")).not.toBeInTheDocument();
+  });
+
+  it("fees are KPI triple plus invoice cards with tilted paid/overdue stamps", async () => {
+    const kid = child("s1", "أحمد حازم");
+    kid.fees = {
+      invoiceCount: 2,
+      outstanding: 400,
+      currency: "SDG",
+      nextDueDate: "2026-12-01",
+      invoices: [
+        {
+          id: "i1",
+          invoiceNumber: "INV-1",
+          status: "paid",
+          total: 1000,
+          paidTotal: 1000,
+          balance: 0,
+          currency: "SDG",
+          dueDate: "2026-11-01",
+        },
+        {
+          id: "i2",
+          invoiceNumber: "INV-2",
+          status: "partially_paid",
+          total: 1000,
+          paidTotal: 600,
+          balance: 400,
+          currency: "SDG",
+          dueDate: "2026-12-01",
+        },
+      ],
+    };
+    fixture.home = home("guardian", [kid]);
+    wrap(<FamilyHome orgId="org-1" membershipId="m1" requestedStudentId={null} tab="fees" />);
+    expect(await screen.findByText("الفواتير: 2")).toBeInTheDocument();
+    // KPI triple from the invoice rows themselves: 2000 / 1600 / 400.
+    expect(screen.getByText("المستحق")).toBeInTheDocument();
+    expect(screen.getByText("2,000")).toBeInTheDocument();
+    expect(screen.getByText("1,600")).toBeInTheDocument();
+    expect(screen.getAllByText("المتبقي").length).toBeGreaterThan(0);
+    // Tilted stamps: paid from status, overdue derived from due date
+    // (fixture today is 2026-12-27, after the 2026-12-01 due date).
+    const paid = screen.getByText("مدفوع");
+    expect(paid.className).toContain("-rotate-6");
+    const overdue = screen.getByText("متأخر");
+    expect(overdue.className).toContain("-rotate-6");
+    expect(screen.getByRole("alert")).toHaveTextContent("فواتير متأخرة: 1");
+    expect(screen.getByText(/للاستفسار عن الرسوم/)).toBeInTheDocument();
+    // No receipt row exists in family data: no receipt button.
+    expect(screen.queryByRole("button", { name: /إيصال/ })).not.toBeInTheDocument();
+  });
+
+  it("fees fallback without invoice rows shows outstanding only, nothing invented", async () => {
+    const kid = child("s1", "أحمد حازم");
+    kid.fees = {
+      invoiceCount: 1,
+      outstanding: 750,
+      currency: "SDG",
+      nextDueDate: "2027-01-15",
+      invoices: [],
+    };
+    fixture.home = home("guardian", [kid]);
+    wrap(<FamilyHome orgId="org-1" membershipId="m1" requestedStudentId={null} tab="fees" />);
+    expect(await screen.findByText("750")).toBeInTheDocument();
+    expect(screen.queryByText("المستحق")).not.toBeInTheDocument();
+    expect(screen.queryByText("مدفوع")).not.toBeInTheDocument();
   });
 
   it("suspended link and disabled module are honest states, not empty data", async () => {

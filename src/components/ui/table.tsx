@@ -55,7 +55,7 @@ const TableHeader = React.forwardRef<
       // Pinned register head: each head cell sticks to the top of the
       // scroll region on an opaque muted sheet, brass rule beneath,
       // so rows pass cleanly underneath.
-      "[&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:border-b-2 [&_th]:border-brass/50 [&_th]:bg-muted print:[&_th]:static",
+      "[&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:border-b [&_th]:border-line [&_th]:bg-chip-sand print:[&_th]:static",
       className,
     )}
     {...props}
@@ -79,7 +79,7 @@ const TableFooter = React.forwardRef<
     ref={ref}
     className={cn(
       // Totals stay visible at the foot of a long ledger, like the head.
-      "border-t bg-muted font-medium [&>tr]:last:border-b-0 [&_td]:sticky [&_td]:bottom-0 [&_td]:bg-muted print:[&_td]:static",
+      "border-t bg-chip-sand font-medium [&>tr]:last:border-b-0 [&_td]:sticky [&_td]:bottom-0 [&_td]:bg-chip-sand print:[&_td]:static",
       className,
     )}
     {...props}
@@ -92,7 +92,7 @@ const TableRow = React.forwardRef<HTMLTableRowElement, React.HTMLAttributes<HTML
     <tr
       ref={ref}
       className={cn(
-        "border-b transition-colors hover:bg-accent/50 data-[state=selected]:bg-accent motion-reduce:transition-none",
+        "border-b border-line transition-colors even:bg-paper-deep/40 hover:bg-chip-green/60 data-[state=selected]:bg-chip-green motion-reduce:transition-none",
         className,
       )}
       {...props}
@@ -108,7 +108,7 @@ const TableHead = React.forwardRef<
   <th
     ref={ref}
     className={cn(
-      "h-11 whitespace-nowrap px-3 text-start align-middle font-semibold text-foreground first:ps-4 last:pe-4 sm:first:ps-5 sm:last:pe-5 [&:has([role=checkbox])]:pe-0 [&>[role=checkbox]]:translate-y-[2px]",
+      "h-11 whitespace-nowrap px-3 text-start align-middle text-[13px] font-semibold text-ink-navy first:ps-4 last:pe-4 sm:first:ps-5 sm:last:pe-5 [&:has([role=checkbox])]:pe-0 [&>[role=checkbox]]:translate-y-[2px]",
       className,
     )}
     {...props}

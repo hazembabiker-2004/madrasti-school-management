@@ -46,7 +46,7 @@ const DrawerOverlay = React.forwardRef<
   <DrawerPrimitive.Overlay
     ref={ref}
     className={cn(
-      "fixed inset-0 z-50 bg-black/80 data-[state=open]:duration-200 data-[state=closed]:duration-150 data-[state=open]:ease-[cubic-bezier(0.16,1,0.3,1)] data-[state=closed]:ease-[cubic-bezier(0.5,0,0.75,0)] motion-reduce:transition-none",
+      "fixed inset-0 z-50 bg-ink-navy/45 data-[state=open]:duration-200 data-[state=closed]:duration-150 data-[state=open]:ease-[cubic-bezier(0.16,1,0.3,1)] data-[state=closed]:ease-[cubic-bezier(0.5,0,0.75,0)] motion-reduce:transition-none",
       className,
     )}
     {...props}
@@ -63,7 +63,7 @@ const DrawerContent = React.forwardRef<
     <DrawerPrimitive.Content
       ref={ref}
       className={cn(
-        "fixed inset-x-0 bottom-0 z-50 mt-24 flex h-auto flex-col rounded-t-[10px] border bg-background data-[state=open]:animation-duration-250 data-[state=closed]:animation-duration-200 motion-reduce:[animation-duration:0.01ms]",
+        "fixed inset-x-0 bottom-0 z-50 mt-24 flex h-auto flex-col rounded-t-[24px] border bg-background data-[state=open]:animation-duration-250 data-[state=closed]:animation-duration-200 motion-reduce:[animation-duration:0.01ms]",
         className,
       )}
       {...props}

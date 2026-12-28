@@ -15,7 +15,7 @@ function Skeleton({ className, ...props }: React.HTMLAttributes<HTMLDivElement>)
       data-slot="skeleton"
       aria-hidden="true"
       className={cn(
-        "madrasti-skeleton rounded-md bg-primary/10 motion-reduce:animate-none dark:bg-primary/15",
+        "madrasti-skeleton rounded-lg bg-paper-deep motion-reduce:animate-none",
         className,
       )}
       {...props}

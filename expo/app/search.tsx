@@ -3,14 +3,21 @@ import { useEffect, useState } from "react";
 import { Text, View } from "react-native";
 
 import { DaftarHelp } from "@/components/madrasti/daftar-help";
+import { DaftarMascot } from "@/components/madrasti/mosaic-welcome";
 import {
   Btn,
   Card,
+  Chip,
   Field,
+  IconBadge,
   rtl,
   Screen,
+  SectionTitle,
   StateView,
+  StatusChip,
   useMadrastiStyles,
+  type ChipTone,
+  type GlyphKind,
 } from "@/components/madrasti/ui";
 import { globalSearch, type SearchHit } from "@/lib/madrasti/api";
 import { searchArabic, searchQueryVariants } from "@/lib/madrasti/arabic-search";
@@ -34,6 +41,7 @@ export default function SearchScreen() {
   const styles = useMadrastiStyles();
   const orgId = org?.organization_id ?? "";
   const [query, setQuery] = useState("");
+  const [kindFilter, setKindFilter] = useState<string>("all");
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
@@ -128,8 +136,23 @@ export default function SearchScreen() {
         maxLength={MAX_SEARCH_QUERY_LENGTH}
         locale={locale}
       />
+      <View style={[dir.row, styles.rowWrap]}>
+        {["all", "student", "staff", "section"].map((kind) => (
+          <Chip
+            key={kind}
+            label={
+              kind === "all" ? t(locale, "all") : t(locale, KIND_KEYS[kind] ?? "searchKindPage")
+            }
+            selected={kindFilter === kind}
+            onPress={() => setKindFilter(kind)}
+          />
+        ))}
+      </View>
       {query.trim().length < 2 ? (
-        <StateView locale={locale} kind="empty" message={t(locale, "searchShort")} />
+        <View style={{ alignItems: "center", gap: 8, paddingVertical: 16 }}>
+          <DaftarMascot size={96} pose="search" />
+          <StateView locale={locale} kind="empty" message={t(locale, "searchShort")} />
+        </View>
       ) : null}
       {loading ? (
         <StateView
@@ -142,17 +165,43 @@ export default function SearchScreen() {
       {!loading && query.trim().length >= 2 && hits.length === 0 && !error ? (
         <StateView locale={locale} kind="empty" />
       ) : null}
-      {hits.map((hit) => (
-        <Card key={`${hit.kind}-${hit.id}`}>
-          <View style={[dir.row, { justifyContent: "space-between" }]}>
-            <Text style={[styles.strong, dir.align]}>{stripBidiControls(hit.title)}</Text>
-            <Text style={styles.muted}>{t(locale, KIND_KEYS[hit.kind] ?? "searchKindPage")}</Text>
-          </View>
-          {hit.subtitle ? (
-            <Text style={[styles.muted, dir.align]}>{stripBidiControls(hit.subtitle)}</Text>
-          ) : null}
-        </Card>
-      ))}
+      {hits.length > 0 ? (
+        <View style={[dir.row, { justifyContent: "space-between", alignItems: "center" }]}>
+          <SectionTitle>{t(locale, "searchResults")}</SectionTitle>
+          <StatusChip label={String(hits.length)} tone="green" icon="search" />
+        </View>
+      ) : null}
+      {hits
+        .filter((hit) => kindFilter === "all" || hit.kind === kindFilter)
+        .map((hit) => {
+          const meta: Record<string, { icon: GlyphKind; tone: ChipTone }> = {
+            student: { icon: "people", tone: "green" },
+            staff: { icon: "people", tone: "amber" },
+            section: { icon: "people", tone: "blue" },
+            branch: { icon: "home", tone: "lavender" },
+            organization: { icon: "home", tone: "green" },
+            page: { icon: "book", tone: "sand" },
+          };
+          const m = meta[hit.kind] ?? { icon: "search" as GlyphKind, tone: "sand" as ChipTone };
+          return (
+            <Card key={`${hit.kind}-${hit.id}`}>
+              <View style={[dir.row, { alignItems: "center", gap: 12 }]}>
+                <IconBadge kind={m.icon} tone={m.tone} size={48} />
+                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                  <Text style={[styles.strong, dir.align]}>{stripBidiControls(hit.title)}</Text>
+                  {hit.subtitle ? (
+                    <Text style={[styles.muted, dir.align]}>{stripBidiControls(hit.subtitle)}</Text>
+                  ) : null}
+                </View>
+                <StatusChip
+                  label={t(locale, KIND_KEYS[hit.kind] ?? "searchKindPage")}
+                  tone={m.tone}
+                />
+                <Text style={styles.strong}>{dir.marginEdge === "right" ? "‹" : "›"}</Text>
+              </View>
+            </Card>
+          );
+        })}
     </Screen>
   );
 }

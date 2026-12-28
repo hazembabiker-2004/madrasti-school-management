@@ -1,8 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { Printer } from "lucide-react";
+import { Award, BookOpen, Printer } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { StatusChip, SudanFlag } from "@/components/app/notebook";
+import { pastelClass, pastelFor } from "@/components/app/notebook-pastel";
 import { PrintFooter, PrintHeader } from "@/components/app/print";
+import { Progress } from "@/components/ui/progress";
 import { DistributionChart, PercentBar } from "@/components/app/report-ui";
 import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
 import { SelectField, TableCard } from "@/components/school/shared";
@@ -107,7 +110,11 @@ export function Results({
           />
           <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-4">
             <div>
-              <h2 className="text-xl font-bold">{t("grades.reportCard")}</h2>
+              <p className="mb-2 flex items-center gap-2">
+                <SudanFlag />
+                {term?.name ? <StatusChip tone="blue">{term.name}</StatusChip> : null}
+              </p>
+              <h2 className="text-2xl font-extrabold">{t("grades.reportCard")}</h2>
               <p className="mt-1 font-medium">{studentName(selected.studentId)}</p>
               <p className="text-sm tabular-nums text-muted-foreground" dir="ltr">
                 {names.studentNumber(selected.studentId)}
@@ -136,10 +143,28 @@ export function Results({
                 return (
                   <TableRow key={subject.subject_id}>
                     <TableCell className="font-medium">
-                      {names.subjectById.get(subject.subject_id)?.name ?? "—"}
+                      <span className="flex items-center gap-2.5">
+                        <span
+                          aria-hidden
+                          className={`grid size-10 shrink-0 place-items-center rounded-[10px] ${pastelClass(pastelFor(subject.subject_id))}`}
+                        >
+                          <BookOpen className="size-4" aria-hidden />
+                        </span>
+                        {names.subjectById.get(subject.subject_id)?.name ?? "—"}
+                      </span>
                     </TableCell>
                     <TableCell className="tabular-nums">
-                      {subject.percent === null ? "—" : fmtPercent(subject.percent, lang)}
+                      <span className="flex items-center gap-2">
+                        <Progress
+                          value={subject.percent ?? 0}
+                          tone="success"
+                          className="w-20"
+                          aria-label={names.subjectById.get(subject.subject_id)?.name ?? ""}
+                        />
+                        <span className="font-display text-lg font-extrabold text-ink-navy">
+                          {subject.percent === null ? "—" : fmtPercent(subject.percent, lang)}
+                        </span>
+                      </span>
                     </TableCell>
                     <TableCell>
                       {band ? (
@@ -151,8 +176,13 @@ export function Results({
                   </TableRow>
                 );
               })}
-              <TableRow>
-                <TableCell className="font-bold">{t("grades.averagePercent")}</TableCell>
+              <TableRow className="bg-chip-amber/60">
+                <TableCell className="font-bold">
+                  <span className="flex items-center gap-2">
+                    <Award className="size-5 text-brass" aria-hidden />
+                    {t("grades.averagePercent")}
+                  </span>
+                </TableCell>
                 <TableCell className="font-bold tabular-nums">
                   {selected.average === null ? "—" : fmtPercent(selected.average, lang)}
                 </TableCell>

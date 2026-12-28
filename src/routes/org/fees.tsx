@@ -443,15 +443,9 @@ function Dashboard({
   ];
   return (
     <div className="space-y-5">
-      <div className="notebook-surface ledger-margin grid sm:grid-cols-2 xl:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {kpis.map((kpi) => (
-          <KpiCard
-            key={kpi.label}
-            {...kpi}
-            locale={ctx.locale}
-            surface="cell"
-            className="border-t border-border first:border-t-0 sm:[&:nth-child(-n+2)]:border-t-0 sm:even:border-s xl:[&:nth-child(-n+3)]:border-t-0 xl:border-s xl:[&:nth-child(3n+1)]:border-s-0"
-          />
+          <KpiCard key={kpi.label} {...kpi} locale={ctx.locale} surface="cell" />
         ))}
       </div>
       <div className="grid gap-4 lg:grid-cols-2">

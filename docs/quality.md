@@ -11,6 +11,10 @@
 bun run quality
 ```
 
+قبل الخطوات تُجمَّع الخطوط العربية من أجزاء `fonts-src/` النصية
+ببصمات SHA-256 (`scripts/assemble-fonts.mjs`، يفشل مغلقاً عند أي
+عدم تطابق) إلى `public/fonts/` و`expo/assets/fonts/` المولّدة
+والمُتجاهلة في Git، كما تُجمَّع ملفات APK من `downloads-src/`.
 تشغّل بالترتيب، ويجب أن تنتهي كلها بصفر أخطاء وصفر تحذيرات:
 
 1. `lint` — ESLint كامل للويب بـ`--max-warnings=0` (قاعدة react-refresh

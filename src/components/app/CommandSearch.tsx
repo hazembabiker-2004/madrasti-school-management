@@ -7,12 +7,17 @@ import {
   GraduationCap,
   LoaderCircle,
   School,
+  ChevronLeft,
   Search,
   Users,
+  X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { DaftarMascot } from "@/components/app/MosaicWelcome";
+import { Squiggle } from "@/components/app/notebook";
+import { pastelClass, pastelFor } from "@/components/app/notebook-pastel";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { useCurrentOrg } from "@/lib/current-org";
@@ -56,6 +61,7 @@ export function CommandSearch({ disabled = false }: { disabled?: boolean }) {
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
   const [active, setActive] = useState(0);
+  const [kindFilter, setKindFilter] = useState<SearchKind | "all">("all");
   const [activeQuery, setActiveQuery] = useState(debounced);
   if (activeQuery !== debounced) {
     setActiveQuery(debounced);
@@ -99,8 +105,9 @@ export function CommandSearch({ disabled = false }: { disabled?: boolean }) {
     if (debounced.length < 2) return [];
     const labels = new Map(SEARCH_PAGES.map((page) => [page.to, t(page.labelKey)]));
     const pages = matchPages(debounced, labels, perms.can, memberships.length > 0);
-    return rerankSearchHits([...(remote.data ?? []), ...pages], debounced).slice(0, 30);
-  }, [debounced, remote.data, perms, memberships.length, t]);
+    const all = rerankSearchHits([...(remote.data ?? []), ...pages], debounced);
+    return (kindFilter === "all" ? all : all.filter((hit) => hit.kind === kindFilter)).slice(0, 30);
+  }, [debounced, remote.data, perms, memberships.length, t, kindFilter]);
 
   useEffect(() => {
     listRef.current
@@ -137,13 +144,13 @@ export function CommandSearch({ disabled = false }: { disabled?: boolean }) {
         disabled={disabled}
         onClick={() => setOpen(true)}
         aria-label={t("search.open")}
-        className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-lg border bg-card px-3 text-sm text-muted-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:max-w-md"
+        className="flex h-12 min-w-0 flex-1 items-center gap-2 rounded-lg border-[1.5px] border-border bg-card px-4 text-sm text-muted-foreground transition-colors hover:border-border-green focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-chip-green sm:max-w-md"
       >
         <Search className="size-4 shrink-0" aria-hidden />
         <span className="truncate">{t("common.search")}</span>
         <kbd
           data-ux-secondary
-          className="ms-auto hidden rounded border bg-muted px-1.5 text-[11px] sm:inline"
+          className="ms-auto hidden rounded-full bg-chip-sand px-2 py-0.5 text-[11px] font-semibold text-chip-sand-foreground sm:inline"
           dir="ltr"
         >
           ⌘K
@@ -151,9 +158,16 @@ export function CommandSearch({ disabled = false }: { disabled?: boolean }) {
       </button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="top-[12%] max-w-xl translate-y-0 gap-0 overflow-hidden p-0">
-          <DialogTitle className="sr-only">{t("search.title")}</DialogTitle>
-          <div className="flex items-center gap-2 border-b px-4">
-            <Search className="size-5 shrink-0 text-muted-foreground" aria-hidden />
+          <div className="px-5 pt-5">
+            <DialogTitle className="font-display text-[28px] font-extrabold leading-[34px] text-ink-navy">
+              {t("search.title")}
+            </DialogTitle>
+            <Squiggle className="mt-1" />
+          </div>
+          <div className="mx-4 mt-4 flex items-center gap-2 rounded-lg border-[1.5px] border-border bg-card px-3 focus-within:border-primary focus-within:shadow-[0_0_0_3px_var(--chip-green-bg)]">
+            <span className="grid size-9 shrink-0 place-items-center rounded-full bg-chip-green text-primary">
+              <Search className="size-4" aria-hidden />
+            </span>
             <Input
               autoFocus
               value={query}
@@ -169,27 +183,69 @@ export function CommandSearch({ disabled = false }: { disabled?: boolean }) {
               aria-activedescendant={
                 hits.length > 0 ? `command-search-option-${active}` : undefined
               }
-              className="h-14 border-0 bg-transparent text-base shadow-none focus-visible:ring-0"
+              className="h-14 border-0 bg-transparent px-1 text-base shadow-none focus-visible:shadow-none"
             />
             {remote.isFetching ? (
               <LoaderCircle
                 className="size-4 shrink-0 animate-spin text-muted-foreground"
                 aria-hidden
               />
+            ) : query ? (
+              <button
+                type="button"
+                aria-label={t("search.clear")}
+                onClick={() => setQuery("")}
+                className="grid size-11 shrink-0 place-items-center rounded-full bg-chip-rose text-stamp focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-chip-rose"
+              >
+                <X className="size-4" aria-hidden />
+              </button>
             ) : null}
+          </div>
+          <div
+            className="flex flex-wrap gap-2 px-4 pt-3"
+            role="group"
+            aria-label={t("search.title")}
+          >
+            {(
+              [
+                ["all", "search.filterAll"],
+                ["student", "search.filterStudents"],
+                ["staff", "search.filterTeachers"],
+                ["section", "search.filterSections"],
+              ] as const
+            ).map(([kind, key]) => (
+              <button
+                key={kind}
+                type="button"
+                aria-pressed={kindFilter === kind}
+                onClick={() => {
+                  setKindFilter(kind);
+                  setActive(0);
+                }}
+                className={
+                  kindFilter === kind
+                    ? "min-h-11 rounded-full bg-primary px-4 text-sm font-bold text-white focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-chip-green"
+                    : "min-h-11 rounded-full border border-border bg-card px-4 text-sm font-semibold text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-chip-green"
+                }
+              >
+                {t(key)}
+              </button>
+            ))}
           </div>
           <div className="max-h-[55dvh] overflow-y-auto p-2">
             {debounced.length < 2 ? (
-              <p className="px-3 py-8 text-center text-sm text-muted-foreground">
-                {t("search.hint")}
-              </p>
+              <div className="px-3 py-6 text-center">
+                <DaftarMascot pose="search" className="mx-auto size-20" />
+                <p className="mt-2 text-sm text-muted-foreground">{t("search.hint")}</p>
+              </div>
             ) : hits.length === 0 && remote.isError ? (
               <p className="px-3 py-8 text-center text-sm text-destructive" role="alert">
                 {t("search.error")}
               </p>
             ) : hits.length === 0 && !remote.isFetching ? (
-              <div className="px-3 py-8 text-center">
-                <p className="text-sm text-muted-foreground">
+              <div className="px-3 py-6 text-center">
+                <DaftarMascot pose="search" className="mx-auto size-20" />
+                <p className="mt-2 text-sm text-muted-foreground">
                   {t("search.empty", { query: debounced })}
                 </p>
                 <p className="mt-1 text-sm text-muted-foreground">{t("search.emptyHint")}</p>
@@ -201,6 +257,14 @@ export function CommandSearch({ disabled = false }: { disabled?: boolean }) {
                     {t("search.error")}
                   </p>
                 ) : null}
+                <p className="flex items-center justify-between px-3 pb-2 pt-1">
+                  <span className="font-display text-lg font-bold text-ink-navy">
+                    {t("search.results")}
+                  </span>
+                  <span className="text-sm tabular-nums text-muted-foreground">
+                    {t("search.resultsCount", { count: hits.length })}
+                  </span>
+                </p>
                 <ul
                   ref={listRef}
                   id="command-search-results"
@@ -221,12 +285,17 @@ export function CommandSearch({ disabled = false }: { disabled?: boolean }) {
                           onMouseEnter={() => setActive(index)}
                           onClick={() => choose(hit)}
                           className={cn(
-                            "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-start transition-colors",
-                            index === active ? "bg-accent text-accent-foreground" : "",
+                            "notebook-surface mb-2 flex w-full items-center gap-3 px-3 py-2.5 text-start transition-colors",
+                            index === active ? "border-primary bg-chip-green/60" : "",
                           )}
                         >
-                          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted">
-                            <Icon className="size-4" aria-hidden />
+                          <span
+                            className={cn(
+                              "flex size-12 shrink-0 items-center justify-center rounded-[14px]",
+                              pastelClass(pastelFor(hit.kind)),
+                            )}
+                          >
+                            <Icon className="size-5" aria-hidden />
                           </span>
                           <span className="min-w-0 flex-1">
                             <span className="block truncate text-sm font-medium">{hit.title}</span>
@@ -235,6 +304,10 @@ export function CommandSearch({ disabled = false }: { disabled?: boolean }) {
                               {hit.subtitle ? ` · ${hit.subtitle}` : ""}
                             </span>
                           </span>
+                          <ChevronLeft
+                            className="size-5 shrink-0 text-muted-foreground rtl:rotate-0 ltr:rotate-180"
+                            aria-hidden
+                          />
                         </button>
                       </li>
                     );

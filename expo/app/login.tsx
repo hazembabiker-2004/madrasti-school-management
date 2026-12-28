@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { DaftarMascot } from "@/components/madrasti/mosaic-welcome";
+import { DaftarMascot, SpeechBubble } from "@/components/madrasti/mosaic-welcome";
 import { PublicPageLinks } from "@/components/madrasti/public-pages";
 import {
   Btn,
@@ -11,6 +11,9 @@ import {
   Field,
   fontFamily,
   rtl,
+  RuledPaper,
+  Squiggle,
+  Stamp,
   useMadrastiColors,
   type MadrastiColors,
 } from "@/components/madrasti/ui";
@@ -123,11 +126,19 @@ export default function LoginScreen() {
 
   return (
     <SafeAreaView style={[styles.safe, { direction: dir.direction }]}>
+      <RuledPaper holes />
       <View style={styles.cover}>
-        <DaftarMascot size={84} />
+        <View style={[dir.row, { alignItems: "center", justifyContent: "space-between" }]}>
+          <SpeechBubble>{t(locale, "greetingWelcome")}</SpeechBubble>
+          <Stamp label={t(locale, "stampSudan")} />
+        </View>
+        <View style={{ alignItems: "center" }}>
+          <DaftarMascot size={116} />
+        </View>
         <Text style={[styles.appName, dir.align]} accessibilityRole="header">
           {t(locale, "appName")}
         </Text>
+        <Squiggle tone="rose" width={150} />
         <Text style={[styles.tagline, dir.align]}>{t(locale, "tagline")}</Text>
       </View>
       <Card>
@@ -227,20 +238,15 @@ function makeStyles(colors: MadrastiColors, eff: EffectiveComfort) {
   const fs = (base: number) => scaledFontSize(base, eff);
   const lh = (base: number) => scaledLineHeight(base, eff);
   return StyleSheet.create({
-    safe: { flex: 1, backgroundColor: colors.bg, padding: 20, justifyContent: "center", gap: 20 },
+    safe: { flex: 1, backgroundColor: colors.bg, padding: 20, justifyContent: "center", gap: 16 },
     // Notebook cover: paper, a stamp-red م in a ruled box, double rule below.
-    cover: {
-      borderBottomWidth: 3,
-      borderBottomColor: colors.primary,
-      paddingBottom: 16,
-      gap: 8,
-    },
+    cover: { gap: 6 },
     appName: {
-      color: colors.ink,
-      fontSize: fs(36),
-      lineHeight: lh(36),
+      color: colors.inkNavy,
+      fontSize: fs(44),
+      lineHeight: lh(44),
       fontWeight: "900",
-      fontFamily: fontFamily.bold,
+      fontFamily: fontFamily.display,
     },
     tagline: {
       color: colors.muted,

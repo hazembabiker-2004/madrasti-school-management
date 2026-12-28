@@ -115,7 +115,7 @@ describe("KpiCard delta", () => {
     expect(screen.getByText("فاتورة مسددة")).toBeInTheDocument();
   });
 
-  it("stamps an inverted decrease as good news", () => {
+  it("pills an inverted decrease as good news", () => {
     const { container } = render(
       <KpiCard
         label="المتأخر"
@@ -125,7 +125,7 @@ describe("KpiCard delta", () => {
       />,
     );
     expect(screen.getByText("-20%")).toBeInTheDocument();
-    expect(container.querySelector(".stamp-outline.text-success")).not.toBeNull();
+    expect(container.querySelector(".rounded-full.bg-card.text-success")).not.toBeNull();
   });
 });
 
@@ -224,15 +224,15 @@ describe("notebook skin and locale parity", () => {
     expect(Object.keys(ar.finance.charts).sort()).toEqual(Object.keys(en.finance.charts).sort());
   });
 
-  it("inks the kit with register patterns, never bubble cards or gradients", () => {
+  it("inks the kit with pictured pastel patterns, never gradients", () => {
     const charts = readFileSync("src/components/app/charts.tsx", "utf8");
     expect(charts).toContain("notebook-surface");
-    expect(charts).toContain("ledger-margin");
-    expect(charts).toContain("stamp-outline");
+    expect(charts).toContain("bg-chip-");
+    expect(charts).toContain("font-display");
     expect(charts).toContain("double-rule");
     expect(charts).not.toContain("rounded-3xl");
     expect(charts).not.toContain("bg-gradient");
-    expect(charts).not.toContain("shadow-[var(--shadow-card)]");
+    expect(charts).toContain("shadow-[var(--shadow-card)]"); // one paper shadow
     // Warning/info never resolve to the pale ground or the stamp series.
     expect(charts).not.toContain("var(--warning)");
     const fees = readPageSource("src/routes/org/fees.tsx");

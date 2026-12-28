@@ -17,7 +17,19 @@ import { useReduceMotion } from "@/lib/motion";
  * react-native-svg paths only — no image asset, works offline, and
  * stays legible at 44pt on a weak phone.
  */
-export type DaftarPose = "wave" | "point" | "stamp" | "carry" | "trip";
+export type DaftarPose =
+  | "wave"
+  | "point"
+  | "stamp"
+  | "carry"
+  | "trip"
+  | "search"
+  | "key"
+  | "bell"
+  | "code"
+  | "shield"
+  | "certificate"
+  | "sleep";
 
 export function DaftarMascot({
   size = 64,
@@ -105,7 +117,96 @@ export function DaftarMascot({
       <Circle cx={33} cy={49} r={3.4} fill={c.stamp} opacity={0.7} />
       <Circle cx={63} cy={49} r={3.4} fill={c.stamp} opacity={0.7} />
       <Path d="M36 76v6M60 76v6" stroke={c.primary} strokeWidth={4.5} strokeLinecap="round" />
+      {/* Green cover spine + red ribbon, as دفتر in the 16 images. */}
+      <Path d="M26 18v52" stroke={c.primary} strokeWidth={5} strokeLinecap="round" />
+      <Path d="M58 74l4 10 4-10z" fill={c.marginRed} />
+      {pose === "search" ? (
+        <>
+          <Circle cx={62} cy={44} r={13} fill="none" stroke={c.inkNavy} strokeWidth={4} />
+          <Path d="M72 54l10 10" stroke={c.brass} strokeWidth={5} strokeLinecap="round" />
+        </>
+      ) : pose === "key" ? (
+        <>
+          <Circle cx={16} cy={34} r={7} fill="none" stroke={c.brass} strokeWidth={4} />
+          <Path
+            d="M21 39l10 10M27 45l5-2M24 42l4-4"
+            stroke={c.brass}
+            strokeWidth={4}
+            strokeLinecap="round"
+          />
+        </>
+      ) : pose === "bell" ? (
+        <Path
+          d="M14 52v-8a8 8 0 0 1 16 0v8l3 4H11zM19 60a3 3 0 0 0 6 0"
+          fill={c.brass}
+          stroke={c.inkNavy}
+          strokeWidth={2.4}
+          strokeLinejoin="round"
+        />
+      ) : pose === "code" ? (
+        <Path
+          d="M10 40l-6 6 6 6M22 40l6 6-6 6"
+          fill="none"
+          stroke={c.primary}
+          strokeWidth={4}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      ) : pose === "shield" ? (
+        <Path
+          d="M76 30l10 4v10c0 8-4 13-10 16-6-3-10-8-10-16V34zM71 44l4 4 7-8"
+          fill={c.primary}
+          stroke={c.primaryDeep}
+          strokeWidth={2.4}
+          strokeLinejoin="round"
+        />
+      ) : pose === "certificate" ? (
+        <>
+          <Circle cx={78} cy={62} r={9} fill={c.brass} stroke={c.inkNavy} strokeWidth={2.4} />
+          <Path d="M74 69l-3 10 7-4 7 4-3-10" fill={c.marginRed} />
+        </>
+      ) : pose === "sleep" ? (
+        <Path
+          d="M70 24h10l-10 10h10M82 14h7l-7 7h7"
+          fill="none"
+          stroke={c.muted}
+          strokeWidth={3}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      ) : null}
     </Svg>
+  );
+}
+
+/** دفتر's speech bubble («مرحباً بك!» / «صباح الخير!» / «أهلاً بك!»). */
+export function SpeechBubble({ children }: { children: string }) {
+  const c = useMadrastiColors();
+  return (
+    <View
+      style={{
+        alignSelf: "flex-start",
+        backgroundColor: c.card,
+        borderWidth: 1.5,
+        borderColor: c.borderGreen,
+        borderRadius: 16,
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        transform: [{ rotate: "-2deg" }],
+      }}
+    >
+      <Text
+        style={{
+          color: c.primary,
+          fontSize: 14,
+          lineHeight: 23,
+          fontWeight: "700",
+          fontFamily: fontFamily.bold,
+        }}
+      >
+        {children}
+      </Text>
+    </View>
   );
 }
 
@@ -206,7 +307,7 @@ export function MosaicName({ name, fontSize = 24 }: { name: string; fontSize?: n
           tile={tile}
           index={i}
           fontSize={fontSize}
-          color={colors.primary}
+          color={i % 2 === 0 ? colors.primary : colors.inkNavy}
           reduceMotion={reduceMotion}
         />
       ))}
@@ -243,23 +344,21 @@ export function WelcomeMosaic({
   } as const;
   // A register sheet, same grammar as Card in ui.tsx: paper surface,
   // hairline border, red margin rule at the reading start.
-  const margin =
-    dir.marginEdge === "right"
-      ? { borderRightWidth: 3, borderRightColor: colors.margin }
-      : { borderLeftWidth: 3, borderLeftColor: colors.margin };
   return (
     <View
-      style={[
-        {
-          backgroundColor: colors.card,
-          borderRadius: 10,
-          borderWidth: 1,
-          borderColor: colors.border,
-          padding: compact ? 12 : 16,
-          direction: dir.direction,
-        },
-        margin,
-      ]}
+      style={{
+        backgroundColor: colors.card,
+        borderRadius: 22,
+        borderWidth: 1,
+        borderColor: colors.borderGreen,
+        padding: compact ? 12 : 18,
+        direction: dir.direction,
+        shadowColor: colors.inkNavy,
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.07,
+        shadowRadius: 10,
+        elevation: 2,
+      }}
     >
       <View style={[dir.row, { alignItems: "center", gap: 12 }]}>
         <DaftarMascot size={compact ? 44 : 72} />
@@ -370,9 +469,10 @@ export function MosaicProgress({ ratio, label }: { ratio: number | null; label: 
             key={i}
             style={{
               flex: 1,
-              height: 6,
-              borderRadius: 2,
-              backgroundColor: !indeterminate && i < filled ? colors.primary : colors.border,
+              height: 8,
+              borderRadius: 999,
+              backgroundColor:
+                !indeterminate && i < filled ? colors.primaryBright : colors.paperDeep,
               opacity: indeterminate
                 ? reduceMotion
                   ? 0.55
@@ -414,26 +514,19 @@ export function MosaicLoading({
   const dir = resolveDirection(locale);
   const name = orgName ? stripBidiControls(orgName) : t(locale, "appName");
   const hint = message ?? t(locale, "loading");
-  const margin =
-    dir.marginEdge === "right"
-      ? { borderRightWidth: 3, borderRightColor: colors.margin }
-      : { borderLeftWidth: 3, borderLeftColor: colors.margin };
   return (
     <View
       accessibilityLiveRegion="polite"
       accessibilityState={{ busy: true }}
-      style={[
-        {
-          backgroundColor: colors.card,
-          borderRadius: 10,
-          borderWidth: 1,
-          borderColor: colors.border,
-          padding: 12,
-          gap: 10,
-          direction: dir.direction,
-        },
-        margin,
-      ]}
+      style={{
+        backgroundColor: colors.card,
+        borderRadius: 18,
+        borderWidth: 1,
+        borderColor: colors.borderGreen,
+        padding: 14,
+        gap: 10,
+        direction: dir.direction,
+      }}
     >
       <View style={[dir.row, { alignItems: "center", gap: 12 }]}>
         <DaftarMascot size={44} />
@@ -472,32 +565,75 @@ export function OpeningMosaic({ locale, name }: { locale: Locale; name: string }
   const colors = useMadrastiColors();
   const dir = resolveDirection(locale);
   const shown = stripBidiControls(name);
-  const margin =
-    dir.marginEdge === "right"
-      ? { borderRightWidth: 4, borderRightColor: colors.margin }
-      : { borderLeftWidth: 4, borderLeftColor: colors.margin };
   return (
     <View
       accessibilityLiveRegion="polite"
       accessibilityState={{ busy: true }}
-      style={[
-        {
-          position: "absolute",
-          top: 0,
-          right: 0,
-          bottom: 0,
-          left: 0,
-          backgroundColor: colors.bg,
-          alignItems: "center",
-          justifyContent: "center",
-          paddingHorizontal: 32,
-          gap: 14,
-          direction: dir.direction,
-          zIndex: 40,
-        },
-        margin,
-      ]}
+      style={{
+        position: "absolute",
+        top: 0,
+        right: 0,
+        bottom: 0,
+        left: 0,
+        backgroundColor: colors.bg,
+        alignItems: "center",
+        justifyContent: "center",
+        paddingHorizontal: 32,
+        gap: 14,
+        direction: dir.direction,
+        zIndex: 40,
+        overflow: "hidden",
+      }}
     >
+      {/* Ruled notebook paper + red margin + spiral holes (SPEC §4/§8.14). */}
+      <View
+        pointerEvents="none"
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}
+      >
+        {Array.from({ length: 40 }, (_, i) => (
+          <View
+            key={i}
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              top: 28 * (i + 1),
+              height: 1,
+              backgroundColor: colors.line,
+            }}
+          />
+        ))}
+        <View
+          style={{
+            position: "absolute",
+            top: 0,
+            bottom: 0,
+            width: 1.5,
+            backgroundColor: colors.marginRed,
+            opacity: 0.55,
+            ...(dir.marginEdge === "right" ? { right: 18 } : { left: 18 }),
+          }}
+        />
+        {Array.from({ length: 14 }, (_, i) => (
+          <View
+            key={`hole-${i}`}
+            style={{
+              position: "absolute",
+              top: 32 + i * 64,
+              width: 10,
+              height: 10,
+              borderRadius: 5,
+              backgroundColor: colors.paperDeep,
+              borderWidth: 1,
+              borderColor: colors.border,
+              ...(dir.marginEdge === "right" ? { left: 6 } : { right: 6 }),
+            }}
+          />
+        ))}
+      </View>
+      <SpeechBubble>{locale === "ar" ? "أهلاً بك!" : "Welcome!"}</SpeechBubble>
       <WavingDaftar size={112} />
       <Text
         style={{
@@ -515,7 +651,9 @@ export function OpeningMosaic({ locale, name }: { locale: Locale; name: string }
       </View>
       <View style={{ alignSelf: "stretch", gap: 3 }}>
         <View style={{ height: 3, backgroundColor: colors.primary }} />
-        <View style={{ height: 1, backgroundColor: colors.brass }} />
+        <View
+          style={{ height: 2, backgroundColor: colors.marginRed, opacity: 0.7, borderRadius: 999 }}
+        />
       </View>
       <Text
         style={{

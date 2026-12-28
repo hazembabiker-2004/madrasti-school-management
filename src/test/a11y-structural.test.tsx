@@ -35,7 +35,7 @@ describe("keyboard and focus affordances", () => {
   });
 
   it("keeps a visible focus ring on buttons and a global focus-visible rule", () => {
-    expect(read("components/ui/button-variants.ts")).toContain("focus-visible:ring-2");
+    expect(read("components/ui/button-variants.ts")).toContain("focus-visible:ring-[3px]");
     expect(styles).toContain(":focus-visible");
   });
 

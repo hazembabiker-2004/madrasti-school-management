@@ -196,10 +196,13 @@ export function ApkDownloadButton({
   url,
   name,
   label,
+  tone = "green",
 }: {
   url: string;
   name: string;
   label: string;
+  /** Lite is chalkboard green; Modern is ink navy, as pictured. */
+  tone?: "green" | "navy";
 }) {
   const { t } = useTranslation();
   const [phase, setPhase] = useState<DownloadPhase>("idle");
@@ -266,7 +269,11 @@ export function ApkDownloadButton({
           disabled={phase === "downloading"}
           aria-busy={phase === "downloading" || undefined}
           onClick={() => void start()}
-          className="relative min-h-12 w-full overflow-hidden text-base sm:w-auto sm:min-w-64"
+          className={
+            tone === "navy"
+              ? "relative min-h-[54px] w-full overflow-hidden bg-ink-navy bg-none text-base text-white hover:bg-ink-navy/90 sm:w-auto sm:min-w-64"
+              : "relative min-h-[54px] w-full overflow-hidden text-base sm:w-auto sm:min-w-64"
+          }
         >
           {/* Progress lives inside the button: ruled rows fill as
               real bytes land; no invented percent without a total. */}

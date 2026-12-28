@@ -329,21 +329,17 @@ function Subscription({ orgId }: { orgId: string }) {
                   </p>
                   <div className="mt-2 flex flex-wrap gap-1">
                     {feature.is_core ? (
-                      <Badge variant="secondary" className="rounded-md">
-                        {t("subscription.featureCore")}
-                      </Badge>
+                      <Badge variant="secondary">{t("subscription.featureCore")}</Badge>
                     ) : null}
                     {!feature.is_available ? (
-                      <Badge variant="outline" className="rounded-md">
-                        {t("subscription.featureUnavailable")}
-                      </Badge>
+                      <Badge variant="outline">{t("subscription.featureUnavailable")}</Badge>
                     ) : null}
-                    <Badge variant={inPlan ? "default" : "outline"} className="rounded-md">
+                    <Badge variant={inPlan ? "default" : "outline"}>
                       {inPlan
                         ? t("subscription.featureInPlan")
                         : t("subscription.featureNotInPlan")}
                     </Badge>
-                    <Badge variant={enabled ? "default" : "secondary"} className="rounded-md">
+                    <Badge variant={enabled ? "default" : "secondary"}>
                       {enabled
                         ? t("subscription.featureEnabled")
                         : t("subscription.featureDisabled")}
@@ -458,9 +454,7 @@ function LimitCard({
             {t("subscription.limitReached")}
           </Badge>
         ) : state.near ? (
-          <Badge variant="secondary" className="rounded-md">
-            {t("subscription.limitNear")}
-          </Badge>
+          <Badge variant="secondary">{t("subscription.limitNear")}</Badge>
         ) : null}
       </div>
       <p className="mt-2 text-3xl font-bold leading-none tabular-nums">

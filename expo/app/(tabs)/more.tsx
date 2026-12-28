@@ -4,7 +4,18 @@ import { Text, View } from "react-native";
 
 import { DaftarHelp } from "@/components/madrasti/daftar-help";
 import { PublicPageLinks } from "@/components/madrasti/public-pages";
-import { Btn, Card, Chip, rtl, Screen, useMadrastiStyles } from "@/components/madrasti/ui";
+import { DaftarMascot } from "@/components/madrasti/mosaic-welcome";
+import {
+  AvatarInitials,
+  Btn,
+  Card,
+  Chip,
+  rtl,
+  Screen,
+  SectionTitle,
+  StatusChip,
+  useMadrastiStyles,
+} from "@/components/madrasti/ui";
 import type {
   ComfortFontSize,
   ComfortPreferences,
@@ -81,16 +92,32 @@ export default function MoreScreen() {
     <Screen locale={locale} title={t(locale, "more")}>
       <DaftarHelp screen="more" locale={locale} persona={persona(perms)} />
       <Card>
-        <Text style={[styles.strong, dir.align]}>
-          {stripBidiControls(ctx?.account?.display_name ?? ctx?.account?.email ?? "")}
-        </Text>
-        <Text style={[styles.muted, dir.align]}>
-          {stripBidiControls(ctx?.account?.email ?? "")}
-        </Text>
+        <View style={[dir.row, { alignItems: "center", gap: 12 }]}>
+          <DaftarMascot size={64} />
+          <AvatarInitials
+            name={ctx?.account?.display_name ?? ctx?.account?.email ?? "مدرستي"}
+            size={56}
+          />
+          <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+            <Text style={[styles.strong, dir.align]}>
+              {stripBidiControls(ctx?.account?.display_name ?? ctx?.account?.email ?? "")}
+            </Text>
+            <Text style={[styles.muted, dir.align]}>
+              {stripBidiControls(ctx?.account?.email ?? "")}
+            </Text>
+            {org ? (
+              <StatusChip
+                label={stripBidiControls(locale === "ar" ? org.name : (org.name_en ?? org.name))}
+                tone="green"
+                icon="home"
+              />
+            ) : null}
+          </View>
+        </View>
       </Card>
 
       <Card>
-        <Text style={[styles.strong, dir.align]}>{t(locale, "switchOrganization")}</Text>
+        <SectionTitle>{t(locale, "switchOrganization")}</SectionTitle>
         <View style={[dir.row, styles.rowWrap]}>
           {(ctx?.memberships ?? []).map((membership) => {
             const active = membership.status === "active";
@@ -111,7 +138,7 @@ export default function MoreScreen() {
       </Card>
 
       <Card>
-        <Text style={[styles.strong, dir.align]}>{t(locale, "comfortTitle")}</Text>
+        <SectionTitle>{t(locale, "comfortTitle")}</SectionTitle>
         <Text style={[styles.muted, dir.align]}>{t(locale, "comfortHint")}</Text>
 
         <Text style={[styles.strong, dir.align]}>{t(locale, "fontSizeLabel")}</Text>
@@ -192,7 +219,7 @@ export default function MoreScreen() {
           stay reachable from the login screen. */}
       {!effective.hideSecondary ? (
         <Card>
-          <Text style={[styles.strong, dir.align]}>{t(locale, "publicPages")}</Text>
+          <SectionTitle>{t(locale, "publicPages")}</SectionTitle>
           <PublicPageLinks locale={locale} />
         </Card>
       ) : null}
@@ -233,8 +260,13 @@ export default function MoreScreen() {
             onPress={() => router.push("/invoices")}
           />
         ) : null}
-        <Btn label={t(locale, "language")} tone="ghost" onPress={toggleLocale} />
-        <Btn label={t(locale, "signOut")} tone="ghost" onPress={() => void doSignOut(false)} />
+        <View style={[dir.row, { alignItems: "center", gap: 10 }]}>
+          <StatusChip label={locale === "ar" ? "العربية" : "English"} tone="blue" icon="book" />
+          <View style={{ flex: 1 }}>
+            <Btn label={t(locale, "language")} tone="ghost" onPress={toggleLocale} />
+          </View>
+        </View>
+        <Btn label={t(locale, "signOut")} tone="danger" onPress={() => void doSignOut(false)} />
         {signOutNotice ? (
           <Text accessibilityRole="alert" style={[styles.muted, dir.align]}>
             {signOutNotice}
@@ -246,6 +278,7 @@ export default function MoreScreen() {
             <Text style={[styles.muted, dir.align]}>{t(locale, "confirmWipeAllBody")}</Text>
             <Btn
               label={t(locale, "confirmWipeAll")}
+              tone="danger"
               onPress={() => {
                 if (!isConfirmationValid(confirmWipeAll, identityKey)) {
                   setConfirmWipeAll(null);
@@ -260,7 +293,7 @@ export default function MoreScreen() {
         ) : (
           <Btn
             label={t(locale, "signOutWipeAll")}
-            tone="ghost"
+            tone="danger"
             onPress={() => setConfirmWipeAll(armConfirmation("wipeAll", identityKey))}
           />
         )}

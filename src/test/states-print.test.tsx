@@ -196,13 +196,13 @@ describe("alert tones and locale parity", () => {
       </Alert>,
     );
     expect(screen.getByRole("alert")).toHaveAttribute("data-slot", "alert");
-    expect(screen.getByRole("alert").className).toContain("text-brass");
+    expect(screen.getByRole("alert").className).toContain("bg-chip-amber");
     rerender(
       <Alert variant="success">
         <AlertDescription>تم الحفظ</AlertDescription>
       </Alert>,
     );
-    expect(screen.getByRole("alert").className).toContain("text-success");
+    expect(screen.getByRole("alert").className).toContain("bg-chip-green");
   });
 
   it("states keys match exactly between Arabic and English", () => {

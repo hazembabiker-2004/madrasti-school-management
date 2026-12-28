@@ -17,7 +17,14 @@ import { useTranslation } from "react-i18next";
 import { cacheDisplayState } from "@/lib/live-cache";
 import { fmtDate, usePrefs } from "@/lib/prefs";
 import { recordDaftarError } from "@/lib/ux/daftar-help";
-import { MosaicProgress, WelcomeMosaic } from "@/components/app/MosaicWelcome";
+import {
+  DaftarMascot,
+  MosaicProgress,
+  WelcomeMosaic,
+  type DaftarPose,
+} from "@/components/app/MosaicWelcome";
+import { Squiggle } from "@/components/app/notebook";
+import { pastelClass, type PastelTone } from "@/components/app/notebook-pastel";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
@@ -40,6 +47,12 @@ const toneInk: Record<StateTone, string> = {
   brass: "text-brass",
   success: "text-success",
 };
+const tonePastel: Record<StateTone, PastelTone> = {
+  primary: "green",
+  destructive: "rose",
+  brass: "amber",
+  success: "green",
+};
 
 function StateFrame({
   icon: Icon,
@@ -49,6 +62,7 @@ function StateFrame({
   action,
   secondaryAction,
   dashed,
+  pose,
   role,
   className,
 }: {
@@ -59,6 +73,7 @@ function StateFrame({
   action?: ReactNode;
   secondaryAction?: ReactNode;
   dashed?: boolean | undefined;
+  pose?: DaftarPose | undefined;
   role?: "alert" | "status" | undefined;
   className?: string | undefined;
 }) {
@@ -67,18 +82,24 @@ function StateFrame({
       role={role}
       className={cn(
         "ledger-margin flex flex-col items-center gap-2 px-6 py-12 text-center print:hidden",
-        dashed ? "rounded-xl border border-dashed bg-card" : "notebook-surface",
-        tone === "destructive" && "border-destructive/40",
+        dashed ? "rounded-xl border border-dashed border-border-green bg-card" : "notebook-surface",
+        tone === "destructive" && "border-margin-red/40 bg-chip-rose/40",
         className,
       )}
     >
+      {pose ? <DaftarMascot pose={pose} className="size-20" /> : null}
       <span
-        className={cn("stamp-outline mb-1 grid size-12 place-items-center", toneInk[tone])}
+        className={cn(
+          "mb-1 grid size-12 place-items-center rounded-full",
+          pastelClass(tonePastel[tone]),
+          toneInk[tone],
+        )}
         aria-hidden
       >
         <Icon className="size-6" />
       </span>
-      <h2 className="text-base font-bold leading-7">{title}</h2>
+      <h2 className="text-lg font-bold leading-7">{title}</h2>
+      <Squiggle className="w-16" tone={tone === "destructive" ? "red" : "green"} />
       {hint ? <p className="max-w-md text-sm leading-6 text-muted-foreground">{hint}</p> : null}
       {action || secondaryAction ? (
         <div className="mt-3 flex flex-wrap items-center justify-center gap-3">
@@ -356,6 +377,7 @@ export function EmptyState({
       action={action}
       secondaryAction={secondaryAction}
       dashed
+      pose={kind === "search" ? "search" : "sleep"}
       className={className}
     />
   );
@@ -409,6 +431,7 @@ export function ErrorState({
     <StateFrame
       icon={kind === "network" ? WifiOff : TriangleAlert}
       tone="destructive"
+      pose="trip"
       title={title}
       hint={hint ?? t("states.errorHint")}
       role="alert"
@@ -463,6 +486,7 @@ export function PermissionDeniedState({
     <StateFrame
       icon={LockKeyhole}
       tone="brass"
+      pose="shield"
       title={title ?? t("states.deniedTitle")}
       hint={hint ?? t("states.deniedHint")}
       action={action}

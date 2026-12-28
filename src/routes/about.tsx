@@ -1,7 +1,19 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 
+import {
+  BellRing,
+  CalendarDays,
+  ClipboardCheck,
+  GraduationCap,
+  School,
+  Wallet,
+  type LucideIcon,
+} from "lucide-react";
+
 import { DaftarMascot, type DaftarPose } from "@/components/app/MosaicWelcome";
+import { PastelIcon, StampCircle, SudanFlag } from "@/components/app/notebook";
+import { type PastelTone } from "@/components/app/notebook-pastel";
 import { NotebookSection, PublicPage, Sticker } from "@/components/app/PublicPage";
 
 export const Route = createFileRoute("/about")({
@@ -18,13 +30,13 @@ export const Route = createFileRoute("/about")({
   component: AboutPage,
 });
 
-const FEATURES: { key: string; pose: DaftarPose }[] = [
-  { key: "orgs", pose: "wave" },
-  { key: "attendance", pose: "point" },
-  { key: "grades", pose: "stamp" },
-  { key: "timetable", pose: "carry" },
-  { key: "fees", pose: "point" },
-  { key: "reports", pose: "stamp" },
+const FEATURES: { key: string; pose: DaftarPose; icon: LucideIcon; tone: PastelTone }[] = [
+  { key: "attendance", pose: "point", icon: ClipboardCheck, tone: "green" },
+  { key: "grades", pose: "stamp", icon: GraduationCap, tone: "amber" },
+  { key: "timetable", pose: "carry", icon: CalendarDays, tone: "blue" },
+  { key: "fees", pose: "point", icon: Wallet, tone: "rose" },
+  { key: "reports", pose: "stamp", icon: BellRing, tone: "lavender" },
+  { key: "orgs", pose: "wave", icon: School, tone: "sand" },
 ];
 
 /**
@@ -54,15 +66,11 @@ function AboutPage() {
         <p className="mt-2 text-base leading-8 text-foreground/80">
           {t("public.about.contentsNote")}
         </p>
-        <ol className="mt-4 divide-y divide-border/70">
+        <ol className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {FEATURES.map((feature, index) => (
-            <li key={feature.key} className="flex items-start gap-4 py-4">
-              <span
-                aria-hidden="true"
-                className="stamp-outline mt-1 shrink-0 px-2 py-0.5 text-base font-bold text-brass"
-              >
-                {index + 1}
-              </span>
+            <li key={feature.key} className="notebook-surface flex items-start gap-3 p-4">
+              <PastelIcon icon={feature.icon} tone={feature.tone} />
+              <span className="sr-only">{index + 1}</span>
               <div className="min-w-0 flex-1">
                 <h3 className="text-xl font-bold leading-snug">
                   {t(`public.about.${feature.key}Title`)}
@@ -71,10 +79,23 @@ function AboutPage() {
                   {t(`public.about.${feature.key}Body`)}
                 </p>
               </div>
-              <DaftarMascot pose={feature.pose} className="hidden size-14 shrink-0 sm:block" />
             </li>
           ))}
         </ol>
+      </section>
+
+      <section className="flex flex-wrap items-center gap-4 rounded-[22px] bg-primary-deep p-6 text-white shadow-[var(--shadow-card)] sm:p-8">
+        <DaftarMascot pose="wave" className="size-20 shrink-0" />
+        <div className="min-w-56 flex-1">
+          <h2 className="flex items-center gap-3 text-2xl font-extrabold text-white">
+            <SudanFlag />
+            {t("public.about.madeForSudan")}
+          </h2>
+          <p className="mt-2 text-lg leading-8 text-white/90">
+            {t("public.about.madeForSudanBody")}
+          </p>
+        </div>
+        <StampCircle className="border-white text-white">{t("common.sudanStamp")}</StampCircle>
       </section>
 
       <NotebookSection

@@ -9,6 +9,50 @@
 @source "../src";
 @import "tw-animate-css";
 
+/*
+ * Self-hosted Arabic fonts (SPEC §3, نبيل blocker 1): subset woff2 in
+ * public/fonts/ from the official google/fonts sources, SIL OFL-1.1
+ * (licences beside the files; binaries assembled from the text parts
+ * in fonts-src/ by scripts/assemble-fonts.mjs). No third-party font
+ * host ever sees a visitor. Subset: Latin + Arabic + punctuation; see
+ * expo/assets/fonts/README.md for provenance and regeneration.
+ */
+@font-face {
+  font-family: "IBM Plex Sans Arabic";
+  src: url("/fonts/ibm-plex-sans-arabic-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "IBM Plex Sans Arabic";
+  src: url("/fonts/ibm-plex-sans-arabic-500.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "IBM Plex Sans Arabic";
+  src: url("/fonts/ibm-plex-sans-arabic-600.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Noto Kufi Arabic";
+  src: url("/fonts/noto-kufi-arabic-700.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Noto Kufi Arabic";
+  src: url("/fonts/noto-kufi-arabic-800.woff2") format("woff2");
+  font-weight: 800;
+  font-style: normal;
+  font-display: swap;
+}
+
 @custom-variant dark (&:is(.dark *));
 
 /*
@@ -78,13 +122,40 @@
   --color-warning-foreground: var(--warning-foreground);
   --color-stamp: var(--stamp);
   --color-brass: var(--brass);
+  --color-paper-deep: var(--paper-deep);
+  --color-ink-navy: var(--ink-navy);
+  --color-primary-deep: var(--primary-deep);
+  --color-primary-bright: var(--primary-bright);
+  --color-margin-red: var(--margin-red);
+  --color-line: var(--line);
+  --color-border-green: var(--border-green);
+  --color-chip-green: var(--chip-green-bg);
+  --color-chip-green-foreground: var(--chip-green-fg);
+  --color-chip-rose: var(--chip-rose-bg);
+  --color-chip-rose-foreground: var(--chip-rose-fg);
+  --color-chip-amber: var(--chip-amber-bg);
+  --color-chip-amber-foreground: var(--chip-amber-fg);
+  --color-chip-blue: var(--chip-blue-bg);
+  --color-chip-blue-foreground: var(--chip-blue-fg);
+  --color-chip-lavender: var(--chip-lavender-bg);
+  --color-chip-lavender-foreground: var(--chip-lavender-fg);
+  --color-chip-sand: var(--chip-sand-bg);
+  --color-chip-sand-foreground: var(--chip-sand-fg);
+  --color-chip-orange: var(--chip-orange-bg);
+  --color-chip-orange-foreground: var(--chip-orange-fg);
+  --font-display:
+    "Noto Kufi Arabic", "IBM Plex Sans Arabic", "Segoe UI", Tahoma, ui-sans-serif, system-ui,
+    sans-serif;
   --font-sans:
     "IBM Plex Sans Arabic", "Noto Kufi Arabic", "Segoe UI", Tahoma, "Inter", ui-sans-serif,
     system-ui, sans-serif;
 }
 
 /*
- * «دفتر المدرسة» — Madrasti identity (see docs/design-system.md).
+ * «دفتر المدرسة» — Madrasti identity, matched to the 16 reference sheets
+ * (see docs/design-system.md): warm ruled paper, navy Kufi headings with a
+ * hand-drawn squiggle, chalkboard green actions, pastel status chips,
+ * tilted stamps and دفتر. Radius 14/18/22, one soft paper shadow.
  * Derived from the paper tools of a Sudanese Arabic school: attendance
  * register, preparation notebook, fee receipt, report card, school stamp,
  * the red margin line and the section index of a bound register. Paper and
@@ -96,64 +167,90 @@
  */
 :root {
   color-scheme: light;
-  /* 6px controls; rounded-xl surfaces land on 10px, like a cut sheet corner. */
-  --radius: 0.375rem;
-  --background: oklch(0.959 0.014 84.6); /* paper #F6F1E7 */
-  --foreground: oklch(0.275 0.02 169.2); /* ink #1E2B26 */
-  --card: oklch(0.994 0.007 88.6); /* sheet #FFFDF8 */
-  --card-foreground: oklch(0.275 0.02 169.2);
+  /* 14px controls; rounded-xl surfaces land on 18px, rounded-2xl on 22px. */
+  --radius: 0.875rem;
+  --background: oklch(0.965 0.028 88.7); /* paper #FBF3DF */
+  --paper-deep: oklch(0.939 0.036 87.8); /* #F5EAD0 */
+  --foreground: oklch(0.297 0.024 164.5); /* ink #22312A */
+  --ink-navy: oklch(0.342 0.075 251.5); /* #173A5E */
+  --card: oklch(0.991 0.012 91.5); /* sheet #FFFCF3 */
+  --card-foreground: oklch(0.297 0.024 164.5);
   --popover: var(--card);
   --popover-foreground: var(--card-foreground);
-  --primary: oklch(0.423 0.088 157.2); /* chalkboard green #175C3A */
-  --primary-foreground: oklch(0.994 0.007 88.6);
-  --secondary: oklch(0.921 0.025 83.4); /* sand #EDE4D3 */
-  --secondary-foreground: oklch(0.275 0.02 169.2);
-  --muted: oklch(0.933 0.02 84.6);
-  --muted-foreground: oklch(0.415 0.025 157.2); /* stronger ink for sub-text, all ages */
-  --accent: oklch(0.929 0.021 136.6); /* pale ledger tint */
-  --accent-foreground: oklch(0.334 0.062 158.3);
-  --destructive: oklch(0.503 0.148 31.8); /* stamp red #A83A28 */
-  --destructive-foreground: oklch(0.994 0.007 88.6);
-  --stamp: oklch(0.503 0.148 31.8);
-  --brass: oklch(0.529 0.102 80.4); /* #8A6414 */
-  --border: oklch(0.852 0.031 83.6);
+  --primary: oklch(0.461 0.091 163.6); /* chalkboard green #14684A */
+  --primary-deep: oklch(0.365 0.073 162.9); /* #0C4A33 */
+  --primary-bright: oklch(0.622 0.134 155.6); /* #2E9E63 */
+  --primary-foreground: oklch(1 0 0);
+  --secondary: oklch(0.936 0.032 87.3); /* chip sand #F3E9D2 */
+  --secondary-foreground: oklch(0.297 0.024 164.5);
+  --muted: oklch(0.939 0.036 87.8);
+  --muted-foreground: oklch(0.512 0.025 153.6); /* ink-soft #5C6B60, 5.09:1 on paper */
+  --accent: oklch(0.943 0.029 150.1); /* chip green #DFF2E2 */
+  --accent-foreground: oklch(0.365 0.073 162.9);
+  --destructive: oklch(0.507 0.147 30.6); /* stamp red #A93B2C */
+  --destructive-foreground: oklch(1 0 0);
+  --stamp: oklch(0.507 0.147 30.6);
+  --margin-red: oklch(0.567 0.156 30.3); /* #C14A3A */
+  --brass: oklch(0.529 0.102 80.4); /* #8A6414 text-safe brass (spec #9A7414 is 3.89:1) */
+  --line: oklch(0.896 0.039 89.1); /* ruling #E7DCC0 */
+  --border: oklch(0.845 0.049 88.8); /* #D9CBA8 */
+  --border-green: oklch(0.781 0.057 154.7); /* #9CC3A8 */
   /* >= 3:1 on paper and sheet so the field boundary is identifiable. */
-  --input: oklch(0.544 0.03 87.9);
-  --ring: oklch(0.423 0.088 157.2);
-  --success: oklch(0.469 0.104 152.8);
-  --success-foreground: oklch(0.994 0.007 88.6);
-  --warning: oklch(0.908 0.067 88.4);
-  --warning-foreground: oklch(0.386 0.081 76.6);
-  /* Ink series for charts: green, brass, stamp, sage, umber. No rainbow. */
-  --chart-1: oklch(0.423 0.088 157.2);
-  --chart-2: oklch(0.529 0.102 80.4);
-  --chart-3: oklch(0.503 0.148 31.8);
-  --chart-4: oklch(0.52 0.045 155);
-  --chart-5: oklch(0.5 0.07 70);
-  --sidebar: oklch(0.32 0.052 160.8); /* bound register cover */
-  --sidebar-foreground: oklch(0.952 0.016 91.6);
-  --sidebar-primary: oklch(0.79 0.11 85);
-  --sidebar-primary-foreground: oklch(0.275 0.02 169.2);
-  --sidebar-accent: oklch(0.394 0.066 160.3);
-  --sidebar-accent-foreground: oklch(0.994 0.007 88.6);
-  --sidebar-border: oklch(0.42 0.045 160);
-  --sidebar-ring: oklch(0.79 0.11 85);
-  /* Paper on a desk: a hairline lift for sheets, one soft shadow for popovers. */
-  --shadow-card: 0 1px 2px oklch(0.275 0.02 169.2 / 0.07);
+  --input: oklch(0.593 0.05 89); /* #8A7D5C */
+  --ring: oklch(0.461 0.091 163.6);
+  --success: oklch(0.461 0.091 163.6);
+  --success-foreground: oklch(1 0 0);
+  --warning: oklch(0.953 0.058 95.6); /* chip amber #FBF0C4 */
+  --warning-foreground: oklch(0.529 0.102 80.4);
+  --chip-green-bg: oklch(0.943 0.029 150.1);
+  --chip-green-fg: oklch(0.461 0.091 163.6);
+  --chip-rose-bg: oklch(0.935 0.028 40.2);
+  --chip-rose-fg: oklch(0.507 0.147 30.6);
+  --chip-amber-bg: oklch(0.953 0.058 95.6);
+  --chip-amber-fg: oklch(0.529 0.102 80.4);
+  --chip-blue-bg: oklch(0.928 0.023 248.1);
+  --chip-blue-fg: oklch(0.424 0.091 251.7);
+  --chip-lavender-bg: oklch(0.924 0.028 301.7);
+  --chip-lavender-fg: oklch(0.456 0.103 294.2);
+  --chip-sand-bg: oklch(0.936 0.032 87.3);
+  --chip-sand-fg: oklch(0.475 0.06 86.6);
+  --chip-orange-bg: oklch(0.905 0.04 52.3);
+  --chip-orange-fg: oklch(0.507 0.147 30.6);
+  /* Ink series for charts: green, brass, margin red, navy blue, lavender. */
+  --chart-1: oklch(0.461 0.091 163.6);
+  --chart-2: oklch(0.581 0.113 84.2);
+  --chart-3: oklch(0.567 0.156 30.3);
+  --chart-4: oklch(0.424 0.091 251.7);
+  --chart-5: oklch(0.456 0.103 294.2);
+  /* Sidebar is paper like the pictured pages; its head band is primary-deep. */
+  --sidebar: oklch(0.991 0.012 91.5);
+  --sidebar-foreground: oklch(0.297 0.024 164.5);
+  --sidebar-primary: oklch(0.461 0.091 163.6);
+  --sidebar-primary-foreground: oklch(1 0 0);
+  --sidebar-accent: oklch(0.943 0.029 150.1);
+  --sidebar-accent-foreground: oklch(0.365 0.073 162.9);
+  --sidebar-border: oklch(0.845 0.049 88.8);
+  --sidebar-ring: oklch(0.461 0.091 163.6);
+  /* One soft paper shadow, as pictured. */
+  --shadow-card: 0 2px 10px oklch(0.342 0.075 251.5 / 0.07);
   --shadow-pop:
-    0 2px 6px oklch(0.275 0.02 169.2 / 0.1), 0 18px 40px -18px oklch(0.275 0.02 169.2 / 0.38);
+    0 2px 6px oklch(0.342 0.075 251.5 / 0.1), 0 18px 40px -18px oklch(0.342 0.075 251.5 / 0.38);
 }
 
 /* Dark is «حبر ليلي» — night ink, the same register under a desk lamp. */
 .dark {
   color-scheme: dark;
-  --background: oklch(0.21 0.011 163.7); /* #141A17 */
+  --background: oklch(0.234 0.021 162.6); /* #15211B */
+  --paper-deep: oklch(0.2 0.02 162);
+  --ink-navy: oklch(0.85 0.04 250);
   --foreground: oklch(0.931 0.019 90.5);
-  --card: oklch(0.258 0.016 160.7); /* #1D2621 */
+  --card: oklch(0.277 0.024 159.3); /* #1E2C24 */
   --card-foreground: oklch(0.931 0.019 90.5);
   --popover: var(--card);
   --popover-foreground: var(--card-foreground);
-  --primary: oklch(0.75 0.088 156.2);
+  --primary: oklch(0.75 0.088 156.2); /* #7FBF97 */
+  --primary-deep: oklch(0.365 0.073 162.9);
+  --primary-bright: oklch(0.75 0.088 156.2);
   --primary-foreground: oklch(0.236 0.031 162.3);
   --secondary: oklch(0.308 0.02 159.3);
   --secondary-foreground: oklch(0.931 0.019 90.5);
@@ -164,6 +261,9 @@
   --destructive: oklch(0.719 0.11 33.9);
   --destructive-foreground: oklch(0.216 0.042 35);
   --stamp: oklch(0.719 0.11 33.9);
+  --margin-red: oklch(0.719 0.11 33.9);
+  --line: oklch(0.32 0.025 160);
+  --border-green: oklch(0.45 0.05 155);
   --brass: oklch(0.79 0.11 85);
   --border: oklch(0.384 0.021 161.8);
   --input: oklch(0.663 0.021 152.6);
@@ -177,7 +277,7 @@
   --chart-3: oklch(0.719 0.11 33.9);
   --chart-4: oklch(0.68 0.045 155);
   --chart-5: oklch(0.72 0.08 75);
-  --sidebar: oklch(0.193 0.011 163.6);
+  --sidebar: oklch(0.277 0.024 159.3);
   --sidebar-foreground: oklch(0.931 0.019 90.5);
   --sidebar-primary: oklch(0.79 0.11 85);
   --sidebar-primary-foreground: oklch(0.236 0.031 162.3);
@@ -185,7 +285,21 @@
   --sidebar-accent-foreground: oklch(0.994 0.007 88.6);
   --sidebar-border: oklch(0.32 0.02 161);
   --sidebar-ring: oklch(0.79 0.11 85);
-  --shadow-card: 0 1px 2px oklch(0 0 0 / 0.35);
+  --chip-green-bg: oklch(0.34 0.05 155);
+  --chip-green-fg: oklch(0.88 0.05 150);
+  --chip-rose-bg: oklch(0.36 0.06 35);
+  --chip-rose-fg: oklch(0.88 0.05 35);
+  --chip-amber-bg: oklch(0.38 0.06 85);
+  --chip-amber-fg: oklch(0.9 0.06 90);
+  --chip-blue-bg: oklch(0.34 0.05 250);
+  --chip-blue-fg: oklch(0.88 0.04 248);
+  --chip-lavender-bg: oklch(0.36 0.05 295);
+  --chip-lavender-fg: oklch(0.89 0.04 300);
+  --chip-sand-bg: oklch(0.36 0.04 88);
+  --chip-sand-fg: oklch(0.9 0.04 90);
+  --chip-orange-bg: oklch(0.38 0.06 50);
+  --chip-orange-fg: oklch(0.9 0.05 55);
+  --shadow-card: 0 2px 10px oklch(0 0 0 / 0.35);
   --shadow-pop: 0 2px 6px oklch(0 0 0 / 0.4), 0 18px 40px -18px oklch(0 0 0 / 0.7);
 }
 
@@ -227,6 +341,7 @@ html[data-ux-simple="true"] {
 }
 html[data-ux-contrast="sun"] {
   color-scheme: light;
+  --ink-navy: oklch(0.25 0.06 251.5);
   --background: oklch(1 0 0);
   --foreground: oklch(0.13 0.01 160);
   --card: oklch(1 0 0);
@@ -267,13 +382,69 @@ body {
   }
   body {
     background-color: var(--color-background);
+    /* Ruled notebook paper on every page: a line every 28px. The red
+       margin line is added per direction below at the reading start. */
+    background-image: repeating-linear-gradient(
+      to bottom,
+      transparent 0,
+      transparent 27px,
+      color-mix(in oklch, var(--line) 75%, transparent) 27px,
+      color-mix(in oklch, var(--line) 75%, transparent) 28px
+    );
     color: var(--color-foreground);
     line-height: 1.65;
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
   }
+  html[dir="rtl"] body {
+    background-image:
+      linear-gradient(
+        to left,
+        transparent 0,
+        transparent 17px,
+        color-mix(in oklch, var(--margin-red) 55%, transparent) 17px,
+        color-mix(in oklch, var(--margin-red) 55%, transparent) 18.5px,
+        transparent 18.5px
+      ),
+      repeating-linear-gradient(
+        to bottom,
+        transparent 0,
+        transparent 27px,
+        color-mix(in oklch, var(--line) 75%, transparent) 27px,
+        color-mix(in oklch, var(--line) 75%, transparent) 28px
+      );
+  }
+  html[dir="ltr"] body {
+    background-image:
+      linear-gradient(
+        to right,
+        transparent 0,
+        transparent 17px,
+        color-mix(in oklch, var(--margin-red) 55%, transparent) 17px,
+        color-mix(in oklch, var(--margin-red) 55%, transparent) 18.5px,
+        transparent 18.5px
+      ),
+      repeating-linear-gradient(
+        to bottom,
+        transparent 0,
+        transparent 27px,
+        color-mix(in oklch, var(--line) 75%, transparent) 27px,
+        color-mix(in oklch, var(--line) 75%, transparent) 28px
+      );
+  }
+  /* Headings are navy Kufi, as pictured; utility text colours still win. */
+  h1,
+  h2 {
+    font-family: var(--font-display);
+    color: var(--ink-navy);
+    font-weight: 800;
+  }
+  .dark h1,
+  .dark h2 {
+    color: var(--foreground);
+  }
   ::selection {
-    background: oklch(0.423 0.088 157.2 / 0.22);
+    background: oklch(0.461 0.091 163.6 / 0.22);
   }
   .dark ::selection {
     background: oklch(0.75 0.088 156.2 / 0.35);
@@ -304,19 +475,30 @@ body {
 @utility notebook-surface {
   background-color: var(--card);
   color: var(--card-foreground);
-  border: 1px solid var(--border);
-  border-radius: 0.625rem;
+  border: 1px solid color-mix(in oklch, var(--border-green) 65%, var(--border));
+  border-radius: 1.125rem;
   box-shadow: var(--shadow-card);
 }
 @utility ledger-margin {
-  border-inline-start: 3px solid color-mix(in oklch, var(--stamp) 55%, transparent);
+  border-inline-start: 1.5px solid color-mix(in oklch, var(--margin-red) 55%, transparent);
 }
 @utility double-rule {
-  border-block-end: 3px double var(--brass);
+  /* Hand-drawn pen squiggle under a heading, never a straight rule. */
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='7' viewBox='0 0 120 7'%3E%3Cpath d='M2 4.5c14-3 26 2.5 40-.5s26-2.5 40 .5 24 2 36-1' fill='none' stroke='%2314684A' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: bottom right;
+  background-size: 120px 7px;
+  padding-block-end: 0.65rem;
+}
+[dir="ltr"] .double-rule {
+  background-position: bottom left;
+}
+.dark .double-rule {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='7' viewBox='0 0 120 7'%3E%3Cpath d='M2 4.5c14-3 26 2.5 40-.5s26-2.5 40 .5 24 2 36-1' fill='none' stroke='%237FBF97' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E");
 }
 @utility stamp-outline {
-  border: 1.5px solid currentColor;
-  border-radius: 0.375rem;
+  border: 1.5px dashed currentColor;
+  border-radius: 999px;
 }
 /* Fee receipt as a torn slip: dashed tear edges, ledger margin, no card. */
 @utility receipt-slip {
@@ -324,8 +506,8 @@ body {
   color: var(--card-foreground);
   border-block: 1.5px dashed var(--input);
   border-inline: 1px solid var(--border);
-  border-inline-start: 3px solid color-mix(in oklch, var(--stamp) 55%, transparent);
-  border-radius: 0.375rem;
+  border-inline-start: 1.5px solid color-mix(in oklch, var(--margin-red) 55%, transparent);
+  border-radius: 1.125rem;
 }
 /* Signature place on an official form: dotted line above the role name. */
 @utility sign-line {
@@ -365,7 +547,7 @@ body {
 @keyframes madrasti-stamp {
   from {
     opacity: 0;
-    transform: scale(1.18) rotate(-2deg);
+    transform: scale(1.4) rotate(-14deg);
   }
   to {
     opacity: 1;
@@ -384,22 +566,38 @@ body {
   background-image: repeating-linear-gradient(
     to bottom,
     transparent 0,
-    transparent 31px,
-    color-mix(in oklch, var(--border) 42%, transparent) 31px,
-    color-mix(in oklch, var(--border) 42%, transparent) 32px
+    transparent 27px,
+    color-mix(in oklch, var(--line) 80%, transparent) 27px,
+    color-mix(in oklch, var(--line) 80%, transparent) 28px
   );
+}
+/* Spiral holes down the end edge of an explicit notebook page. */
+@utility spiral-holes {
+  background-image: radial-gradient(
+    circle at center,
+    var(--paper-deep) 0,
+    var(--paper-deep) 4px,
+    var(--border) 4.5px,
+    transparent 5.5px
+  );
+  background-size: 14px 64px;
+  background-repeat: repeat-y;
+  background-position: left center;
+}
+[dir="ltr"] .spiral-holes {
+  background-position: right center;
 }
 @utility index-tab {
   border: 1px solid var(--border);
   border-block-end: none;
-  border-start-start-radius: 0.625rem;
-  border-start-end-radius: 0.625rem;
+  border-start-start-radius: 0.875rem;
+  border-start-end-radius: 0.875rem;
   box-shadow: 0 -1px 2px oklch(0.275 0.02 169.2 / 0.08);
 }
 @utility sticker {
-  border: 1.5px dashed color-mix(in oklch, var(--brass) 65%, transparent);
+  border: 1.5px dashed color-mix(in oklch, var(--margin-red) 55%, transparent);
   border-radius: 999px;
-  background-color: color-mix(in oklch, var(--warning) 45%, var(--card));
+  background-color: var(--chip-amber-bg);
   color: var(--foreground);
 }
 /* The mosaic finishes drawing دفتر: strokes ink themselves in, then
@@ -778,9 +976,11 @@ body {
       --muted: oklch(0.96 0.01 85);
       --muted-foreground: oklch(0.4 0.025 160);
       --border: oklch(0.78 0.02 85);
-      --primary: oklch(0.423 0.088 157.2);
-      --primary-foreground: oklch(0.994 0.007 88.6);
-      --stamp: oklch(0.503 0.148 31.8);
+      --primary: oklch(0.461 0.091 163.6);
+      --primary-foreground: oklch(1 0 0);
+      --ink-navy: oklch(0.342 0.075 251.5);
+      --stamp: oklch(0.507 0.147 30.6);
+      --margin-red: oklch(0.567 0.156 30.3);
       --brass: oklch(0.529 0.102 80.4);
       --popover: oklch(1 0 0);
       --popover-foreground: oklch(0.275 0.02 169.2);
@@ -790,18 +990,18 @@ body {
       --accent-foreground: oklch(0.275 0.02 169.2);
       --destructive: oklch(0.503 0.148 31.8);
       --destructive-foreground: oklch(0.994 0.007 88.6);
-      --success: oklch(0.423 0.088 157.2);
+      --success: oklch(0.461 0.091 163.6);
       --success-foreground: oklch(0.994 0.007 88.6);
       --warning: oklch(0.96 0.01 85);
       --warning-foreground: oklch(0.386 0.081 76.6);
       /* Chart ink prints in the light register series, never night ink. */
-      --chart-1: oklch(0.423 0.088 157.2);
+      --chart-1: oklch(0.461 0.091 163.6);
       --chart-2: oklch(0.529 0.102 80.4);
       --chart-3: oklch(0.503 0.148 31.8);
       --chart-4: oklch(0.52 0.045 155);
       --chart-5: oklch(0.5 0.07 70);
-      --input: oklch(0.544 0.03 87.9);
-      --ring: oklch(0.423 0.088 157.2);
+      --input: oklch(0.593 0.05 89);
+      --ring: oklch(0.461 0.091 163.6);
       --sidebar: oklch(1 0 0);
       --sidebar-foreground: oklch(0.275 0.02 169.2);
       --shadow-card: none;
@@ -825,6 +1025,7 @@ body {
     }
     body {
       background: oklch(1 0 0);
+      background-image: none;
     }
     thead {
       display: table-header-group;

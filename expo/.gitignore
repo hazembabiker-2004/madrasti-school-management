@@ -28,6 +28,10 @@ GoogleService-Info.plist
 
 coverage/
 *.tsbuildinfo
+
+# Fonts are assembled from ../fonts-src/ parts
+# (../scripts/assemble-fonts.mjs); OFL licence texts stay committed
+assets/fonts/*.ttf
 *.p8
 *.mobileprovision
 .metro-health-check*

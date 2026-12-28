@@ -35,6 +35,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Brand } from "@/components/app/Brand";
+import { pastelClass, pastelFor } from "@/components/app/notebook-pastel";
 import { DaftarHelpBanner, DaftarHelpButton } from "@/components/app/DaftarHelp";
 import { UndoToast } from "@/components/app/UndoToast";
 import { UxComfortButton } from "@/components/app/UxComfort";
@@ -386,7 +387,7 @@ export function AppShell({
   ].slice(0, 4);
 
   return (
-    <div className="min-h-dvh overflow-x-clip bg-background text-foreground md:grid md:grid-cols-[4.75rem_minmax(0,1fr)] lg:grid-cols-[17rem_minmax(0,1fr)] print:block">
+    <div className="min-h-dvh overflow-x-clip bg-background text-foreground md:grid md:grid-cols-[4.75rem_minmax(0,1fr)] lg:grid-cols-[16.5rem_minmax(0,1fr)] print:block">
       <a
         href="#main-content"
         aria-hidden={drawerOpen || undefined}
@@ -412,7 +413,7 @@ export function AppShell({
           <div
             aria-hidden="true"
             onClick={() => setDrawerOpen(false)}
-            className="fixed inset-0 z-30 bg-foreground/50 lg:hidden print:hidden"
+            className="fixed inset-0 z-30 bg-ink-navy/45 lg:hidden print:hidden"
           />
           <aside
             ref={drawerRef}
@@ -420,7 +421,7 @@ export function AppShell({
             role="dialog"
             aria-modal="true"
             aria-label={t("nav.index")}
-            className="fixed inset-y-0 start-0 z-40 flex h-dvh w-[min(19rem,88vw)] flex-col border-e border-sidebar-border bg-sidebar text-sidebar-foreground shadow-2xl lg:hidden print:hidden"
+            className="fixed inset-y-0 start-0 z-40 flex h-dvh w-[min(19rem,88vw)] flex-col border-e border-sidebar-border bg-sidebar text-sidebar-foreground shadow-[var(--shadow-pop)] lg:hidden print:hidden"
           >
             <SidebarBody
               groups={groups}
@@ -438,7 +439,7 @@ export function AppShell({
       ) : null}
 
       <div className="min-w-0" aria-hidden={drawerOpen || undefined} inert={drawerOpen}>
-        <header className="pt-safe sticky top-0 z-20 flex items-center gap-1.5 border-b bg-background px-3 pb-3 sm:gap-2 sm:px-6 print:hidden">
+        <header className="pt-safe sticky top-0 z-20 flex items-center gap-1.5 bg-background/95 px-3 pb-3 sm:gap-2 sm:px-6 print:hidden">
           <Button
             variant="ghost"
             size="icon"
@@ -483,7 +484,7 @@ export function AppShell({
               variant="outline"
               size="sm"
               onClick={requestSignOut}
-              className="min-h-11 min-w-11 px-2.5 sm:px-3"
+              className="min-h-11 min-w-11 border-margin-red/40 bg-chip-rose px-2.5 text-stamp hover:bg-chip-rose hover:text-stamp sm:px-3"
             >
               <LogOut className="size-4 rtl:-scale-x-100" aria-hidden />
               <span className="hidden sm:inline">{t("common.signOut")}</span>
@@ -495,11 +496,11 @@ export function AppShell({
         <main
           id="main-content"
           tabIndex={-1}
-          className="mx-auto w-full min-w-0 max-w-6xl scroll-mt-24 px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-5 outline-none sm:px-6 sm:pt-8 md:pb-10 lg:pb-12 print:max-w-none print:px-0 print:pb-0"
+          className="mx-auto w-full min-w-0 max-w-[75rem] scroll-mt-24 px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-5 outline-none sm:px-6 sm:pt-8 md:pb-10 lg:pb-12 print:max-w-none print:px-0 print:pb-0"
         >
           <div className="double-rule mb-6 flex flex-wrap items-start justify-between gap-3 pb-4 print:hidden">
             <div className="min-w-0">
-              <h1 className="text-2xl font-bold leading-tight sm:text-3xl">{title}</h1>
+              <h1 className="text-[28px] font-extrabold leading-[34px]">{title}</h1>
               {subtitle ? (
                 <p
                   data-ux-secondary
@@ -545,7 +546,7 @@ export function AppShell({
         aria-label={t("nav.primary")}
         aria-hidden={drawerOpen || undefined}
         inert={drawerOpen}
-        className="fixed inset-x-0 bottom-0 z-20 border-t-2 border-brass/60 bg-sidebar pb-[env(safe-area-inset-bottom)] text-sidebar-foreground md:hidden print:hidden"
+        className="fixed inset-x-0 bottom-0 z-20 rounded-t-[20px] border-t border-border bg-card pb-[env(safe-area-inset-bottom)] text-foreground shadow-[var(--shadow-pop)] md:hidden print:hidden"
       >
         <ul className="mx-auto flex max-w-md items-stretch px-1">
           {primaryNav.map((item) => {
@@ -557,10 +558,10 @@ export function AppShell({
                   to={item.to}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1.5 text-[11px] font-medium leading-4 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring motion-reduce:transition-none",
+                    "relative mx-0.5 my-1.5 flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-[14px] px-1 py-1.5 text-[11px] font-medium leading-4 transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-chip-green motion-reduce:transition-none",
                     active
-                      ? "bg-sidebar-accent font-semibold text-sidebar-primary"
-                      : "text-sidebar-foreground/80 active:bg-sidebar-accent/60",
+                      ? "bg-chip-green font-bold text-primary-deep after:absolute after:bottom-1 after:h-[3px] after:w-6 after:rounded-full after:bg-margin-red"
+                      : "text-muted-foreground active:bg-chip-sand",
                   )}
                 >
                   <Icon className="size-5 shrink-0" aria-hidden />
@@ -578,7 +579,7 @@ export function AppShell({
               aria-expanded={drawerOpen}
               aria-controls="madrasti-index-drawer"
               onClick={openDrawer}
-              className="flex min-h-14 w-full flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1.5 text-[11px] font-medium leading-4 text-sidebar-foreground/80 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring active:bg-sidebar-accent/60 motion-reduce:transition-none"
+              className="mx-0.5 my-1.5 flex min-h-14 w-[calc(100%-0.25rem)] flex-col items-center justify-center gap-0.5 rounded-[14px] px-1 py-1.5 text-[11px] font-medium leading-4 text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-chip-green active:bg-chip-sand motion-reduce:transition-none"
             >
               <Menu className="size-5 shrink-0" aria-hidden />
               <span className="w-full truncate text-center">{t("nav.index")}</span>
@@ -623,7 +624,7 @@ function SidebarBody({
     <>
       <div
         className={cn(
-          "flex items-center justify-between gap-2 px-4 pb-3 pt-[max(1.25rem,env(safe-area-inset-top))] sm:px-5",
+          "flex items-center justify-between gap-2 bg-primary-deep px-4 pb-4 pt-[max(1.25rem,env(safe-area-inset-top))] text-white sm:px-5",
           !drawer && "md:max-lg:justify-center md:max-lg:px-2",
         )}
       >
@@ -634,7 +635,7 @@ function SidebarBody({
             autoFocus
             aria-label={t("common.close")}
             onClick={onClose}
-            className="flex size-11 shrink-0 items-center justify-center rounded-lg text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring motion-reduce:transition-none"
+            className="flex size-11 shrink-0 items-center justify-center rounded-full text-white/85 transition-colors hover:bg-white/15 hover:text-white focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-chip-green motion-reduce:transition-none"
           >
             <X className="size-5" aria-hidden />
           </button>
@@ -700,7 +701,7 @@ function SidebarBody({
             <Link
               key={to}
               to={to}
-              className="inline-flex min-h-11 items-center py-1 underline-offset-4 hover:text-sidebar-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+              className="inline-flex min-h-11 items-center py-1 underline-offset-4 hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-chip-green"
             >
               {t(key)}
             </Link>
@@ -748,14 +749,22 @@ function NavLink({
         aria-label={label}
         title={label}
         className={cn(
-          "flex min-h-11 items-center gap-3 whitespace-nowrap rounded-lg border-s-[3px] px-3 py-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring motion-reduce:transition-none",
+          "flex min-h-12 items-center gap-3 whitespace-nowrap rounded-[14px] border-s-[3px] px-2.5 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-chip-green motion-reduce:transition-none",
           rail && "md:max-lg:justify-center md:max-lg:px-0",
           active
-            ? "border-sidebar-primary bg-sidebar-accent font-semibold text-sidebar-accent-foreground"
-            : "border-transparent text-sidebar-foreground/85 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground",
+            ? "border-margin-red bg-chip-green font-bold text-primary-deep"
+            : "border-transparent text-foreground/85 hover:bg-chip-sand hover:text-foreground",
         )}
       >
-        <Icon className="size-5 shrink-0 lg:size-4" aria-hidden />
+        <span
+          aria-hidden
+          className={cn(
+            "grid size-9 shrink-0 place-items-center rounded-[10px]",
+            active ? "bg-card text-primary" : pastelClass(pastelFor(item.to)),
+          )}
+        >
+          <Icon className="size-5 shrink-0 lg:size-4" aria-hidden />
+        </span>
         <span className={cn("min-w-0 truncate", rail && "md:max-lg:hidden")}>{label}</span>
       </Link>
     </li>

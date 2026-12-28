@@ -4,6 +4,8 @@ import { useTranslation } from "react-i18next";
 import { ApkDownloadButton } from "@/components/app/DownloadProgress";
 import { DaftarMascot, type DaftarPose } from "@/components/app/MosaicWelcome";
 import { NotebookSection, PublicPage, StampBadge, Sticker } from "@/components/app/PublicPage";
+import { StampCircle, TiltBadge } from "@/components/app/notebook";
+import { Check, CloudOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   ANDROID_DOWNLOADS,
@@ -50,17 +52,17 @@ function ChoiceTicket({ download, published }: { download: AndroidDownload; publ
         lite ? "rotate-[-0.4deg]" : "rotate-[0.4deg]",
       )}
     >
-      <span
-        className={cn(
-          "index-tab absolute -top-4 start-6 px-3 py-1 text-sm font-bold",
-          lite ? "bg-brass/20" : "bg-primary/15",
-        )}
-      >
+      <span className="absolute -top-3 end-5">
+        <TiltBadge>
+          {t(lite ? "public.download.liteBadge" : "public.download.modernBadge")}
+        </TiltBadge>
+      </span>
+      <span className="sr-only">
         {t(lite ? "public.download.liteChoiceTitle" : "public.download.modernChoiceTitle")}
       </span>
       <div className="flex items-center gap-3">
         <DaftarMascot pose={pose} className="size-16 shrink-0" />
-        <h3 className="text-xl font-bold leading-snug">
+        <h3 className="font-display text-xl font-extrabold leading-snug text-ink-navy">
           {t(lite ? "public.download.variantLiteName" : "public.download.variantModernName")}
         </h3>
       </div>
@@ -85,6 +87,7 @@ function ChoiceTicket({ download, published }: { download: AndroidDownload; publ
       <div className="mt-5">
         {published && isPublishedDownload(download) && download.url ? (
           <ApkDownloadButton
+            tone={lite ? "green" : "navy"}
             url={download.url}
             name={t(lite ? "public.download.variantLiteName" : "public.download.variantModernName")}
             label={t(lite ? "public.download.liteButton" : "public.download.modernButton")}
@@ -167,6 +170,21 @@ function DownloadPage() {
           ))}
         </div>
 
+        <div className="mt-6 flex flex-wrap items-center gap-3 rounded-xl border border-border-green bg-chip-green px-4 py-3">
+          <span className="grid size-11 place-items-center rounded-full bg-card text-primary">
+            <CloudOff className="size-5" aria-hidden />
+          </span>
+          <p className="min-w-48 flex-1">
+            <span className="block font-bold text-primary-deep">
+              {t("public.download.offlineStrip")}
+            </span>
+            <span className="text-sm text-foreground/80">
+              {t("public.download.offlineStripBody")}
+            </span>
+          </p>
+          <Check className="size-5 text-primary" aria-hidden />
+          <StampCircle className="size-16">{t("common.sudanStamp")}</StampCircle>
+        </div>
         <div className="mt-6 space-y-2 text-base leading-8 text-foreground/85">
           <p>{t("public.download.variantChooseHint")}</p>
           <p>{t("public.download.variantLargerNote")}</p>
