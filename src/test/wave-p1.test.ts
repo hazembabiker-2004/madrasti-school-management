@@ -73,7 +73,7 @@ describe("wave P1: CSV formula injection", () => {
       "\uff0b2+5", // fullwidth ＋
       "\uff20SUM(A1:A9)", // fullwidth ＠
       '=HYPERLINK("https://evil.example","x")',
-      "+249123456789", // phone-shaped string stays text, plus preserved
+      "+249000000001", // phone-shaped string stays text, plus preserved
       "-3", // numeric-looking string stays text
     ];
     const csv = reportCsv(
@@ -93,7 +93,7 @@ describe("wave P1: CSV formula injection", () => {
       const cell = line.startsWith('"') ? line.slice(1) : line;
       expect(cell.startsWith("'")).toBe(true);
     }
-    expect(csv).toContain("'+249123456789");
+    expect(csv).toContain("'+249000000001");
     expect(csv).toContain("'-3");
   });
 
@@ -253,7 +253,7 @@ describe("wave P1: student/staff validation", () => {
   };
   it("refuses guardian contact that would be silently dropped", () => {
     expect(
-      validateStudent({ ...student, guardianPhone: "0912345678" }, "2026-12-24")["guardianName"],
+      validateStudent({ ...student, guardianPhone: "0900000002" }, "2026-12-24")["guardianName"],
     ).toBe("guardianNameRequired");
     expect(validateStudent({ ...student, phone: "abc" }, "2026-12-24")["phone"]).toBe("phone");
     expect(

@@ -2,8 +2,6 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { EXPECTED_PROJECT_REF } from "@/integrations/supabase/project-guard";
-
 // Architecture guard for the web app (src/ only; the Expo app under expo/
 // has its own gates and is deliberately out of scope here). See
 // docs/clean-code-standard.md for the standard this file enforces and
@@ -101,9 +99,26 @@ describe("no privileged or vendor auth surface in web src", () => {
     expect(pkg.devDependencies?.["@lovable.dev/cloud-auth-js"]).toBeUndefined();
   });
 
-  it("supabase/config.toml points at the guarded project", () => {
+  it("supabase/config.toml carries only a generic local project_id", () => {
+    // The live project ref must never be committed (owner order
+    // 2026-12-28): config.toml names the local stack only, and the
+    // guard reads the expected ref from deployment env.
     const config = readFileSync(join(root, "supabase", "config.toml"), "utf8");
-    expect(config).toContain(`project_id = "${EXPECTED_PROJECT_REF}"`);
+    expect(config).toContain('project_id = "madrasti"');
+    expect(config).not.toMatch(/project_id = "[a-z0-9]{20}"/);
+  });
+
+  it("no source file commits a hosted Supabase project ref literal", () => {
+    // Fabricated test refs (aaaa…/bbbb…) are the only allowed
+    // 20-char refs; anything else is a live identifier leak.
+    const offenders = scanned
+      .filter((file) =>
+        [...file.body.matchAll(/["'`]([a-z0-9]{20})(?:\.supabase\.co)?["'`]/g)].some(
+          (m) => !/^(a{20}|b{20})$/.test(m[1] ?? ""),
+        ),
+      )
+      .map((file) => file.path);
+    expect(offenders).toEqual([]);
   });
 });
 

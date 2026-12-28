@@ -33,7 +33,25 @@ const contractCli = Boolean(process.env["MADRASTI_API_CONTRACT_CLI"]);
 // declarations and must stay side-effect free, so it is exempt.
 if (!contractCli) assembleFonts(fileURLToPath(new URL(".", import.meta.url)));
 
-export default defineConfig(({ command }) => {
+export default defineConfig(({ command, mode }) => {
+  // Fail closed at build time (owner order 2026-12-28): a production
+  // bundle must carry the expected Supabase project ref from the
+  // deployment environment (VITE_EXPECTED_SUPABASE_PROJECT_REF, set
+  // in Vercel / the build shell). Without it the runtime guard would
+  // refuse every hosted URL, so shipping such a bundle is pointless;
+  // failing the build surfaces the missing variable before deploy.
+  // The value itself is never committed. The api-contract CLI only
+  // reads route declarations and stays exempt, as with fonts above.
+  if (command === "build" && mode === "production" && !contractCli) {
+    const expectedRef = process.env["VITE_EXPECTED_SUPABASE_PROJECT_REF"]?.trim();
+    if (!expectedRef || !/^[a-z0-9]{20}$/.test(expectedRef.toLowerCase())) {
+      throw new Error(
+        "VITE_EXPECTED_SUPABASE_PROJECT_REF must be set in the build environment " +
+          "(the expected Supabase project ref from your deployment environment; " +
+          "never commit its value). Refusing to build a production bundle without it.",
+      );
+    }
+  }
   const apiContract = apiContractPlugin();
   // The contract plugin's load hook only records module hashes for the dev
   // server's generator; in a production build it returns null for every one

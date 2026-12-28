@@ -137,7 +137,7 @@ describe("organization form validation", () => {
       locale: "ar",
       timezone: "Africa/Khartoum",
       contactEmail: "office@school.edu",
-      contactPhone: "+249900000000",
+      contactPhone: "+249000000001",
       address: "الخرطوم",
     };
     expect(validateOrgProfile(valid)).toEqual({});

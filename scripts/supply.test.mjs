@@ -206,6 +206,17 @@ describe("supply-10 build environment sanitization", () => {
     assert.equal(env.RANDOM, undefined);
     assert.equal(env.NODE_ENV, "production");
   });
+
+  it("supplies a fabricated expected project ref for the compile gate only", () => {
+    const env = sanitizedBuildEnv({ PATH: "/usr/bin" });
+    assert.equal(env.VITE_EXPECTED_SUPABASE_PROJECT_REF, "aaaaaaaaaaaaaaaaaaaa");
+    const kept = sanitizedBuildEnv({
+      VITE_EXPECTED_SUPABASE_PROJECT_REF: "bbbbbbbbbbbbbbbbbbbb",
+    });
+    assert.equal(kept.VITE_EXPECTED_SUPABASE_PROJECT_REF, "bbbbbbbbbbbbbbbbbbbb");
+    const empty = sanitizedBuildEnv({ VITE_EXPECTED_SUPABASE_PROJECT_REF: "  " });
+    assert.equal(empty.VITE_EXPECTED_SUPABASE_PROJECT_REF, "aaaaaaaaaaaaaaaaaaaa");
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -629,6 +640,7 @@ describe("pentest5-12 gate discovery", () => {
       "audit-deps.mjs",
       "assemble-downloads.test.mjs",
       "assemble-fonts.test.mjs",
+      "assemble-gallery.test.mjs",
       "gates.test.mjs",
       "page-requests.test.mjs",
       "supply.test.mjs",

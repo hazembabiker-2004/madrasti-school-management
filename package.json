@@ -4,10 +4,10 @@
   "sideEffects": false,
   "type": "module",
   "scripts": {
-    "dev": "node scripts/assemble-fonts.mjs && node scripts/generate-pwa-icons.mjs && vite dev",
-    "build": "node scripts/assemble-downloads.mjs && node scripts/assemble-fonts.mjs && node scripts/generate-pwa-icons.mjs && vite build",
+    "dev": "node scripts/assemble-fonts.mjs && node scripts/assemble-gallery.mjs && node scripts/generate-pwa-icons.mjs && vite dev",
+    "build": "node scripts/assemble-downloads.mjs && node scripts/assemble-fonts.mjs && node scripts/assemble-gallery.mjs && node scripts/generate-pwa-icons.mjs && vite build",
     "icons:pwa": "node scripts/generate-pwa-icons.mjs",
-    "build:dev": "node scripts/assemble-fonts.mjs && node scripts/generate-pwa-icons.mjs && vite build --mode development",
+    "build:dev": "node scripts/assemble-fonts.mjs && node scripts/assemble-gallery.mjs && node scripts/generate-pwa-icons.mjs && vite build --mode development",
     "preview": "vite preview",
     "lint": "eslint . --max-warnings=0",
     "format": "prettier --write .",
@@ -21,11 +21,11 @@
     "format:check": "prettier --check .",
     "lint:expo": "cd expo && bun run lint",
     "typecheck:expo": "cd expo && bun run typecheck",
-    "quality": "node scripts/assemble-fonts.mjs && bun run lint && bun run format:check && bun run typecheck && bun run typecheck:scripts && bun run check:sql && bun run check:docs && bun run gen:api --check && bun run test:scripts && bun run test:coverage && bun run check:build && bun run lint:expo && bun run typecheck:expo && bun run test:expo && bun run check:supply && bun run audit",
+    "quality": "node scripts/assemble-fonts.mjs && node scripts/assemble-gallery.mjs && bun run lint && bun run format:check && bun run typecheck && bun run typecheck:scripts && bun run check:sql && bun run check:docs && bun run gen:api --check && bun run test:scripts && bun run test:coverage && bun run check:build && bun run lint:expo && bun run typecheck:expo && bun run test:expo && bun run check:supply && bun run audit",
     "audit": "node scripts/audit-deps.mjs",
     "check:docs": "node scripts/check-docs.mjs",
     "check:build": "node scripts/check-build.mjs",
-    "test:scripts": "node --test scripts/gates.test.mjs scripts/supply.test.mjs scripts/assemble-downloads.test.mjs scripts/assemble-fonts.test.mjs scripts/page-requests.test.mjs",
+    "test:scripts": "node --test scripts/gates.test.mjs scripts/supply.test.mjs scripts/assemble-downloads.test.mjs scripts/assemble-fonts.test.mjs scripts/assemble-gallery.test.mjs scripts/page-requests.test.mjs",
     "quality:db": "bash scripts/ci-db.sh",
     "quality:all": "bun run quality && bun run quality:db && bun run quality:rollback",
     "test:expo": "node scripts/assemble-fonts.mjs && cd expo && bun test",
@@ -35,7 +35,8 @@
     "check:supply": "node scripts/check-supply.mjs",
     "check:apk": "node scripts/check-apk.mjs",
     "assemble:downloads": "node scripts/assemble-downloads.mjs",
-    "assemble:fonts": "node scripts/assemble-fonts.mjs"
+    "assemble:fonts": "node scripts/assemble-fonts.mjs",
+    "assemble:gallery": "node scripts/assemble-gallery.mjs"
   },
   "overrides": {
     "rolldown": "1.5.0",

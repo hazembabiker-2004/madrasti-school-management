@@ -77,3 +77,8 @@ public/downloads/*.apk
 # stay committed
 public/fonts/*.woff2
 expo/assets/fonts/*.ttf
+
+# Gallery images are assembled at build/run time from gallery-src/
+# parts (scripts/assemble-gallery.mjs); docs/assets/MANIFEST.md
+# describes them
+public/gallery/*.webp

@@ -40,7 +40,8 @@
 //     immediately before the organization cascade delete, so state
 //     that changed after the first check aborts instead of being
 //     swept.
-//   * SUPABASE_URL must be the pinned Madrasti project over HTTPS at
+//   * SUPABASE_URL must be the expected Madrasti project (the ref in
+//     the operator's SUPABASE_PROJECT_REF, never committed) over HTTPS at
 //     the bare origin with no non-default port, redirects are
 //     refused (the apikey header is not stripped cross-origin by
 //     fetch), and the service key comes only from the operator
@@ -59,11 +60,16 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
-// Public project identifier (it appears in every API URL), not a
-// secret. Kept in sync with src/integrations/supabase/project-guard.ts
-// by a gates.test.mjs assertion; this script is plain Node and cannot
-// import the TypeScript guard.
-export const EXPECTED_PROJECT_REF = "lprrpexfdfpfegyqnjny";
+// Expected project ref comes only from the operator environment
+// (SUPABASE_PROJECT_REF), never from this repository (owner order
+// 2026-12-28) and never derived from SUPABASE_URL. Missing or
+// malformed fails closed before any network call. This script is
+// plain Node and cannot import the TypeScript guard, so the shape
+// check is duplicated here and pinned by gates.test.mjs.
+export function resolveExpectedProjectRef(env) {
+  const ref = env?.["SUPABASE_PROJECT_REF"]?.trim().toLowerCase();
+  return ref && /^[a-z0-9]{20}$/.test(ref) ? ref : null;
+}
 
 export const QA_NAME_PREFIX = "QA300-";
 export const QA_SLUG_PREFIX = "qa300-";
@@ -387,7 +393,7 @@ export async function collectPages(fetchPage, pageSize = 1000, maxRows = 100000)
  * explicit :443 normalizes away and is the same origin). Returns an
  * error message or null. Pure.
  */
-export function validateDestination(url) {
+export function validateDestination(url, expectedProjectRef) {
   let parsed;
   try {
     parsed = new URL(url);
@@ -405,9 +411,13 @@ export function validateDestination(url) {
   ) {
     return "SUPABASE_URL must be the bare https origin of the Madrasti project";
   }
+  const expected = resolveExpectedProjectRef({ SUPABASE_PROJECT_REF: expectedProjectRef });
+  if (!expected) {
+    return "SUPABASE_PROJECT_REF must be set in the operator environment";
+  }
   const ref = /^([a-z0-9]{20})\.supabase\.co$/.exec(parsed.hostname.toLowerCase())?.[1] ?? null;
-  if (ref !== EXPECTED_PROJECT_REF) {
-    return "SUPABASE_URL does not point at the pinned Madrasti project";
+  if (ref !== expected) {
+    return "SUPABASE_URL does not point at the expected Madrasti project";
   }
   return null;
 }
@@ -458,9 +468,10 @@ async function main() {
     fail("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set in the operator environment");
   }
   // Destination guard, same contract as sweep-logo-orphans.ts: the
-  // service key goes only to the pinned project, bare https origin,
-  // no non-default port.
-  const destinationError = validateDestination(baseUrl);
+  // service key goes only to the expected project (operator env
+  // SUPABASE_PROJECT_REF), bare https origin, no non-default port.
+  const expectedProjectRef = resolveExpectedProjectRef(process.env);
+  const destinationError = validateDestination(baseUrl, expectedProjectRef);
   if (destinationError) fail(destinationError);
   if (serviceKey.startsWith("sb_publishable_")) {
     fail("SUPABASE_SERVICE_ROLE_KEY holds a publishable key; the service credential is required");
@@ -738,7 +749,7 @@ async function main() {
       JSON.stringify(
         {
           dryRun: true,
-          projectRef: EXPECTED_PROJECT_REF,
+          projectRef: expectedProjectRef,
           organizations: manifest.organizations.map((org) => ({
             id: org.id,
             name: org.name,

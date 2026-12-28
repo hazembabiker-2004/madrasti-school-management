@@ -24,6 +24,9 @@ let ensurePromise: Promise<boolean> | null = null;
 export function buildSupabaseConfig(): PublicSupabaseConfig | null {
   const url = (import.meta.env["VITE_SUPABASE_URL"] as string | undefined)?.trim();
   const key = (import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"] as string | undefined)?.trim();
+  const expectedProjectRef = (
+    import.meta.env["VITE_EXPECTED_SUPABASE_PROJECT_REF"] as string | undefined
+  )?.trim();
   if (!url || !key) return null;
   // Present is not valid: a build-time value that fails the public-key
   // or project guards (non-publishable key, wrong project, localhost
@@ -31,7 +34,7 @@ export function buildSupabaseConfig(): PublicSupabaseConfig | null {
   // sign-in form that can only fail. Validating here makes an invalid
   // build config fall through to the runtime fetch below — and, when
   // that also fails, to the honest connection-error page.
-  return parsePublicConfig({ url, key }, import.meta.env.PROD);
+  return parsePublicConfig({ url, key, expectedProjectRef }, import.meta.env.PROD);
 }
 
 export function hasBuildSupabaseConfig(): boolean {

@@ -1,4 +1,13 @@
-project_id = "lprrpexfdfpfegyqnjny"
+# Local/CLI project identifier only. This names the local Supabase
+# stack's containers/volumes; it does NOT select or identify the
+# hosted project (that is chosen by `supabase link --project-ref`
+# in the operator environment, and the app guard reads the expected
+# ref from deployment env). A generic name keeps the live ref out
+# of the public tree. Before any `supabase config push`, verify the
+# linked project in the operator environment (see
+# docs/database-security.md launch gate) — never trust this file
+# to point at production.
+project_id = "madrasti"
 # ---------------------------------------------------------------------------
 # Auth hardening (canonical required settings; see docs/database-security.md).
 # The app has no public sign-up screen: accounts are created by the

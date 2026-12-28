@@ -666,7 +666,7 @@ begin
   values (org_a, br_a1, grade_a, yr_a, 'أ', 'A', 1) returning id into section_a;
 
   student_a := public.create_student(org_a, br_a1, 'طالب أول', null, 'male', '2019-05-01', null, null, null,
-                                     'ولي أمر أول', '0912345678', null, 'father', scheme_a);
+                                     'ولي أمر أول', '0900000001', null, 'father', scheme_a);
   select count(*) into n from public.student_guardians sg
     join public.guardians g on g.id = sg.guardian_id
    where sg.student_id = student_a and sg.is_primary;
@@ -790,7 +790,7 @@ begin
     ok := false;
   exception when insufficient_privilege then ok := true; end;
   if not ok then raise exception 'T15aa persons.national_id writable by school staff'; end if; passed := passed + 1;
-  update public.persons set phone = '0900000000' where full_name = 'طالب أول';
+  update public.persons set phone = '0900000002' where full_name = 'طالب أول';
   get diagnostics n = row_count;
   if n <> 1 then raise exception 'T15ab school staff cannot maintain student person phone'; end if; passed := passed + 1;
   execute 'reset role';

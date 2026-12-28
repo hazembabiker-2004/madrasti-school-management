@@ -30,7 +30,7 @@ describe("normalizeArabicSearch", () => {
   it("maps Arabic-Indic and Eastern digits to Latin digits", () => {
     expect(normalizeArabicSearch("الصف ٣")).toBe("الصف 3");
     expect(normalizeArabicSearch("شعبة ۱۲")).toBe("شعبه 12");
-    expect(normalizeArabicSearch("٠٩١٢٣٤٥٦٧٨")).toBe("0912345678");
+    expect(normalizeArabicSearch("٠٩٠٠٠٠٠٠٠١")).toBe("0900000001");
   });
 
   it("folds punctuation and case, collapses whitespace", () => {
@@ -71,10 +71,10 @@ describe("scoreArabicMatch", () => {
 
 describe("searchArabic", () => {
   const students = [
-    { id: 1, name: "أحمد محمد علي", guardian: "محمد علي", phone: "٠٩١٢٣٤٥٦٧٨" },
-    { id: 2, name: "فاطمة الزهراء", guardian: "خالد عمر", phone: "0911111111" },
-    { id: 3, name: "أحمد خالد", guardian: "خالد عمر", phone: "0922222222" },
-    { id: 4, name: "موسى إبراهيم", guardian: "إبراهيم موسى", phone: "0933333333" },
+    { id: 1, name: "أحمد محمد علي", guardian: "محمد علي", phone: "٠٩٠٠٠٠٠٠٠١" },
+    { id: 2, name: "فاطمة الزهراء", guardian: "خالد عمر", phone: "0900000002" },
+    { id: 3, name: "أحمد خالد", guardian: "خالد عمر", phone: "0900000003" },
+    { id: 4, name: "موسى إبراهيم", guardian: "إبراهيم موسى", phone: "0900000004" },
   ];
   const fields = (s: (typeof students)[number]) => [s.name, s.guardian, s.phone];
 
@@ -83,7 +83,7 @@ describe("searchArabic", () => {
     expect(byName.map((r) => r.item.id)).toEqual([3, 1]);
     expect(searchArabic(students, "فاطمه", fields).map((r) => r.item.id)).toEqual([2]);
     expect(searchArabic(students, "موسي ابراهيم", fields).map((r) => r.item.id)).toEqual([4]);
-    expect(searchArabic(students, "0912345678", fields).map((r) => r.item.id)).toEqual([1]);
+    expect(searchArabic(students, "0900000001", fields).map((r) => r.item.id)).toEqual([1]);
     expect(searchArabic(students, "غير موجود", fields)).toEqual([]);
   });
 

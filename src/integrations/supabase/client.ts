@@ -23,6 +23,7 @@ function serverSupabaseUrl(publicUrl: string, supabaseKey: string): string | und
     {
       SUPABASE_URL: process.env["SUPABASE_URL"],
       SUPABASE_PUBLISHABLE_KEY: process.env["SUPABASE_PUBLISHABLE_KEY"],
+      SUPABASE_PROJECT_REF: process.env["SUPABASE_PROJECT_REF"],
     },
     typeof window === "undefined",
   );
@@ -83,6 +84,7 @@ function createSupabaseClient() {
   assertSupabaseProject({
     url: SUPABASE_URL,
     key: SUPABASE_PUBLISHABLE_KEY,
+    expectedProjectRef: config?.expectedProjectRef,
     production: import.meta.env.PROD,
   });
 

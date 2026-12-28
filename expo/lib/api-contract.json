@@ -5,8 +5,8 @@
   "sources": {
     "expo/lib/api-version.ts": "sha256:d2173a4ebcc31b661042d00adc663f8e287c6a928363546cb3e68135c5723a78",
     "src/integrations/supabase/key-guard.ts": "sha256:3ffd089b359f4eea55351ae330354ca77d920f220a69c6f26eb22d39ce0fbcde",
-    "src/integrations/supabase/project-guard.ts": "sha256:5afa7e02ea0c508273520d66c31ca9f24c2cc1b293a4d460bdb267dedcc0c3b5",
-    "src/lib/public-config.ts": "sha256:64bac4806736804f0daed5ef5f269ea9c8f324557fd94393dc72c12f973b516c",
+    "src/integrations/supabase/project-guard.ts": "sha256:b6d67548dfcfebca227bd5d267646a6c2073a57a42a59e2a85faeb54ff767642",
+    "src/lib/public-config.ts": "sha256:0b3be8e5e3492cc76de898ffea2720d03b4f275e79c290910299ed8ac27fad98",
     "src/routes/api/public/config.ts": "sha256:2c7a3768a7cacba980b38297441dc938d57bb54e02e8f7ac06c6f87159efa837",
     "src/routes/api/public/version.ts": "sha256:083a96bee49fc3f7544e6f0c3edccb04ea7ef685429d776d8753b131fb409044"
   }
