@@ -149,9 +149,9 @@ export function PublicPage({
         className="spiral-holes mx-auto w-full max-w-[75rem] flex-1 px-4 py-8 pe-6 sm:px-6 sm:py-10 sm:pe-8"
       >
         <div className="flex flex-wrap items-center gap-4 pb-2">
-          <div className="relative shrink-0">
+          <div className="relative mt-5 shrink-0">
             <DaftarMascot pose={pose} className="size-20 shrink-0 sm:size-24" />
-            <SpeechBubble className="absolute -top-3 start-full ms-1 whitespace-nowrap">
+            <SpeechBubble className="absolute -top-6 start-0 whitespace-nowrap">
               {t("common.daftarName")}
             </SpeechBubble>
           </div>
