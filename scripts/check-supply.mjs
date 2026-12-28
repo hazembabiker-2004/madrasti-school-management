@@ -585,13 +585,13 @@ export function checkPackages(rootPkg, expoPkg, locks = {}) {
     problems.push("expo/package.json: overrides must equal the pinned supply-gate set");
   if (rootPkg.packageManager !== "bun@1.4.4")
     problems.push("package.json: packageManager must stay pinned to bun@1.4.4");
-  if (expoPkg.scripts?.test !== "bun test")
+  if (expoPkg.scripts?.test !== "node ../scripts/assemble-fonts.mjs && bun test")
     problems.push(
-      "expo/package.json: test script must be discovery-based `bun test`, not a manual file list",
+      "expo/package.json: test script must assemble the fonts-src fonts, then discovery-based `bun test`, not a manual file list",
     );
   // EAS build hooks run on the build worker with project secrets in
-  // scope; only the icon generation pre-install hook is allowlisted,
-  // with its exact command.
+  // scope; only the font assembly + icon generation pre-install hook
+  // is allowlisted, with its exact command.
   for (const [label, pkg] of [
     ["package.json", rootPkg],
     ["expo/package.json", expoPkg],
@@ -601,7 +601,7 @@ export function checkPackages(rootPkg, expoPkg, locks = {}) {
       if (
         label !== "expo/package.json" ||
         script !== "eas-build-pre-install" ||
-        command !== "node scripts/generate-icon.mjs"
+        command !== "node ../scripts/assemble-fonts.mjs && node scripts/generate-icon.mjs"
       )
         problems.push(`${label}: EAS build hook ${script} is not allowlisted`);
     }

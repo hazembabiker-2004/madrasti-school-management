@@ -144,6 +144,13 @@ test("assemble is wired into web, expo, quality, and the ignore files", () => {
     assert.match(rootPkg.scripts[script], /scripts\/assemble-fonts\.mjs/, script);
   }
   assert.equal(rootPkg.scripts["assemble:fonts"], "node scripts/assemble-fonts.mjs");
+  // PR #128: the pushed build script lacked assemble-fonts and Vercel
+  // shipped /fonts/*.woff2 as 404s behind a READY deployment. The Vite
+  // config itself must assemble at load time so no host build command
+  // or preset can skip the step again.
+  const viteConfig = readFileSync(join(repoRoot, "vite.config.ts"), "utf8");
+  assert.match(viteConfig, /import \{ assembleFonts \} from "\.\/scripts\/assemble-fonts\.mjs"/);
+  assert.match(viteConfig, /if \(!contractCli\) assembleFonts\(/);
   assert.match(rootPkg.scripts["test:scripts"], /scripts\/assemble-fonts\.test\.mjs/);
   const expoPkg = JSON.parse(readFileSync(join(repoRoot, "expo", "package.json"), "utf8"));
   for (const script of [

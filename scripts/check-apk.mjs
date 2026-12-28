@@ -5,7 +5,11 @@
 // output for the real file and fails closed on any mismatch:
 // package, versionName AND the exact expected versionCode, minSdk
 // per variant (lite 26, modern 30), pinned targetSdk, the exact
-// permission set (INTERNET only, matching app.json), native ABIs,
+// merged permission set (INTERNET from app.json plus the normal
+// VIBRATE/USE_BIOMETRIC/USE_FINGERPRINT library permissions and the
+// app's own signature-level DYNAMIC_RECEIVER permission — the set
+// measured on the published 1.2.0 APKs; any drift fails closed),
+// native ABIs,
 // non-debuggable, exactly one signer, signature schemes v2+v3
 // present and v1 absent (a v1-only or extra-signer APK is not the
 // release artifact), signing-certificate SHA-256, and the canonical
@@ -27,14 +31,29 @@ export const APK_VARIANTS = {
   modern: { minSdk: 30, abis: ["arm64-v8a"] },
 };
 export const EXPECTED_PACKAGE = "app.madrasti.school";
-// Pinned with the Expo SDK 58 image in eas.json; a targetSdk drift
+// Pinned with the Expo SDK 58 image in eas.json (compile/target 37,
+// as measured on the published 1.2.0 APKs); a targetSdk drift
 // changes Android behaviour enforcement and must be a reviewed bump.
-export const EXPECTED_TARGET_SDK = 35;
-export const EXPECTED_PERMISSIONS = ["android.permission.INTERNET"];
+export const EXPECTED_TARGET_SDK = 37;
+// Exact merged-manifest permission set, measured on the published
+// 1.2.0 APKs: INTERNET is the only permission app.json requests;
+// VIBRATE (haptics) and USE_BIOMETRIC/USE_FINGERPRINT (secure store)
+// are normal-protection library permissions, and
+// DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION is the app's own
+// signature-level permission from AndroidX. Pinning the exact set
+// keeps any new permission a reviewed change.
+export const EXPECTED_PERMISSIONS = [
+  "android.permission.INTERNET",
+  "android.permission.USE_BIOMETRIC",
+  "android.permission.USE_FINGERPRINT",
+  "android.permission.VIBRATE",
+  "app.madrasti.school.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
+];
 
 export function parseBadging(text) {
   const pkg = text.match(/package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'/);
-  const sdk = text.match(/sdkVersion:'(\d+)'/);
+  // aapt2 prints minSdkVersion:'26' (older build-tools: sdkVersion).
+  const sdk = text.match(/(?:minSdkVersion|sdkVersion):'(\d+)'/);
   const target = text.match(/targetSdkVersion:'(\d+)'/);
   const native = text.match(/native-code:((?: '[^']+')+)/);
   const permissions = [...text.matchAll(/^uses-permission: name='([^']+)'/gm)].map((m) => m[1]);

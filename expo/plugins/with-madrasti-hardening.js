@@ -251,7 +251,40 @@ const FLAG_SECURE_CALL =
 // and it must be that body's anchor (supply), any later
 // clearFlags(FLAG_SECURE) in the body is removed (expo), and the
 // injected result is re-verified structurally before returning.
+// Expo SDK 58's Android template still imports and passes
+// `DefaultReactActivityDelegate.fabricEnabled`, which React Native
+// 0.89.1 removed — a clean prebuild then fails compileReleaseKotlin
+// with "Unresolved reference 'fabricEnabled'" (wave-redesign16 APK
+// 1.3.0, build-modern2.log). Rewrite it at the source (this plugin
+// runs on every prebuild) to the generated BuildConfig flag the
+// fixed template uses, instead of patching expo-build by hand.
+// Code positions come from the comment/string-blanked copy, so a
+// mention in a comment or string is left alone; any surviving real
+// reference fails the build loudly rather than shipping broken.
+function fixFabricEnabled(contents) {
+  const stripped = stripCommentsAndStrings(contents);
+  if (!/\bfabricEnabled\b/.test(stripped)) return contents;
+  let out = contents;
+  const edits = [];
+  for (const match of stripped.matchAll(
+    /^[ \t]*import[ \t]+[\w.]*\.fabricEnabled[ \t]*;?[ \t]*\r?\n/gm,
+  ))
+    edits.push([match.index, match[0].length, ""]);
+  for (const match of stripped.matchAll(/\bfabricEnabled\b/g)) {
+    if (edits.some(([at, len]) => match.index >= at && match.index < at + len)) continue;
+    edits.push([match.index, match[0].length, "BuildConfig.IS_NEW_ARCHITECTURE_ENABLED"]);
+  }
+  for (const [at, len, text] of edits.sort((a, b) => b[0] - a[0]))
+    out = out.slice(0, at) + text + out.slice(at + len);
+  if (/\bfabricEnabled\b/.test(stripCommentsAndStrings(out)))
+    throw new Error(
+      "with-madrasti-hardening: fabricEnabled rewrite could not be verified in MainActivity",
+    );
+  return out;
+}
+
 function applyMainActivity(contents) {
+  contents = fixFabricEnabled(contents);
   const stripped = stripCommentsAndStrings(contents);
   const anchors = [...stripped.matchAll(/super\.onCreate\s*\(/g)];
   if (anchors.length !== 1) {

@@ -15,6 +15,11 @@ bun run quality
 ببصمات SHA-256 (`scripts/assemble-fonts.mjs`، يفشل مغلقاً عند أي
 عدم تطابق) إلى `public/fonts/` و`expo/assets/fonts/` المولّدة
 والمُتجاهلة في Git، كما تُجمَّع ملفات APK من `downloads-src/`.
+والتجميع مضمون أيضاً عند تحميل `vite.config.ts` نفسه (عدا واجهة
+عقد API القرائية)، فلا يستطيع أي أمر بناء مضيف أو preset تخطيه —
+درس PR #128 حين وصل أمر بناء Vercel بلا خطوة الخطوط فنشر READY
+و`/fonts/*.woff2` ترد 404 حياً؛ وبوابة `check:build` تفشل الآن
+مغلقة على أي أصل عام «didn't resolve at build time» بدل تمريره صامتاً.
 تشغّل بالترتيب، ويجب أن تنتهي كلها بصفر أخطاء وصفر تحذيرات:
 
 1. `lint` — ESLint كامل للويب بـ`--max-warnings=0` (قاعدة react-refresh
