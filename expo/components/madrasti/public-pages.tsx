@@ -169,7 +169,7 @@ export function PublicPageScreen({
               <Text style={[styles.strong, dir.align]}>{t(locale, "madeInSudan")}</Text>
             </View>
             <View style={[local.miniCard, { flex: 1 }]}>
-              <Text style={[styles.strong, dir.align]}>{t(locale, "versionLabel")} 1.2.0</Text>
+              <Text style={[styles.strong, dir.align]}>{t(locale, "versionLabel")} 1.3.0</Text>
             </View>
           </View>
           <Stamp label={t(locale, "stampSudan")} />

@@ -118,6 +118,20 @@ describe("supply-4/5 APK guard and eas pins", () => {
       }).some((p) => p.includes("v3")),
     );
   });
+  it("parses the build-tools 37 V3.0 Signer format", () => {
+    const info = parseSignerInfo(
+      [
+        "Verified using v1 scheme (JAR signing): false",
+        "Verified using v2 scheme (APK Signature Scheme v2): true",
+        "Verified using v3 scheme (APK Signature Scheme v3): true",
+        "Number of signers: 1",
+        `V3.0 Signer: certificate SHA-256 digest: ${cert}`,
+      ].join("\n"),
+    );
+    assert.deepEqual(info.certSigners, [1]);
+    assert.equal(info.certSha256, cert);
+    assert.equal(info.signerCount, 1);
+  });
   it("parses the apksigner certificate digest", () => {
     assert.equal(
       parseCertSha256(`Signer #1 certificate SHA-256 digest: ${"AB:".repeat(31)}AB`),
