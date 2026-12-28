@@ -40,9 +40,10 @@ describe("isSupabaseConfigError", () => {
       "The Supabase key configured for a public client is not a publishable (sb_publishable_…) or legacy anon key. Refusing to start; fix the Supabase environment configuration.",
       "A secret Supabase key (sb_secret_…) was configured for a public client. Use the publishable key in browser/mobile builds; secret keys are server-only.",
       "Supabase URL is not a valid URL. Check the Supabase environment configuration.",
-      'Supabase URL points at project "aaaaaaaaaaaaaaaaaaaa", expected "lprrpexfdfpfegyqnjny". Refusing to start against the wrong project; fix the Supabase environment configuration.',
+      'Supabase URL points at project "bbbbbbbbbbbbbbbbbbbb", expected "aaaaaaaaaaaaaaaaaaaa". Refusing to start against the wrong project; fix the Supabase environment configuration.',
       "Supabase URL points at a local host in a production build. Refusing to start; fix the Supabase environment configuration.",
       "Supabase URL must use https for the hosted project.",
+      "Missing expected Supabase project ref in the environment configuration (VITE_EXPECTED_SUPABASE_PROJECT_REF / SUPABASE_PROJECT_REF / EXPO_PUBLIC_EXPECTED_SUPABASE_PROJECT_REF). Refusing to start against an unverified project; set it in the deployment environment.",
     ]) {
       expect(isSupabaseConfigError(new Error(message)), message).toBe(true);
       expect(isSupabaseConfigError({ message }), message).toBe(true);

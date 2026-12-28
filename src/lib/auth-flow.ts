@@ -38,7 +38,7 @@ export function destinationFor(
  * backend or network error that merely mentions Supabase stays transient.
  */
 const SUPABASE_CONFIG_ERROR =
-  /Missing Supabase environment variable|not the anon key was configured for a public client|not a publishable \(sb_publishable_|secret Supabase key \(sb_secret_.*\) was configured for a public client|Supabase URL is not a valid URL|Supabase URL points at a local host in a production build|Supabase URL points at project|Supabase URL must use https for the hosted project/i;
+  /Missing Supabase environment variable|not the anon key was configured for a public client|not a publishable \(sb_publishable_|secret Supabase key \(sb_secret_.*\) was configured for a public client|Supabase URL is not a valid URL|Supabase URL points at a local host in a production build|Supabase URL points at project|Supabase URL must use https for the hosted project|Missing expected Supabase project ref/i;
 
 export function isSupabaseConfigError(error: unknown): boolean {
   const message =

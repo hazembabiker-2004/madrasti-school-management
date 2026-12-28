@@ -18,6 +18,10 @@ export { assertPublicSupabaseKey };
 // service-role or secret key must never be placed in EXPO_PUBLIC_* variables.
 const url = process.env.EXPO_PUBLIC_SUPABASE_URL ?? "";
 const publishableKey = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "";
+// Expected project ref from the build environment (EAS env / local
+// build shell), never committed. A release build with a hosted URL
+// but no expected ref fails closed in the guard below.
+const expectedProjectRef = process.env.EXPO_PUBLIC_EXPECTED_SUPABASE_PROJECT_REF ?? "";
 
 // Fail fast on any configured-but-wrong project (or a secret key in the
 // bundle): the placeholder client below exists only for the fully
@@ -29,7 +33,7 @@ function checkConfigured(): boolean {
   // Production builds refuse localhost outright (pentest5): a release
   // bundle must never send session traffic to a loopback listener.
   const production = typeof __DEV__ === "undefined" || !__DEV__;
-  assertSupabaseProject({ url, key: publishableKey, production });
+  assertSupabaseProject({ url, key: publishableKey, expectedProjectRef, production });
   return publishableKey.length > 10;
 }
 

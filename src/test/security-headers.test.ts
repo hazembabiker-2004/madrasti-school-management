@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { EXPECTED_PROJECT_REF } from "@/integrations/supabase/project-guard";
+// Fabricated expected ref, supplied the way deployment env supplies
+// it; the real ref is never committed.
+const EXPECTED = "aaaaaaaaaaaaaaaaaaaa";
+process.env["SUPABASE_PROJECT_REF"] = EXPECTED;
 import { parseCaptchaConfig } from "@/lib/captcha";
 import { contentSecurityPolicy, createCspNonce, withSecurityHeaders } from "@/lib/security-headers";
 
@@ -27,10 +30,23 @@ describe("security headers (phase 14)", () => {
     });
     // Pinned to the guarded project ref, never a supabase.co wildcard.
     expect(csp).toContain(
-      `connect-src 'self' https://${EXPECTED_PROJECT_REF}.supabase.co wss://${EXPECTED_PROJECT_REF}.supabase.co`,
+      `connect-src 'self' https://${EXPECTED}.supabase.co wss://${EXPECTED}.supabase.co`,
     );
-    expect(csp).toContain(`img-src 'self' data: blob: https://${EXPECTED_PROJECT_REF}.supabase.co`);
+    expect(csp).toContain(`img-src 'self' data: blob: https://${EXPECTED}.supabase.co`);
     expect(csp).not.toContain("*.supabase.co");
+    // Unconfigured environment: non-localhost policy fails closed,
+    // localhost development still renders without a hosted origin.
+    expect(() =>
+      contentSecurityPolicy(new URL("https://madrasti.example/"), {
+        captcha: { kind: "off" },
+        expectedProjectRef: null,
+      }),
+    ).toThrow(/Missing expected Supabase project ref/);
+    const local = contentSecurityPolicy(new URL("http://localhost:5173/"), {
+      captcha: { kind: "off" },
+      expectedProjectRef: null,
+    });
+    expect(local).not.toContain("supabase.co");
     expect(csp).toContain("style-src 'self' 'unsafe-inline';");
     expect(csp).toContain("font-src 'self';");
     expect(csp).not.toContain("fonts.googleapis.com");
@@ -39,6 +55,21 @@ describe("security headers (phase 14)", () => {
     expect(csp).toContain("frame-src 'none'");
     expect(csp).not.toContain("hcaptcha");
     expect(csp).not.toContain("cloudflare");
+  });
+
+  it("an empty SUPABASE_PROJECT_REF never shadows the configured fallback", () => {
+    const saved = process.env["SUPABASE_PROJECT_REF"];
+    process.env["SUPABASE_PROJECT_REF"] = "";
+    process.env["VITE_EXPECTED_SUPABASE_PROJECT_REF"] = EXPECTED;
+    try {
+      const csp = contentSecurityPolicy(new URL("https://madrasti.example/"), {
+        captcha: { kind: "off" },
+      });
+      expect(csp).toContain(`https://${EXPECTED}.supabase.co`);
+    } finally {
+      process.env["SUPABASE_PROJECT_REF"] = saved;
+      delete process.env["VITE_EXPECTED_SUPABASE_PROJECT_REF"];
+    }
   });
 
   it("production script-src is nonce-only: no unsafe-inline, no inline handlers", () => {

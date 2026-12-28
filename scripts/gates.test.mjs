@@ -25,7 +25,7 @@ import { classifyBuildOutput } from "./check-build.mjs";
 import {
   collectPages,
   confirmationToken,
-  EXPECTED_PROJECT_REF as QA_CLEANUP_PROJECT_REF,
+  resolveExpectedProjectRef,
   membershipDeviations,
   parseArgs,
   planCleanup,
@@ -2049,13 +2049,25 @@ describe("qa-cleanup guards", () => {
     assert.equal(plan.mode, "refused");
   });
 
-  it("keeps the pinned project ref in sync with project-guard.ts", () => {
-    const guard = readFileSync(
-      join(here, "..", "src", "integrations", "supabase", "project-guard.ts"),
-      "utf8",
+  it("commits no project ref; the expected ref comes from operator env", () => {
+    // Owner order 2026-12-28: the live ref must not appear in the
+    // tree. Both guards read it from the environment and fail closed.
+    for (const rel of [
+      ["..", "src", "integrations", "supabase", "project-guard.ts"],
+      ["..", "expo", "integrations", "supabase", "project-guard.ts"],
+      ["qa-cleanup.mjs"],
+      ["..", "supabase", "config.toml"],
+    ]) {
+      const body = readFileSync(join(here, ...rel), "utf8");
+      assert.doesNotMatch(body, /["'][a-z0-9]{20}["']/, rel.join("/"));
+    }
+    assert.equal(
+      resolveExpectedProjectRef({ SUPABASE_PROJECT_REF: "aaaaaaaaaaaaaaaaaaaa" }),
+      "aaaaaaaaaaaaaaaaaaaa",
     );
-    const ref = /EXPECTED_PROJECT_REF = "([a-z0-9]{20})"/.exec(guard)?.[1];
-    assert.equal(QA_CLEANUP_PROJECT_REF, ref);
+    assert.equal(resolveExpectedProjectRef({}), null);
+    assert.equal(resolveExpectedProjectRef({ SUPABASE_PROJECT_REF: "nope" }), null);
+    assert.equal(resolveExpectedProjectRef(undefined), null);
   });
 
   it("reads the service credential only from the operator environment", () => {
@@ -2168,17 +2180,21 @@ describe("qa-cleanup guards", () => {
   });
 
   it("pins the destination: bare https origin, no non-default port", () => {
-    const pinned = `https://${QA_CLEANUP_PROJECT_REF}.supabase.co`;
-    assert.equal(validateDestination(pinned), null);
-    assert.equal(validateDestination(`${pinned}:443`), null);
-    assert.match(validateDestination(`${pinned}:8443`), /bare https origin/);
-    assert.match(validateDestination(`http://${QA_CLEANUP_PROJECT_REF}.supabase.co`), /bare https/);
-    assert.match(validateDestination(`${pinned}/rest/v1`), /bare https origin/);
+    // Fabricated expected ref, as the operator env would supply it.
+    const expected = "aaaaaaaaaaaaaaaaaaaa";
+    const pinned = `https://${expected}.supabase.co`;
+    assert.equal(validateDestination(pinned, expected), null);
+    assert.equal(validateDestination(`${pinned}:443`, expected), null);
+    assert.match(validateDestination(`${pinned}:8443`, expected), /bare https origin/);
+    assert.match(validateDestination(`http://${expected}.supabase.co`, expected), /bare https/);
+    assert.match(validateDestination(`${pinned}/rest/v1`, expected), /bare https origin/);
     assert.match(
-      validateDestination("https://aaaaaaaaaaaaaaaaaaaa.supabase.co"),
-      /does not point at the pinned/,
+      validateDestination("https://bbbbbbbbbbbbbbbbbbbb.supabase.co", expected),
+      /does not point at the expected/,
     );
-    assert.match(validateDestination("not a url"), /not a valid URL/);
+    // Missing expected ref fails closed before any destination trust.
+    assert.match(validateDestination(pinned, undefined), /SUPABASE_PROJECT_REF must be set/);
+    assert.match(validateDestination("not a url", expected), /not a valid URL/);
   });
 
   it("refuses redirects and re-verifies containment before the cascade", () => {
@@ -2295,7 +2311,7 @@ describe("qa-seed contract", () => {
       [(m) => (m.organizations[1].branches[0].name = "Branch"), /branches\[0\]\.name/],
       [(m) => (m.organizations[0].dataMarker = "QA300-B"), /dataMarker must be QA300-A/],
       [
-        (m) => (m.authUsers[0].email = "qa300-owner-a@gmail.com"),
+        (m) => (m.authUsers[0].email = "owner@example.com"),
         /email must be qa300-owner-a@example\.invalid/,
       ],
       [(m) => (m.seedKey = "SEED-1"), /seedKey must look like QA300-SEED-001/],

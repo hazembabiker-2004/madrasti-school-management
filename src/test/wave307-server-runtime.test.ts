@@ -101,7 +101,6 @@ vi.mock("@tanstack/react-router", () => ({
 
 vi.mock("@/routeTree.gen", () => ({ routeTree: { id: "root-route" } }));
 
-import { EXPECTED_PROJECT_REF } from "@/integrations/supabase/project-guard";
 import { ApiAuthError, authenticateApiRequest } from "@/lib/api-auth.server";
 import {
   API_CONTRACT,
@@ -121,13 +120,16 @@ import { getRouter } from "@/router";
 import server from "@/server";
 import { startInstance } from "@/start";
 
-const GOOD_URL = `https://${EXPECTED_PROJECT_REF}.supabase.co`;
+// Fabricated ref; the real expected ref lives in deployment env.
+const EXPECTED = "aaaaaaaaaaaaaaaaaaaa";
+const GOOD_URL = `https://${EXPECTED}.supabase.co`;
 const PUBLISHABLE = "sb_publishable_example";
 const TOKEN = "header.payload.signature";
 
 function stubServerEnv() {
   vi.stubEnv("SUPABASE_URL", GOOD_URL);
   vi.stubEnv("SUPABASE_PUBLISHABLE_KEY", PUBLISHABLE);
+  vi.stubEnv("SUPABASE_PROJECT_REF", EXPECTED);
 }
 
 function request(path: string, init: RequestInit = {}): Request {

@@ -287,7 +287,14 @@ function createApiDatabaseClient(
     throw new Error(
       "Missing SUPABASE_URL or SUPABASE_PUBLISHABLE_KEY. Set them in the server environment configuration.",
     );
-  assertSupabaseProject({ url, key });
+  assertSupabaseProject({
+    url,
+    key,
+    expectedProjectRef:
+      process.env["SUPABASE_PROJECT_REF"]?.trim() ||
+      process.env["VITE_EXPECTED_SUPABASE_PROJECT_REF"],
+    production: process.env["NODE_ENV"] === "production",
+  });
   return createClient<Database>(url, key, {
     global: {
       fetch: createSupabaseFetch(key, getAccessToken),

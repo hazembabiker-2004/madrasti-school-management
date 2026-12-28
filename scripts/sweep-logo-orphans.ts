@@ -9,6 +9,10 @@
 // is stored here: SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY come from the
 // operator's environment at run time only.
 //
+// Requires SUPABASE_PROJECT_REF (expected project ref) in the
+// operator environment too; it is never committed or derived from
+// the URL.
+//
 // Usage:
 //   bun scripts/sweep-logo-orphans.ts            # dry-run report (default)
 //   bun scripts/sweep-logo-orphans.ts --apply    # delete planned orphans
@@ -26,7 +30,7 @@
 
 import {
   assertSupabaseProject,
-  EXPECTED_PROJECT_REF,
+  normalizeExpectedProjectRef,
   projectRefFromUrl,
 } from "../src/integrations/supabase/project-guard";
 import { planLogoOrphanSweep, type LogoObjectEntry } from "../src/lib/phase5";
@@ -62,8 +66,11 @@ if (unknown.length > 0) fail(`unknown argument(s): ${unknown.join(", ")}`);
 
 const baseUrl = process.env["SUPABASE_URL"]?.replace(/\/+$/, "");
 const serviceKey = process.env["SUPABASE_SERVICE_ROLE_KEY"];
-if (!baseUrl || !serviceKey) {
-  fail("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set in the operator environment");
+const expectedProjectRef = normalizeExpectedProjectRef(process.env["SUPABASE_PROJECT_REF"]);
+if (!baseUrl || !serviceKey || !expectedProjectRef) {
+  fail(
+    "SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY and SUPABASE_PROJECT_REF must be set in the operator environment",
+  );
 }
 // Destination guard (V-03): the service-role key goes only to the
 // pinned project over HTTPS, at the bare origin -- no other host,
@@ -81,10 +88,16 @@ try {
   ) {
     fail("SUPABASE_URL must be the bare https origin of the Madrasti project");
   }
-  if (projectRefFromUrl(baseUrl) !== EXPECTED_PROJECT_REF) {
-    fail("SUPABASE_URL does not point at the pinned Madrasti project");
+  if (projectRefFromUrl(baseUrl) !== expectedProjectRef) {
+    fail("SUPABASE_URL does not point at the expected Madrasti project");
   }
-  assertSupabaseProject({ url: baseUrl, key: serviceKey, allowSecretKey: true });
+  assertSupabaseProject({
+    url: baseUrl,
+    key: serviceKey,
+    expectedProjectRef,
+    allowSecretKey: true,
+    production: true,
+  });
 } catch (error) {
   fail(error instanceof Error ? error.message : "SUPABASE_URL is not a valid URL");
 }

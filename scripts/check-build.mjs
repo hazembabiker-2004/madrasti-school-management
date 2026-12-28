@@ -207,6 +207,12 @@ export function sanitizedBuildEnv(env = process.env) {
   for (const key of BUILD_ENV_ALLOWLIST) if (env[key] !== undefined) clean[key] = env[key];
   for (const [key, value] of Object.entries(env))
     if (key.startsWith("VITE_") && value !== undefined) clean[key] = value;
+  // Compile gate only: production builds fail closed without an
+  // expected project ref, so supply a fabricated one when the
+  // operator environment has none. A real deployment build still
+  // requires the real value from its own environment.
+  if (!clean.VITE_EXPECTED_SUPABASE_PROJECT_REF?.trim())
+    clean.VITE_EXPECTED_SUPABASE_PROJECT_REF = "aaaaaaaaaaaaaaaaaaaa";
   clean.NODE_ENV = "production";
   clean.MADRASTI_BUILD_TIMINGS = "1";
   return clean;

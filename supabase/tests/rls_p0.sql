@@ -153,7 +153,7 @@ begin
   insert into public.students (organization_id, person_id, branch_id, status)
     values (org, per_ta, br_a, 'enrolled') returning id into stu_a;
   insert into public.persons (organization_id, full_name, phone)
-    values (org, 'ولي أ', '0911111111') returning id into per_ta;
+    values (org, 'ولي أ', '0900000005') returning id into per_ta;
   insert into public.guardians (organization_id, person_id, address, occupation)
     values (org, per_ta, 'عنوان أ السري', 'مهنة أ') returning id into g_a;
   insert into public.student_guardians
@@ -164,14 +164,14 @@ begin
   insert into public.students (organization_id, person_id, branch_id, status)
     values (org, per_tb, br_b, 'enrolled') returning id into stu_b;
   insert into public.persons (organization_id, full_name, phone)
-    values (org, 'ولي ب', '0922222222') returning id into per_tb;
+    values (org, 'ولي ب', '0900000006') returning id into per_tb;
   insert into public.guardians (organization_id, person_id, address, occupation)
     values (org, per_tb, 'عنوان ب', 'مهنة ب') returning id into g_b;
   insert into public.student_guardians
     (organization_id, student_id, guardian_id, relationship, is_primary, can_pickup)
     values (org, stu_b, g_b, 'mother', true, true);
   insert into public.persons (organization_id, full_name, phone)
-    values (org, 'ولي يتيم', '0933333333') returning id into per_tb;
+    values (org, 'ولي يتيم', '0900000007') returning id into per_tb;
   insert into public.guardians (organization_id, person_id, address)
     values (org, per_tb, 'عنوان يتيم') returning id into g_orphan;
 

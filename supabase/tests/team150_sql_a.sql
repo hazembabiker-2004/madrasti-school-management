@@ -457,7 +457,7 @@ begin
   if meta <> '{}'::jsonb then
     raise exception 'T4141 phone split over array items survived: %', meta;
   end if; passed := passed + 1;
-  meta := public.sanitize_metadata('{"code":"0912345678"}'::jsonb);
+  meta := public.sanitize_metadata('{"code":"0900000001"}'::jsonb);
   if meta ->> 'code' <> '[redacted]' then
     raise exception 'T4142 phone under exempt code key survived: %', meta;
   end if; passed := passed + 1;
@@ -486,7 +486,7 @@ begin
     raise exception 'T4147 phone split over changed items survived: %', meta;
   end if; passed := passed + 1;
   if public.sanitize_metadata('["0912","345678"]'::jsonb) <> '{}'::jsonb
-     or public.sanitize_metadata('"0912345678"'::jsonb) <> '{}'::jsonb
+     or public.sanitize_metadata('"0900000001"'::jsonb) <> '{}'::jsonb
      or public.sanitize_metadata('912345678'::jsonb) <> '{}'::jsonb then
     raise exception 'T4148 non-object metadata root survived';
   end if; passed := passed + 1;
@@ -513,9 +513,9 @@ begin
     raise exception 'T4149 legitimate audit metadata over-redacted: %', meta;
   end if; passed := passed + 1;
   meta := public.sanitize_metadata(
-    '{"status":{"x":"0912"},"code":912345678,"0912345678":"x"}'::jsonb);
+    '{"status":{"x":"0912"},"code":912345678,"0900000001":"x"}'::jsonb);
   if meta ->> 'status' <> '[redacted]' or meta ->> 'code' <> '[redacted]'
-     or meta ? '0912345678' then
+     or meta ? '0900000001' then
     raise exception 'T4150 nested/numeric/key-name PII survived: %', meta;
   end if; passed := passed + 1;
 

@@ -56,8 +56,8 @@ describe("supabase Auth config hardening", () => {
     expect(Number(value(auth, "jwt_expiry"))).toBeLessThanOrEqual(3600);
   });
 
-  it("targets the real project and keeps redirects explicit", () => {
-    expect(value(config, "project_id")).toBe('"lprrpexfdfpfegyqnjny"');
+  it("keeps a generic local project_id and explicit redirects", () => {
+    expect(value(config, "project_id")).toBe('"madrasti"');
     const redirects = value(auth, "additional_redirect_urls");
     expect(redirects).not.toContain("*");
     expect(redirects).not.toContain("localhost");

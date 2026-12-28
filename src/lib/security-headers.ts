@@ -27,11 +27,15 @@
  *   chart style tag emit inline CSS with no nonce plumbing yet. The
  *   policy still blocks foreign style origins beyond Google Fonts and
  *   the configured Captcha provider.
- * - Supabase is pinned to the one project ref the client guard already
- *   enforces (EXPECTED_PROJECT_REF, a public identifier), not a
+ * - Supabase is pinned to the one project ref the client guard
+ *   enforces, supplied by the deployment environment
+ *   (SUPABASE_PROJECT_REF on the server, or the build-time
+ *   VITE_EXPECTED_SUPABASE_PROJECT_REF), never committed and never a
  *   wildcard: `https://<ref>.supabase.co` (REST/Auth/Storage,
  *   including signed logo URLs in img-src) and the matching `wss://`
- *   origin (Realtime).
+ *   origin (Realtime). A non-localhost response with no expected ref
+ *   configured fails closed instead of emitting a policy that either
+ *   widens to a wildcard or silently breaks every Supabase call.
  * - Captcha origins appear only when the build actually configures a
  *   provider (src/lib/captcha.ts owns the per-provider map); with
  *   Captcha off, `frame-src 'none'` and no provider origin is admitted.
@@ -44,11 +48,28 @@
  *   production hostnames never do.
  */
 
-import { EXPECTED_PROJECT_REF } from "@/integrations/supabase/project-guard";
+import { normalizeExpectedProjectRef } from "@/integrations/supabase/project-guard";
 import { captchaCspSources, webCaptchaState, type CaptchaState } from "@/lib/captcha";
 
-const SUPABASE_HTTPS = `https://${EXPECTED_PROJECT_REF}.supabase.co`;
-const SUPABASE_WSS = `wss://${EXPECTED_PROJECT_REF}.supabase.co`;
+/**
+ * Expected Supabase project ref from the deployment environment.
+ * Read at call time (not module load) so server runtime env and test
+ * overrides both apply. Returns null when unconfigured/malformed.
+ */
+function expectedProjectRefFromEnv(): string | null {
+  // First non-empty value wins: an empty string in one variable must
+  // never shadow a configured fallback and take the whole site down.
+  const candidates = [
+    typeof process !== "undefined" ? process.env["SUPABASE_PROJECT_REF"] : undefined,
+    typeof process !== "undefined" ? process.env["VITE_EXPECTED_SUPABASE_PROJECT_REF"] : undefined,
+    import.meta.env["VITE_EXPECTED_SUPABASE_PROJECT_REF"] as string | undefined,
+  ];
+  for (const candidate of candidates) {
+    const normalized = normalizeExpectedProjectRef(candidate);
+    if (normalized) return normalized;
+  }
+  return null;
+}
 
 function isLocalhost(hostname: string): boolean {
   return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
@@ -68,12 +89,33 @@ const NONCE_SHAPE = /^[A-Za-z0-9_-]{16,64}$/;
 export type SecurityHeaderOptions = {
   /** Per-request nonce minted by src/server.ts; invalid shapes are dropped. */
   nonce?: string;
+  /**
+   * Expected Supabase project ref override for tests; defaults to the
+   * deployment environment. Pass null to simulate an unconfigured
+   * environment (non-localhost policies then fail closed).
+   */
+  expectedProjectRef?: string | null;
   /** Captcha state override for tests; defaults to the build configuration. */
   captcha?: CaptchaState;
 };
 
 export function contentSecurityPolicy(url: URL, options: SecurityHeaderOptions = {}): string {
   const dev = isLocalhost(url.hostname);
+  const expectedRef =
+    options.expectedProjectRef === undefined
+      ? expectedProjectRefFromEnv()
+      : normalizeExpectedProjectRef(options.expectedProjectRef);
+  if (!expectedRef && !dev) {
+    throw new Error(
+      "Missing expected Supabase project ref in the environment configuration " +
+        "(SUPABASE_PROJECT_REF / VITE_EXPECTED_SUPABASE_PROJECT_REF). " +
+        "Refusing to emit a Content-Security-Policy for an unverified project.",
+    );
+  }
+  // Localhost development without a configured ref talks to the local
+  // stack (already allowed below); no hosted origin is admitted.
+  const supabaseHttps = expectedRef ? [`https://${expectedRef}.supabase.co`] : [];
+  const supabaseWss = expectedRef ? [`wss://${expectedRef}.supabase.co`] : [];
   const captcha = captchaCspSources(options.captcha ?? webCaptchaState());
   const nonce = options.nonce && NONCE_SHAPE.test(options.nonce) ? options.nonce : null;
   const directives: Record<string, string[]> = {
@@ -85,18 +127,18 @@ export function contentSecurityPolicy(url: URL, options: SecurityHeaderOptions =
     "style-src": ["'self'", "'unsafe-inline'", ...captcha.style],
     "font-src": ["'self'"],
     "img-src": dev
-      ? ["'self'", "data:", "blob:", SUPABASE_HTTPS, "http://localhost:*"]
-      : ["'self'", "data:", "blob:", SUPABASE_HTTPS],
+      ? ["'self'", "data:", "blob:", ...supabaseHttps, "http://localhost:*"]
+      : ["'self'", "data:", "blob:", ...supabaseHttps],
     "connect-src": dev
       ? [
           "'self'",
-          SUPABASE_HTTPS,
-          SUPABASE_WSS,
+          ...supabaseHttps,
+          ...supabaseWss,
           "ws://localhost:*",
           "http://localhost:*",
           ...captcha.connect,
         ]
-      : ["'self'", SUPABASE_HTTPS, SUPABASE_WSS, ...captcha.connect],
+      : ["'self'", ...supabaseHttps, ...supabaseWss, ...captcha.connect],
     "frame-src": captcha.frame.length > 0 ? captcha.frame : ["'none'"],
     "worker-src": ["'self'"],
     "manifest-src": ["'self'"],

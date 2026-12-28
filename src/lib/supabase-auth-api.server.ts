@@ -17,7 +17,14 @@ export async function authenticateApiRequest(request: Request, allowAnonymous = 
     const url = process.env["SUPABASE_URL"];
     const key = process.env["SUPABASE_PUBLISHABLE_KEY"];
     if (!url || !key) throw new Error("Missing SUPABASE_URL or SUPABASE_PUBLISHABLE_KEY");
-    assertSupabaseProject({ url, key });
+    assertSupabaseProject({
+      url,
+      key,
+      expectedProjectRef:
+        process.env["SUPABASE_PROJECT_REF"]?.trim() ||
+        process.env["VITE_EXPECTED_SUPABASE_PROJECT_REF"],
+      production: process.env["NODE_ENV"] === "production",
+    });
     const supabase = createClient(url, key, {
       global: { headers: { Authorization: `Bearer ${token}` } },
       auth: { storage: undefined, persistSession: false, autoRefreshToken: false },

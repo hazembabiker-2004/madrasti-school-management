@@ -1,18 +1,20 @@
 import { describe, expect, it } from "vitest";
 import {
-  EXPECTED_PROJECT_REF,
   assertSupabaseProject,
+  normalizeExpectedProjectRef,
   projectRefFromUrl,
   resolveServerSupabaseUrl,
 } from "@/integrations/supabase/project-guard";
 
-const goodUrl = `https://${EXPECTED_PROJECT_REF}.supabase.co`;
+// Fabricated refs only; the real expected ref lives in deployment env.
+const EXPECTED = "aaaaaaaaaaaaaaaaaaaa";
+const goodUrl = `https://${EXPECTED}.supabase.co`;
 const publishable = "sb_publishable_example";
 
 describe("projectRefFromUrl", () => {
   it("extracts the ref from a hosted Supabase URL", () => {
-    expect(projectRefFromUrl(goodUrl)).toBe(EXPECTED_PROJECT_REF);
-    expect(projectRefFromUrl(`${goodUrl}/rest/v1/`)).toBe(EXPECTED_PROJECT_REF);
+    expect(projectRefFromUrl(goodUrl)).toBe(EXPECTED);
+    expect(projectRefFromUrl(`${goodUrl}/rest/v1/`)).toBe(EXPECTED);
   });
 
   it("returns null for local or malformed URLs", () => {
@@ -24,26 +26,44 @@ describe("projectRefFromUrl", () => {
 
 describe("assertSupabaseProject", () => {
   it("accepts the expected project with a publishable key", () => {
-    expect(() => assertSupabaseProject({ url: goodUrl, key: publishable })).not.toThrow();
+    expect(() =>
+      assertSupabaseProject({ url: goodUrl, key: publishable, expectedProjectRef: EXPECTED }),
+    ).not.toThrow();
   });
 
   it("rejects any other hosted project ref", () => {
-    const wrong = "https://aaaaaaaaaaaaaaaaaaaa.supabase.co";
-    expect(() => assertSupabaseProject({ url: wrong, key: publishable })).toThrow(/wrong project/);
+    const wrong = "https://bbbbbbbbbbbbbbbbbbbb.supabase.co";
+    expect(() =>
+      assertSupabaseProject({ url: wrong, key: publishable, expectedProjectRef: EXPECTED }),
+    ).toThrow(/wrong project/);
   });
 
   it("rejects a secret key in a public client", () => {
-    expect(() => assertSupabaseProject({ url: goodUrl, key: "sb_secret_example" })).toThrow(
-      /secret/,
-    );
+    expect(() =>
+      assertSupabaseProject({
+        url: goodUrl,
+        key: "sb_secret_example",
+        expectedProjectRef: EXPECTED,
+      }),
+    ).toThrow(/secret/);
   });
 
   it("accepts a secret key only for the server client, and rejects publishable there", () => {
     expect(() =>
-      assertSupabaseProject({ url: goodUrl, key: "sb_secret_example", allowSecretKey: true }),
+      assertSupabaseProject({
+        url: goodUrl,
+        key: "sb_secret_example",
+        expectedProjectRef: EXPECTED,
+        allowSecretKey: true,
+      }),
     ).not.toThrow();
     expect(() =>
-      assertSupabaseProject({ url: goodUrl, key: publishable, allowSecretKey: true }),
+      assertSupabaseProject({
+        url: goodUrl,
+        key: publishable,
+        expectedProjectRef: EXPECTED,
+        allowSecretKey: true,
+      }),
     ).toThrow(/publishable/);
   });
 
@@ -54,19 +74,58 @@ describe("assertSupabaseProject", () => {
     expect(() =>
       assertSupabaseProject({ url: "http://localhost:54321", key: publishable }),
     ).not.toThrow();
-    expect(() => assertSupabaseProject({ url: "https://example.com", key: publishable })).toThrow(
-      /wrong project/,
-    );
+    expect(() =>
+      assertSupabaseProject({
+        url: "https://example.com",
+        key: publishable,
+        expectedProjectRef: EXPECTED,
+      }),
+    ).toThrow(/wrong project/);
     expect(() => assertSupabaseProject({ url: "not a url", key: publishable })).toThrow(
       /not a valid URL/,
     );
   });
 
+  it("fails closed for a hosted URL when the expected ref is missing or malformed", () => {
+    for (const expectedProjectRef of [undefined, null, "", "not-a-ref", "AAAA"]) {
+      expect(
+        () => assertSupabaseProject({ url: goodUrl, key: publishable, expectedProjectRef }),
+        String(expectedProjectRef),
+      ).toThrow(/Missing expected Supabase project ref/);
+      expect(
+        () =>
+          assertSupabaseProject({
+            url: goodUrl,
+            key: publishable,
+            expectedProjectRef,
+            production: true,
+          }),
+        String(expectedProjectRef),
+      ).toThrow(/Missing expected Supabase project ref/);
+    }
+    // Localhost development stays allowed without an expected ref.
+    expect(() =>
+      assertSupabaseProject({ url: "http://localhost:54321", key: publishable }),
+    ).not.toThrow();
+    // …but never in production.
+    expect(() =>
+      assertSupabaseProject({ url: "http://localhost:54321", key: publishable, production: true }),
+    ).toThrow(/local host in a production build/);
+  });
+
+  it("normalizes only well-shaped expected refs", () => {
+    expect(normalizeExpectedProjectRef(` ${EXPECTED.toUpperCase()} `)).toBe(EXPECTED);
+    expect(normalizeExpectedProjectRef("")).toBeNull();
+    expect(normalizeExpectedProjectRef(undefined)).toBeNull();
+    expect(normalizeExpectedProjectRef("short")).toBeNull();
+  });
+
   it("requires https for the hosted project", () => {
     expect(() =>
       assertSupabaseProject({
-        url: `http://${EXPECTED_PROJECT_REF}.supabase.co`,
+        url: `http://${EXPECTED}.supabase.co`,
         key: publishable,
+        expectedProjectRef: EXPECTED,
       }),
     ).toThrow(/https/);
   });
@@ -76,10 +135,11 @@ describe("resolveServerSupabaseUrl (SSR SUPABASE_URL guard, SUPA-G4-02)", () => 
   const env = (url: string, key = publishable) => ({
     SUPABASE_URL: url,
     SUPABASE_PUBLISHABLE_KEY: key,
+    SUPABASE_PROJECT_REF: EXPECTED,
   });
 
   it("rejects a wrong-project server URL instead of rewriting fetches to it", () => {
-    const wrong = "https://aaaaaaaaaaaaaaaaaaaa.supabase.co";
+    const wrong = "https://bbbbbbbbbbbbbbbbbbbb.supabase.co";
     expect(() => resolveServerSupabaseUrl(goodUrl, publishable, env(wrong), true)).toThrow(
       /wrong project/,
     );
@@ -104,7 +164,7 @@ describe("resolveServerSupabaseUrl (SSR SUPABASE_URL guard, SUPA-G4-02)", () => 
   });
 
   it("does not rewrite in the browser, when unset, identical, or key-mismatched", () => {
-    const wrong = "https://aaaaaaaaaaaaaaaaaaaa.supabase.co";
+    const wrong = "https://bbbbbbbbbbbbbbbbbbbb.supabase.co";
     expect(resolveServerSupabaseUrl(goodUrl, publishable, env(wrong), false)).toBeUndefined();
     expect(resolveServerSupabaseUrl(goodUrl, publishable, undefined, true)).toBeUndefined();
     expect(resolveServerSupabaseUrl(goodUrl, publishable, {}, true)).toBeUndefined();
