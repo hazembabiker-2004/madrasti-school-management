@@ -82,7 +82,7 @@ export function FamilyStudentDetail({
   const bigButton = StyleSheet.create({
     button: {
       minHeight: Math.max(72, effective.touchMin + 16),
-      borderRadius: 8,
+      borderRadius: 999,
       borderWidth: 1,
       borderColor: colors.border,
       backgroundColor: colors.card,

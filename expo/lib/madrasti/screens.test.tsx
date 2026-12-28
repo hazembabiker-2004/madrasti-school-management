@@ -90,12 +90,6 @@ mock.module("expo-router", () => {
 });
 mock.module("expo-font", () => ({ useFonts: () => [true, null] }));
 mock.module("expo-status-bar", () => ({ StatusBar: () => null }));
-mock.module("@expo-google-fonts/noto-sans-arabic/400Regular", () => ({
-  NotoSansArabic_400Regular: 400,
-}));
-mock.module("@expo-google-fonts/noto-sans-arabic/700Bold", () => ({
-  NotoSansArabic_700Bold: 700,
-}));
 mock.module("@/components/ui/Text", () => ({ Text: span }));
 // motion.ts pulls gesture-handler/reanimated native code; the layout only
 // needs the sync component mounted, which the architecture test pins.

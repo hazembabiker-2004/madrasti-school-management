@@ -3,13 +3,17 @@ import { Text, View } from "react-native";
 
 import { DaftarHelp } from "@/components/madrasti/daftar-help";
 import {
+  AvatarInitials,
   Btn,
   Card,
   Chip,
   Field,
+  KpiCard,
   rtl,
   Screen,
+  SectionTitle,
   StateView,
+  StatusChip,
   useMadrastiColors,
   useMadrastiStyles,
 } from "@/components/madrasti/ui";
@@ -307,7 +311,24 @@ export default function AttendanceScreen() {
   ).map((result) => result.item);
 
   return (
-    <Screen locale={locale} title={t(locale, "attendance")}>
+    <Screen
+      locale={locale}
+      title={t(locale, "attendance")}
+      footer={
+        editable && sessionId && registerSectionId === sectionId ? (
+          <Btn
+            label={t(locale, "closeDay")}
+            live
+            busy={busy}
+            busyLabel={t(locale, "actionWorking")}
+            successLabel={t(locale, "registerClosed")}
+            errorLabel={t(locale, "actionFailed")}
+            onPress={() => save(true)}
+            disabled={busy || !canCloseRegister(marks)}
+          />
+        ) : undefined
+      }
+    >
       <DaftarHelp
         screen="attendance"
         locale={locale}
@@ -315,9 +336,7 @@ export default function AttendanceScreen() {
         error={Boolean(sections.error)}
       />
       <Card>
-        <Text style={[styles.strong, dir.align]}>
-          {t(locale, "section")} · {t(locale, "date")} {date}
-        </Text>
+        <SectionTitle>{`${t(locale, "section")} · ${t(locale, "date")} ${date}`}</SectionTitle>
         {sections.loading && !sections.data ? (
           <StateView
             locale={locale}
@@ -369,6 +388,26 @@ export default function AttendanceScreen() {
               ? ` · ${t(locale, "attendancePercent")} ${formatNumber(totals.percent, locale)}%`
               : ""}
           </Text>
+          <View style={[dir.row, { gap: 10 }]}>
+            <KpiCard
+              label={t(locale, "present")}
+              value={formatNumber(totals.present, locale)}
+              tone="green"
+              icon="check"
+            />
+            <KpiCard
+              label={t(locale, "absent")}
+              value={formatNumber(totals.absent, locale)}
+              tone="rose"
+              icon="clock"
+            />
+            <KpiCard
+              label={t(locale, "late")}
+              value={formatNumber(totals.late, locale)}
+              tone="amber"
+              icon="clock"
+            />
+          </View>
           {marks.length === 0 ? <StateView locale={locale} kind="empty" /> : null}
           {marks.length > 8 || studentQuery ? (
             <Field
@@ -382,10 +421,38 @@ export default function AttendanceScreen() {
             <StateView locale={locale} kind="empty" />
           ) : null}
           {visibleMarks.map(({ mark, index }) => (
-            <View key={mark.studentId} style={{ gap: 8 }}>
-              <Text style={[styles.strong, dir.align]}>
-                {stripBidiControls(names.get(mark.studentId) ?? mark.studentId.slice(0, 8))}
-              </Text>
+            <View
+              key={mark.studentId}
+              style={{
+                gap: 8,
+                borderTopWidth: 1,
+                borderTopColor: colors.line,
+                paddingTop: 10,
+              }}
+            >
+              <View style={[dir.row, { alignItems: "center", gap: 10 }]}>
+                <AvatarInitials name={names.get(mark.studentId) ?? mark.studentId.slice(0, 8)} />
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={[styles.strong, dir.align]}>
+                    {stripBidiControls(names.get(mark.studentId) ?? mark.studentId.slice(0, 8))}
+                  </Text>
+                  <Text style={[styles.muted, dir.align]}>{formatNumber(index + 1, locale)}</Text>
+                </View>
+                {mark.status ? (
+                  <StatusChip
+                    label={t(locale, mark.status)}
+                    tone={
+                      mark.status === "present"
+                        ? "green"
+                        : mark.status === "absent"
+                          ? "rose"
+                          : mark.status === "late"
+                            ? "amber"
+                            : "sand"
+                    }
+                  />
+                ) : null}
+              </View>
               <View style={[dir.row, styles.rowWrap]}>
                 {ATTENDANCE_STATUSES.map((status) => (
                   <Chip
@@ -429,6 +496,7 @@ export default function AttendanceScreen() {
             <>
               <Btn
                 label={t(locale, "save")}
+                tone="ghost"
                 live
                 busy={busy}
                 busyLabel={t(locale, "actionWorking")}
@@ -436,17 +504,6 @@ export default function AttendanceScreen() {
                 errorLabel={t(locale, "actionFailed")}
                 onPress={() => save(false)}
                 disabled={busy}
-              />
-              <Btn
-                label={t(locale, "closeDay")}
-                tone="ghost"
-                live
-                busy={busy}
-                busyLabel={t(locale, "actionWorking")}
-                successLabel={t(locale, "registerClosed")}
-                errorLabel={t(locale, "actionFailed")}
-                onPress={() => save(true)}
-                disabled={busy || !canCloseRegister(marks)}
               />
             </>
           ) : null}

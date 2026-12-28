@@ -5,12 +5,14 @@ import { Pressable, Text, View } from "react-native";
 import { DaftarHelp } from "@/components/madrasti/daftar-help";
 import { FamilyStudentDetail } from "@/components/madrasti/family-detail";
 import {
+  AvatarInitials,
   Btn,
   Card,
   fontFamily,
   rtl,
   Screen,
   StateView,
+  StatusChip,
   useMadrastiColors,
   useMadrastiStyles,
 } from "@/components/madrasti/ui";
@@ -278,35 +280,55 @@ export default function MyPageScreen() {
         }
         style={({ pressed }) => ({
           minHeight: Math.max(96, effective.touchMin + 40),
-          borderRadius: 10,
+          borderRadius: 18,
           borderWidth: 1,
-          borderColor: colors.border,
+          borderColor: colors.borderGreen,
           backgroundColor: colors.card,
           padding: 18,
           gap: 6,
           justifyContent: "center",
           opacity: pressed ? 0.82 : 1,
           ...(dir.marginEdge === "right"
-            ? { borderRightWidth: 3, borderRightColor: colors.margin }
-            : { borderLeftWidth: 3, borderLeftColor: colors.margin }),
+            ? { borderRightWidth: 1, borderRightColor: colors.borderGreen }
+            : { borderLeftWidth: 1, borderLeftColor: colors.borderGreen }),
         })}
       >
-        <Text
-          style={{
-            fontSize: scaledFontSize(24, effective),
-            lineHeight: scaledLineHeight(24, effective),
-            fontWeight: "800",
-            fontFamily: fontFamily.bold,
-            color: colors.ink,
-            ...dir.align,
-          }}
-        >
-          {name}
-        </Text>
-        {subline ? <Text style={[styles.muted, dir.align]}>{subline}</Text> : null}
-        {todayStatus ? (
-          <Text style={[styles.strong, dir.align]}>{t(locale, TODAY_LABELS[todayStatus])}</Text>
-        ) : null}
+        <View style={[dir.row, { alignItems: "center", gap: 14 }]}>
+          <AvatarInitials name={name} size={64} />
+          <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
+            <Text
+              style={{
+                fontSize: scaledFontSize(24, effective),
+                lineHeight: scaledLineHeight(24, effective),
+                fontWeight: "800",
+                fontFamily: fontFamily.display,
+                color: colors.inkNavy,
+                ...dir.align,
+              }}
+            >
+              {name}
+            </Text>
+            {subline ? <StatusChip label={subline} tone="blue" icon="book" /> : null}
+            {todayStatus ? (
+              <StatusChip
+                label={t(locale, TODAY_LABELS[todayStatus])}
+                tone={
+                  todayStatus === "present"
+                    ? "green"
+                    : todayStatus === "absent"
+                      ? "rose"
+                      : todayStatus === "late"
+                        ? "amber"
+                        : "sand"
+                }
+                icon="check"
+              />
+            ) : null}
+          </View>
+          <Text style={[styles.strong, { color: colors.primary }]}>
+            {dir.marginEdge === "right" ? "‹" : "›"}
+          </Text>
+        </View>
       </Pressable>
     );
   }

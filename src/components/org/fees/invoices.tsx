@@ -171,7 +171,14 @@ export function InvoicesTab({
                   </TableCell>
                   <TableCell>{invoice.due_date ?? "—"}</TableCell>
                   <TableCell>
-                    <Badge variant={statusVariant(display)}>
+                    <Badge
+                      variant={statusVariant(display)}
+                      className={
+                        display === "paid" || display === "overdue"
+                          ? "-rotate-6 border-[1.5px] border-dashed border-current bg-card"
+                          : undefined
+                      }
+                    >
                       {t(`finance.invoiceStatus.${display}`)}
                     </Badge>
                   </TableCell>

@@ -38,6 +38,13 @@ export const en = {
     actionSuccess: "Done",
     actionError: "Could not complete — try again",
     receivedBy: "Received by",
+    daftarHello: "Welcome!",
+    daftarName: "Daftar",
+    preparingData: "Preparing your data...",
+    stageSchoolData: "School data",
+    stageHome: "Home page",
+    sudanStamp: "Madrasti — Sudan",
+    madeInSudan: "Made in Sudan",
   },
   downloadSheet: {
     receiving: "Daftar is receiving the pages of {{name}}, sheet by sheet…",
@@ -301,6 +308,21 @@ export const en = {
     feesSettled: "Nothing outstanding; every invoice is settled.",
     noInvoicesYet: "No invoices issued yet.",
     nextDue: "Next due: {{date}}",
+    resultsCount: "Results: {{count}}",
+    average: "Average",
+    totalScore: "Total: {{score}} of {{max}}",
+    feesDueTotal: "Total due",
+    feesPaidTotal: "Paid",
+    feesRemaining: "Remaining",
+    invoicesCount: "Invoices: {{count}}",
+    invoiceLabel: "Invoice {{number}}",
+    invoiceTotal: "Total: {{amount}} {{currency}}",
+    invoicePaid: "Paid: {{amount}} {{currency}}",
+    dueDate: "Due: {{date}}",
+    stampPaid: "Paid",
+    stampOverdue: "Overdue",
+    invoicesOverdue: "Overdue invoices: {{count}}. Contact the school to pay or ask.",
+    feesInquiry: "For fee questions, contact the school office.",
     noNotifications: "No notifications yet.",
     unread: "Unread",
     openNotification: "Open notification",
@@ -412,6 +434,12 @@ export const en = {
     captchaConfigError:
       "Security-check settings are incomplete. Contact the platform administrator.",
     forgotPassword: "Forgot your password?",
+    welcomeBubble: "Welcome!",
+    passwordStrength: "Password strength",
+    strengthWeak: "Weak",
+    strengthMedium: "Medium",
+    strengthStrong: "Strong",
+    passwordRule: "At least 10 characters",
     sharedDevice: "This is a shared device",
     sharedDeviceHint:
       "The session ends when the browser closes and offline data is kept only briefly. Turn this on for shared office computers.",
@@ -1787,6 +1815,7 @@ export const en = {
   },
   timetable: {
     title: "Timetable",
+    now: "Current lesson — now",
     subtitle:
       "An elegant weekly grid for sections, teachers and rooms, with instant conflict detection and conflicts made impossible in the database.",
     tabs: { grid: "Section grid", teacher: "Teacher schedule", rooms: "Rooms" },
@@ -2089,6 +2118,12 @@ export const en = {
     clientRerankNote:
       "Results are re-ranked on your device, forgiving hamza and teh marbuta spellings; the server search itself is still literal, so a differently spelled name may not be found.",
     emptyHint: "Try another spelling of the name, or clear the search.",
+    clear: "Clear search",
+    filterAll: "All",
+    filterStudents: "Students",
+    filterTeachers: "Teachers",
+    filterSections: "Classes",
+    resultsCount: "{{count}} results",
     kind: {
       student: "Student",
       staff: "Staff",
@@ -2282,6 +2317,7 @@ export const en = {
     subtitle:
       "Absence, invoice, results, invitation and organization announcements, within your permissions and branch only.",
     unread: "Unread",
+    endOfList: "No more notifications",
     markAllRead: "Mark all read",
     allRead: "All notifications marked as read.",
     viewAll: "View all notifications",
@@ -2467,6 +2503,11 @@ export const en = {
       appleBody:
         "The Apple app will appear soon. Until then, you can use Madrasti from your device browser, or add it to the home screen from the share menu.",
       appleSoon: "Coming soon",
+      liteBadge: "Lightest",
+      modernBadge: "Newest",
+      offlineStrip: "Works offline",
+      offlineStripBody: "And syncs when the connection returns",
+      chooseVersion: "Welcome! Choose the version for your phone",
       inviteTitle: "Sign-in is by invitation only",
       inviteBody:
         "Downloading or installing the app does not create an account. Public sign-up is closed, and access is by invitation from your educational institution; once you accept the invitation, you sign in with the account created for you.",
@@ -2504,6 +2545,8 @@ export const en = {
       devicesTitle: "On the web and the phone",
       devicesBody:
         "Madrasti works from a computer or phone browser and can be installed to the home screen; an Android phone app is available from the download page, and the Apple app will appear soon.",
+      madeForSudan: "Made for Sudan's schools",
+      madeForSudanBody: "Proudly serving education in Sudan, Arabic first and working offline.",
     },
     privacy: {
       title: "Privacy & protection",
@@ -2537,6 +2580,9 @@ export const en = {
         "A student's data stays within their educational institution, visible only to the institution's team and parents according to the permissions granted.",
       closing:
         "If anything about your institution's data concerns you, contact your institution's administration; it is the party that manages its team and student accounts inside the system.",
+      understood: "Got it",
+      protectedStamp: "Protected",
+      bannerBubble: "I protect your school data",
     },
     developer: {
       title: "About the developer",
@@ -2552,6 +2598,11 @@ export const en = {
       factSudan: "From Sudan",
       factArabic: "Arabic first",
       factRegister: "An original digital register",
+      initials: "HB",
+      chip: "Madrasti developer",
+      contact: "Contact us",
+      versionLabel: "Version",
+      message: "Madrasti was built to serve Sudan's schools, Arabic first and working offline.",
     },
   },
   errors: {
@@ -2787,7 +2838,9 @@ export const en = {
     emailNotConfirmed: "Confirm your email first, then sign in.",
     weakPassword: "That password is weak. Choose a stronger one.",
     notFoundTitle: "Page not found",
-    notFoundBody: "The page you're looking for doesn't exist or has been moved.",
+    notFoundBody: "The page may have moved, or the link was typed incorrectly.",
+    notFoundStamp: "Not found",
+    notFoundSupport: "Need help? Contact support",
     pageErrorTitle: "This page didn't load",
     pageErrorBody: "Something went wrong on our end. Try refreshing or head back home.",
   },

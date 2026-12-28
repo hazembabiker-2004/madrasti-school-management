@@ -3,18 +3,27 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import {
   Award,
   Bell,
+  BookOpen,
   CalendarDays,
   ChevronLeft,
+  CircleCheck,
   ClipboardCheck,
   HeartHandshake,
+  Medal,
+  Receipt,
+  TriangleAlert,
   Wallet,
   type LucideIcon,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
+import { KpiCard } from "@/components/app/charts";
+import { PastelIcon, Squiggle, StatusChip, SudanFlag, TiltBadge } from "@/components/app/notebook";
+import { pastelClass, pastelFor } from "@/components/app/notebook-pastel";
 import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
 import { Button } from "@/components/ui/button";
+import { Progress } from "@/components/ui/progress";
 import { Switch } from "@/components/ui/switch";
 import {
   chooseFamilyView,
@@ -24,6 +33,7 @@ import {
   saveFamilySimple,
   FAMILY_SECTIONS,
   type FamilyChild,
+  type FamilyInvoice,
   type FamilyHome as FamilyHomeData,
   type FamilyNotification,
   type FamilySection,
@@ -32,7 +42,8 @@ import { familyHomeOptions, isFamilyUnavailable } from "@/lib/family-api";
 import { notificationsOptions } from "@/lib/notifications-api";
 import { stripBidiControls } from "@/lib/notifications";
 import { hasPerm, ORG_PERMS } from "@/lib/org";
-import { fmtDate, usePrefs } from "@/lib/prefs";
+import { gradeBand } from "@/lib/grades";
+import { fmtDate, fmtPercent, usePrefs } from "@/lib/prefs";
 import { classifyMemberRole } from "@/lib/role-nav";
 import { selfKind, selfStudentIds } from "@/lib/self-record";
 import {
@@ -270,6 +281,7 @@ export function FamilyHome({
           showBack={home.children.length > 1}
           notificationsFromRpc={notificationsFromRpc}
           canNotifications={canNotifications}
+          today={home.today}
         />
       )}
     </FamilyFrame>
@@ -295,7 +307,7 @@ function FamilyFrame({
       <section className="notebook-surface ledger-margin p-6">
         <div className="flex flex-wrap items-start gap-4">
           <span
-            className="stamp-outline grid size-12 shrink-0 place-items-center text-primary"
+            className="grid size-12 shrink-0 place-items-center rounded-[14px] bg-chip-green text-primary"
             aria-hidden
           >
             <HeartHandshake className="size-6" />
@@ -346,7 +358,7 @@ function ChildCard({ child, simple }: { child: FamilyChild; simple: boolean }) {
       )}
     >
       <span
-        className="stamp-outline grid size-14 shrink-0 place-items-center text-xl font-bold text-primary"
+        className="grid size-14 shrink-0 place-items-center rounded-full bg-chip-green text-xl font-bold text-chip-green-foreground"
         aria-hidden
       >
         {childName(child, lang).slice(0, 1)}
@@ -392,6 +404,7 @@ function ChildDetail({
   canNotifications,
   features,
   notifications,
+  today,
 }: {
   orgId: string;
   child: FamilyChild;
@@ -402,6 +415,7 @@ function ChildDetail({
   showBack: boolean;
   notificationsFromRpc: boolean;
   canNotifications: boolean;
+  today: string | null;
 }) {
   const { t } = useTranslation();
   const { lang } = usePrefs();
@@ -465,6 +479,7 @@ function ChildDetail({
           simple={simple}
           notificationsFromRpc={notificationsFromRpc}
           canNotifications={canNotifications}
+          today={today}
         />
       </section>
     </div>
@@ -480,6 +495,7 @@ function SectionBody({
   canNotifications,
   features,
   notifications,
+  today,
 }: {
   orgId: string;
   child: FamilyChild;
@@ -489,12 +505,9 @@ function SectionBody({
   simple: boolean;
   notificationsFromRpc: boolean;
   canNotifications: boolean;
+  today: string | null;
 }) {
   const { t } = useTranslation();
-  const { lang } = usePrefs();
-  const money = new Intl.NumberFormat(lang === "en" ? "en-GB" : "ar-SD-u-nu-latn", {
-    maximumFractionDigits: 2,
-  });
   const line = cn("leading-7", simple && "text-lg");
 
   const moduleEnabled =
@@ -527,38 +540,7 @@ function SectionBody({
       </div>
     );
   }
-  if (tab === "results") {
-    if (child.results.length === 0) return <p className={line}>{t("family.noResultsYet")}</p>;
-    return (
-      <ul className="divide-y">
-        {child.results.map((result) => (
-          <li key={result.assessmentId} className={cn(line, "flex flex-wrap gap-x-3 py-3")}>
-            <span className="font-semibold">{stripBidiControls(result.title)}</span>
-            {result.subjectName ? (
-              <span className="text-muted-foreground">
-                {stripBidiControls(
-                  lang === "en" && result.subjectNameEn ? result.subjectNameEn : result.subjectName,
-                )}
-              </span>
-            ) : null}
-            {result.score !== null && result.maxScore !== null ? (
-              <span className="tabular-nums">
-                {t("family.scoreOf", {
-                  score: money.format(result.score),
-                  max: money.format(result.maxScore),
-                })}
-              </span>
-            ) : null}
-            {result.date ? (
-              <span className="text-muted-foreground">
-                {fmtDate(`${result.date}T00:00:00`, lang)}
-              </span>
-            ) : null}
-          </li>
-        ))}
-      </ul>
-    );
-  }
+  if (tab === "results") return <FamilyResults child={child} simple={simple} />;
   if (tab === "timetable") {
     if (child.lessonsToday.length === 0)
       return <p className={line}>{t("family.noLessonsToday")}</p>;
@@ -579,53 +561,7 @@ function SectionBody({
       </ol>
     );
   }
-  if (tab === "fees") {
-    const fees = child.fees;
-    if (fees.invoiceCount === 0) return <p className={line}>{t("family.noInvoicesYet")}</p>;
-    if (fees.outstanding <= 0)
-      return <p className={cn(line, "font-bold")}>{t("family.feesSettled")}</p>;
-    return (
-      <div className="space-y-2">
-        <p className={cn(line, "font-bold tabular-nums", simple && "text-2xl")}>
-          {t("family.feesOutstanding", {
-            amount: money.format(fees.outstanding),
-            currency: fees.currency ?? "",
-          })}
-        </p>
-        {fees.nextDueDate ? (
-          <p className={cn(line, "text-muted-foreground")}>
-            {t("family.nextDue", { date: fmtDate(`${fees.nextDueDate}T00:00:00`, lang) })}
-          </p>
-        ) : null}
-        {fees.invoices.length > 0 ? (
-          <ul className="divide-y">
-            {fees.invoices.map((invoice) => (
-              <li key={invoice.id} className={cn(line, "flex flex-wrap gap-x-3 py-3")}>
-                {invoice.invoiceNumber ? (
-                  <span className="font-semibold" dir="ltr">
-                    {invoice.invoiceNumber}
-                  </span>
-                ) : null}
-                <span className="tabular-nums">
-                  {t("family.feesOutstanding", {
-                    amount: money.format(invoice.balance),
-                    currency: invoice.currency ?? fees.currency ?? "",
-                  })}
-                </span>
-                {invoice.dueDate ? (
-                  <span className="text-muted-foreground">
-                    {t("family.nextDue", {
-                      date: fmtDate(`${invoice.dueDate}T00:00:00`, lang),
-                    })}
-                  </span>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        ) : null}
-      </div>
-    );
-  }
+  if (tab === "fees") return <FamilyFees child={child} simple={simple} today={today} />;
   return (
     <FamilyNotifications
       orgId={orgId}
@@ -635,6 +571,371 @@ function SectionBody({
       fromRpc={notificationsFromRpc}
       canView={canNotifications}
     />
+  );
+}
+
+const familyCard =
+  "rounded-[18px] border border-border-green bg-card p-4 shadow-[var(--shadow-card)]";
+
+/**
+ * Results as pictured (SPEC §5/§8.7): student card, one pastel
+ * subject card per result with a green progress bar and navy
+ * score, then a total/average medal card. Display only — every
+ * number is the row's own score/maxScore. No «منشورة» stamp: a
+ * family result row carries no published field to stamp from, so
+ * the section title alone says these are the published results.
+ */
+function FamilyResults({ child, simple }: { child: FamilyChild; simple: boolean }) {
+  const { t } = useTranslation();
+  const { lang } = usePrefs();
+  const number = new Intl.NumberFormat(lang === "en" ? "en-GB" : "ar-SD-u-nu-latn", {
+    maximumFractionDigits: 2,
+  });
+  if (child.results.length === 0)
+    return <p className={cn("leading-7", simple && "text-lg")}>{t("family.noResultsYet")}</p>;
+
+  const scored = child.results.filter(
+    (result) => result.score !== null && result.maxScore !== null && result.maxScore > 0,
+  );
+  const percents = scored.map((result) => (result.score! / result.maxScore!) * 100);
+  const average =
+    percents.length === 0
+      ? null
+      : Math.round((percents.reduce((sum, value) => sum + value, 0) / percents.length) * 100) / 100;
+  const band = gradeBand(average);
+  const gradeName = lang === "en" && child.gradeNameEn ? child.gradeNameEn : child.gradeName;
+
+  return (
+    <div className="space-y-4">
+      <div className={cn(familyCard, "ledger-margin flex flex-wrap items-center gap-4 p-5")}>
+        <span
+          className={cn(
+            "grid size-14 shrink-0 place-items-center rounded-full text-xl font-bold",
+            pastelClass(pastelFor(child.studentId)),
+          )}
+          aria-hidden
+        >
+          {childName(child, lang).slice(0, 1)}
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="flex flex-wrap items-center gap-2">
+            <SudanFlag />
+            <span
+              className={cn(
+                "font-display font-extrabold leading-7 text-ink-navy",
+                simple ? "text-2xl" : "text-xl",
+              )}
+            >
+              {t("family.sectionResults")}
+            </span>
+          </p>
+          <Squiggle className="mt-1" />
+          <p className={cn("mt-1 font-bold leading-7", simple && "text-lg")}>
+            {childName(child, lang)}
+          </p>
+          <p className="mt-1 flex flex-wrap gap-2">
+            <StatusChip tone="blue">
+              {child.sectionName
+                ? t("family.sectionLabel", { name: stripBidiControls(child.sectionName) })
+                : t("family.noSection")}
+            </StatusChip>
+            {gradeName ? <StatusChip tone="sand">{stripBidiControls(gradeName)}</StatusChip> : null}
+            <StatusChip tone="green">
+              {t("family.resultsCount", { count: child.results.length })}
+            </StatusChip>
+          </p>
+        </div>
+      </div>
+
+      <ul className={cn("grid gap-3", simple ? "" : "sm:grid-cols-2")}>
+        {child.results.map((result) => {
+          const subject =
+            lang === "en" && result.subjectNameEn ? result.subjectNameEn : result.subjectName;
+          const percent =
+            result.score !== null && result.maxScore !== null && result.maxScore > 0
+              ? (result.score / result.maxScore) * 100
+              : null;
+          return (
+            <li key={result.assessmentId} className={familyCard}>
+              <div className="flex items-start gap-3">
+                <PastelIcon icon={BookOpen} tone={pastelFor(subject ?? result.assessmentId)} />
+                <div className="min-w-0 flex-1">
+                  <p className={cn("font-bold leading-6", simple && "text-lg")}>
+                    {stripBidiControls(result.title)}
+                  </p>
+                  {subject ? (
+                    <p className="leading-6 text-muted-foreground">{stripBidiControls(subject)}</p>
+                  ) : null}
+                  {result.date ? (
+                    <p className="text-sm leading-6 text-muted-foreground">
+                      {fmtDate(`${result.date}T00:00:00`, lang)}
+                    </p>
+                  ) : null}
+                </div>
+                {result.score !== null && result.maxScore !== null ? (
+                  <p className="shrink-0 text-end">
+                    <span className="block font-display text-2xl font-extrabold leading-8 tabular-nums text-ink-navy">
+                      {number.format(result.score)}
+                      <span className="text-base font-bold text-muted-foreground">
+                        {" / "}
+                        {number.format(result.maxScore)}
+                      </span>
+                    </span>
+                    {percent !== null ? (
+                      <span className="block text-sm font-semibold tabular-nums text-primary">
+                        {fmtPercent(percent, lang)}
+                      </span>
+                    ) : null}
+                  </p>
+                ) : null}
+              </div>
+              {percent !== null ? (
+                <Progress
+                  value={percent}
+                  tone={percent >= 50 ? "success" : "destructive"}
+                  size="lg"
+                  className="mt-3"
+                  aria-label={stripBidiControls(result.title)}
+                />
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+
+      {average !== null ? (
+        <div
+          className={cn(
+            familyCard,
+            "flex flex-wrap items-center gap-4 border-chip-amber-foreground/40 bg-chip-amber p-5",
+          )}
+        >
+          <span
+            className="grid size-14 shrink-0 place-items-center rounded-full bg-card text-brass"
+            aria-hidden
+          >
+            <Medal className="size-7" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold leading-6 text-chip-amber-foreground">
+              {t("family.average")}
+            </p>
+            <p className="font-display text-3xl font-extrabold leading-9 tabular-nums text-ink-navy">
+              {fmtPercent(average, lang)}
+            </p>
+            {scored.length === child.results.length ? (
+              <p className="leading-6 tabular-nums text-muted-foreground">
+                {t("family.totalScore", {
+                  score: number.format(scored.reduce((sum, result) => sum + result.score!, 0)),
+                  max: number.format(scored.reduce((sum, result) => sum + result.maxScore!, 0)),
+                })}
+              </p>
+            ) : null}
+          </div>
+          {band ? (
+            <StatusChip tone={band === "fail" ? "rose" : "amber"}>
+              {t(`grades.bands.${band}`)}
+            </StatusChip>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Overdue is derived from the invoice's own due date and balance. */
+function invoiceOverdue(invoice: FamilyInvoice, today: string): boolean {
+  return (
+    (invoice.status === "issued" || invoice.status === "partially_paid") &&
+    invoice.balance > 0 &&
+    invoice.dueDate !== null &&
+    invoice.dueDate.slice(0, 10) < today
+  );
+}
+
+/**
+ * Fees as pictured (SPEC §5/§8.15): pastel KPI triple
+ * (due/paid/remaining), one card per invoice with a tilted
+ * paid/overdue stamp, an overdue alert and an inquiry note.
+ * Display only. No receipt button: family data carries no
+ * payment/receipt row to open. The fallback source has no
+ * invoice rows, so it shows the real outstanding KPI alone
+ * instead of inventing a due/paid split.
+ */
+function FamilyFees({
+  child,
+  simple,
+  today,
+}: {
+  child: FamilyChild;
+  simple: boolean;
+  today: string | null;
+}) {
+  const { t } = useTranslation();
+  const { lang } = usePrefs();
+  const money = new Intl.NumberFormat(lang === "en" ? "en-GB" : "ar-SD-u-nu-latn", {
+    maximumFractionDigits: 2,
+  });
+  const fees = child.fees;
+  if (fees.invoiceCount === 0)
+    return <p className={cn("leading-7", simple && "text-lg")}>{t("family.noInvoicesYet")}</p>;
+
+  const currency = fees.currency ?? fees.invoices[0]?.currency ?? "";
+  const todayIso = today ?? new Date().toISOString().slice(0, 10);
+  const overdueCount = fees.invoices.filter((invoice) => invoiceOverdue(invoice, todayIso)).length;
+  const amount = (value: number) => money.format(value);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <SudanFlag />
+        <span
+          className={cn(
+            "font-display font-extrabold leading-7 text-ink-navy",
+            simple ? "text-2xl" : "text-xl",
+          )}
+        >
+          {childName(child, lang)}
+        </span>
+        <StatusChip tone="sand">
+          {t("family.invoicesCount", { count: fees.invoiceCount })}
+        </StatusChip>
+        {fees.nextDueDate ? (
+          <StatusChip tone="blue" icon={CalendarDays}>
+            {t("family.nextDue", { date: fmtDate(`${fees.nextDueDate}T00:00:00`, lang) })}
+          </StatusChip>
+        ) : null}
+      </div>
+
+      {fees.invoices.length > 0 ? (
+        <div className="grid gap-3 sm:grid-cols-3">
+          <KpiCard
+            label={t("family.feesDueTotal")}
+            value={amount(fees.invoices.reduce((sum, invoice) => sum + invoice.total, 0))}
+            hint={currency}
+            icon={Wallet}
+            tone="muted"
+            locale={lang}
+          />
+          <KpiCard
+            label={t("family.feesPaidTotal")}
+            value={amount(fees.invoices.reduce((sum, invoice) => sum + invoice.paidTotal, 0))}
+            hint={currency}
+            icon={CircleCheck}
+            tone="success"
+            locale={lang}
+          />
+          <KpiCard
+            label={t("family.feesRemaining")}
+            value={amount(fees.outstanding)}
+            hint={currency}
+            icon={fees.outstanding > 0 ? TriangleAlert : CircleCheck}
+            tone={fees.outstanding > 0 ? "destructive" : "success"}
+            locale={lang}
+          />
+        </div>
+      ) : (
+        <KpiCard
+          label={t("family.feesRemaining")}
+          value={amount(fees.outstanding)}
+          hint={currency}
+          icon={fees.outstanding > 0 ? TriangleAlert : CircleCheck}
+          tone={fees.outstanding > 0 ? "destructive" : "success"}
+          locale={lang}
+        />
+      )}
+
+      {overdueCount > 0 ? (
+        <p
+          role="alert"
+          className={cn(
+            familyCard,
+            "flex items-center gap-3 border-stamp/40 bg-chip-rose font-semibold leading-7 text-chip-rose-foreground",
+            simple && "text-lg",
+          )}
+        >
+          <TriangleAlert className="size-6 shrink-0" aria-hidden />
+          {t("family.invoicesOverdue", { count: overdueCount })}
+        </p>
+      ) : null}
+      {fees.outstanding <= 0 ? (
+        <p
+          className={cn(
+            familyCard,
+            "flex items-center gap-3 bg-chip-green font-bold leading-7 text-chip-green-foreground",
+            simple && "text-lg",
+          )}
+        >
+          <CircleCheck className="size-6 shrink-0" aria-hidden />
+          {t("family.feesSettled")}
+        </p>
+      ) : null}
+
+      {fees.invoices.length > 0 ? (
+        <ul className={cn("grid gap-3", simple ? "" : "sm:grid-cols-2")}>
+          {fees.invoices.map((invoice) => {
+            const overdue = invoiceOverdue(invoice, todayIso);
+            const invoiceCurrency = invoice.currency ?? currency;
+            return (
+              <li key={invoice.id} className={familyCard}>
+                <div className="flex items-start gap-3">
+                  <PastelIcon icon={Receipt} tone={pastelFor(invoice.id)} />
+                  <div className="min-w-0 flex-1">
+                    <p className={cn("font-bold leading-6", simple && "text-lg")}>
+                      {invoice.invoiceNumber ? (
+                        <span dir="ltr">
+                          {t("family.invoiceLabel", { number: invoice.invoiceNumber })}
+                        </span>
+                      ) : (
+                        t("family.sectionFees")
+                      )}
+                    </p>
+                    <p className="leading-6 tabular-nums text-muted-foreground">
+                      {t("family.invoiceTotal", {
+                        amount: amount(invoice.total),
+                        currency: invoiceCurrency,
+                      })}
+                      {" · "}
+                      {t("family.invoicePaid", {
+                        amount: amount(invoice.paidTotal),
+                        currency: invoiceCurrency,
+                      })}
+                    </p>
+                    <p className="font-display text-xl font-extrabold leading-7 tabular-nums text-ink-navy">
+                      {t("family.feesOutstanding", {
+                        amount: amount(invoice.balance),
+                        currency: invoiceCurrency,
+                      })}
+                    </p>
+                    {invoice.dueDate ? (
+                      <p className="flex items-center gap-1.5 text-sm leading-6 text-muted-foreground">
+                        <CalendarDays className="size-4 shrink-0" aria-hidden />
+                        {t("family.dueDate", {
+                          date: fmtDate(`${invoice.dueDate.slice(0, 10)}T00:00:00`, lang),
+                        })}
+                      </p>
+                    ) : null}
+                  </div>
+                  {invoice.status === "paid" ? (
+                    <TiltBadge>{t("family.stampPaid")}</TiltBadge>
+                  ) : overdue ? (
+                    <TiltBadge tone="red">{t("family.stampOverdue")}</TiltBadge>
+                  ) : invoice.status === "issued" || invoice.status === "partially_paid" ? (
+                    <StatusChip tone={invoice.status === "partially_paid" ? "amber" : "blue"}>
+                      {t(`finance.invoiceStatus.${invoice.status}`)}
+                    </StatusChip>
+                  ) : null}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+
+      <p className={cn("leading-7 text-muted-foreground", simple && "text-lg")}>
+        {t("family.feesInquiry")}
+      </p>
+    </div>
   );
 }
 

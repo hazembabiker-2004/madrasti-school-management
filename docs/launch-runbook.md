@@ -26,9 +26,13 @@
 1. `bun run quality` أخضر صفر أخطاء/تحذيرات على رأس `main`،
    و`bun run quality:db` و`bun run quality:rollback` أخضران عند
    مس SQL أو سكربتات التراجع.
-2. خط Expo العربي من حزمة `@expo-google-fonts/noto-sans-arabic`
-   المثبتة في `expo/package.json`، فلا ملفات خط ثنائية مطلوبة في
-   المستودع واستنساخ نظيف يبني. أيقونات PNG تولّد قبل بناء EAS أو
+2. خطا Expo العربيان (Kufi 700/800 + Plex 400/500/600) ملفات TTF
+   مقصوصة (OFL-1.1) تُجمَّع إلى `expo/assets/fonts/` من أجزاء
+   `fonts-src/` النصية ببصمات SHA-256 (`scripts/assemble-fonts.mjs`،
+   موصول بتشغيل/بناء/اختبار Expo وخطاف EAS `eas-build-pre-install`؛
+   قبل `expo prebuild` الخام شغّل `bun run fonts` داخل `expo/` أو
+   `bun run assemble:fonts` من الجذر)، فاستنساخ نظيف يبني بلا حزمة
+   خطوط. أيقونات PNG تولّد قبل بناء EAS أو
    يدوياً `cd expo && bun run icon`.
 3. متغيرات البيئة بالأسماء فقط من `.env.example` و
    `expo/.env.example`: مفتاح publishable/anon وحده في حزمة العميل،

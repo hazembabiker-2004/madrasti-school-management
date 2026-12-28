@@ -1,7 +1,12 @@
-// Subpath imports: the package root re-exports all nine weights, which
-// would bundle ~1.7MB of fonts for the two weights actually used.
-import { NotoSansArabic_400Regular } from "@expo-google-fonts/noto-sans-arabic/400Regular";
-import { NotoSansArabic_700Bold } from "@expo-google-fonts/noto-sans-arabic/700Bold";
+// Self-hosted subset fonts (SPEC §3): Plex body 400/500/600 + Kufi
+// headings 700/800 from assets/fonts/ (assembled from ../fonts-src/
+// text parts by ../scripts/assemble-fonts.mjs) — see its README for
+// source, licence (OFL-1.1) and regeneration. No font package.
+import IBMPlexSansArabicMedium from "@/assets/fonts/IBMPlexSansArabic-Medium.ttf";
+import IBMPlexSansArabicRegular from "@/assets/fonts/IBMPlexSansArabic-Regular.ttf";
+import IBMPlexSansArabicSemiBold from "@/assets/fonts/IBMPlexSansArabic-SemiBold.ttf";
+import NotoKufiArabicBold from "@/assets/fonts/NotoKufiArabic-Bold.ttf";
+import NotoKufiArabicExtraBold from "@/assets/fonts/NotoKufiArabic-ExtraBold.ttf";
 import { useFonts } from "expo-font";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
@@ -37,14 +42,16 @@ function RootLayoutInner() {
   const systemScheme = useColorScheme();
   const { preferences } = useComfort();
   const paletteName = resolvePaletteName(preferences, systemScheme);
-  // Arabic font from @expo-google-fonts/noto-sans-arabic (OFL-1.1, see
-  // assets/fonts/README.md), registered under the family names used by
-  // components/madrasti/ui.tsx. If loading fails the app still renders
-  // with the platform Arabic fallback rather than hanging on a blank
+  // Registered under the family names components/madrasti/theme.ts
+  // tokens reference. If loading fails the app still renders with
+  // the platform Arabic fallback rather than hanging on a blank
   // screen.
   const [fontsLoaded, fontError] = useFonts({
-    NotoSansArabic: NotoSansArabic_400Regular,
-    "NotoSansArabic-Bold": NotoSansArabic_700Bold,
+    IBMPlexSansArabic: IBMPlexSansArabicRegular,
+    "IBMPlexSansArabic-Medium": IBMPlexSansArabicMedium,
+    "IBMPlexSansArabic-SemiBold": IBMPlexSansArabicSemiBold,
+    "NotoKufiArabic-Bold": NotoKufiArabicBold,
+    "NotoKufiArabic-ExtraBold": NotoKufiArabicExtraBold,
   });
 
   if (!fontsLoaded && !fontError) {

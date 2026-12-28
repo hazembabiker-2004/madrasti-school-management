@@ -6,6 +6,7 @@ import { Brand } from "@/components/app/Brand";
 import { ConnectionBanner } from "@/components/app/ConnectionState";
 import { useConnection } from "@/lib/connection-context";
 import { DaftarMascot, type DaftarPose } from "@/components/app/MosaicWelcome";
+import { SpeechBubble, Squiggle, StampCircle, SudanFlag } from "@/components/app/notebook";
 import { Button } from "@/components/ui/button";
 import { usePrefs } from "@/lib/prefs";
 import { cn } from "@/lib/utils";
@@ -27,10 +28,10 @@ const PAGES: {
   to: "/download" | "/about" | "/privacy" | "/developer";
   tab: string;
 }[] = [
-  { key: "download", to: "/download", tab: "bg-primary/10" },
-  { key: "about", to: "/about", tab: "bg-brass/15" },
-  { key: "privacy", to: "/privacy", tab: "bg-stamp/10" },
-  { key: "developer", to: "/developer", tab: "bg-accent/70" },
+  { key: "download", to: "/download", tab: "bg-chip-green text-chip-green-foreground" },
+  { key: "about", to: "/about", tab: "bg-chip-amber text-chip-amber-foreground" },
+  { key: "privacy", to: "/privacy", tab: "bg-chip-rose text-chip-rose-foreground" },
+  { key: "developer", to: "/developer", tab: "bg-chip-blue text-chip-blue-foreground" },
 ];
 
 function PublicNav({ current, label }: { current: PublicPageKey; label: string }) {
@@ -45,11 +46,11 @@ function PublicNav({ current, label }: { current: PublicPageKey; label: string }
             to={page.to}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "index-tab inline-flex min-h-11 items-center px-3.5 py-2 text-base transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:px-4",
+              "inline-flex min-h-11 items-center rounded-full px-4 py-2 text-base transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-chip-green sm:px-4",
               page.tab,
               active
-                ? "font-bold text-foreground shadow-[inset_0_-3px_0_var(--stamp)]"
-                : "font-medium text-foreground/75 hover:bg-accent hover:text-foreground",
+                ? "bg-primary font-bold text-primary-foreground shadow-[inset_0_-3px_0_var(--margin-red)]"
+                : "font-medium hover:brightness-95",
             )}
           >
             {t(`public.nav.${page.key}`)}
@@ -88,10 +89,10 @@ export function PublicPage({
       >
         {t("common.skipToContent")}
       </a>
-      <header className="border-b border-border bg-card">
+      <header className="bg-transparent">
         <div
           data-testid="public-header"
-          className="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 pt-3 sm:px-6 lg:flex-nowrap lg:gap-x-5"
+          className="mx-auto flex w-full max-w-[75rem] flex-wrap items-center gap-x-4 gap-y-2 px-4 pt-4 sm:px-6 lg:flex-nowrap lg:gap-x-5"
         >
           <Link
             to="/about"
@@ -145,22 +146,34 @@ export function PublicPage({
       <main
         id="public-main"
         tabIndex={-1}
-        className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6 sm:py-10"
+        className="spiral-holes mx-auto w-full max-w-[75rem] flex-1 px-4 py-8 pe-6 sm:px-6 sm:py-10 sm:pe-8"
       >
-        <div className="double-rule flex flex-wrap items-center gap-4 pb-5">
-          <DaftarMascot pose={pose} className="size-20 shrink-0 sm:size-24" />
+        <div className="flex flex-wrap items-center gap-4 pb-2">
+          <div className="relative shrink-0">
+            <DaftarMascot pose={pose} className="size-20 shrink-0 sm:size-24" />
+            <SpeechBubble className="absolute -top-3 start-full ms-1 whitespace-nowrap">
+              {t("common.daftarName")}
+            </SpeechBubble>
+          </div>
           <div className="min-w-64 flex-1">
-            <h1 className="text-3xl font-bold leading-tight sm:text-4xl">{title}</h1>
+            <h1 className="text-[28px] font-extrabold leading-[34px] sm:text-4xl sm:leading-tight">
+              {title}
+            </h1>
+            <Squiggle className="mt-1.5" />
             <p className="mt-3 max-w-3xl text-lg leading-9 text-foreground/85">{intro}</p>
           </div>
+          <StampCircle className="hidden sm:grid">{t("common.sudanStamp")}</StampCircle>
         </div>
         <div className="mt-8 space-y-8">{children}</div>
       </main>
 
-      <footer className="border-t border-border bg-card">
-        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-x-6 gap-y-3 px-4 py-5 sm:px-6">
+      <footer className="border-t border-line bg-paper-deep/60">
+        <div className="mx-auto flex w-full max-w-[75rem] flex-wrap items-center gap-x-6 gap-y-3 px-4 py-5 sm:px-6">
           <Brand />
-          <p className="text-base text-foreground/80">{t("public.nav.footerNote")}</p>
+          <p className="flex items-center gap-2 text-base text-foreground/80">
+            <SudanFlag />
+            {t("public.nav.footerNote")}
+          </p>
           <div className="ms-auto">
             <PublicNav current={current} label={t("public.nav.footerNav")} />
           </div>
@@ -211,7 +224,10 @@ export function NotebookSection({
       <div className={cn(variant === "ledger" && "px-5 pt-5 sm:px-7 sm:pt-7")}>
         <div className="flex flex-wrap items-center gap-3">
           {pose ? <DaftarMascot pose={pose} className="size-14 shrink-0" /> : null}
-          <h2 className="text-2xl font-bold leading-snug">{title}</h2>
+          <div>
+            <h2 className="text-xl font-bold leading-7">{title}</h2>
+            <Squiggle className="mt-1 w-20" />
+          </div>
           {stamp ? <StampBadge>{stamp}</StampBadge> : null}
         </div>
       </div>
@@ -230,7 +246,7 @@ export function NotebookSection({
 /** A decided state, stamped: outline, stamp red, slight tilt. */
 export function StampBadge({ children }: { children: ReactNode }) {
   return (
-    <span className="stamp-outline stamp-in inline-block -rotate-2 px-2.5 py-1 text-sm font-bold text-stamp motion-reduce:animate-none">
+    <span className="stamp-outline stamp-in inline-block -rotate-6 bg-card px-3 py-1 text-sm font-bold text-stamp motion-reduce:animate-none">
       {children}
     </span>
   );
@@ -241,7 +257,7 @@ export function Sticker({ children, className }: { children: ReactNode; classNam
   return (
     <span
       className={cn(
-        "sticker inline-flex min-h-9 -rotate-1 items-center px-3 py-1 text-base font-semibold",
+        "sticker inline-flex min-h-9 -rotate-6 items-center px-3 py-1 text-base font-semibold",
         className,
       )}
     >

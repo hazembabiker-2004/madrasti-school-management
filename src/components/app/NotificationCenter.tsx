@@ -75,17 +75,17 @@ export function NotificationRow({
   return (
     <div
       className={cn(
-        "group flex items-start gap-3 rounded-xl px-3 py-2.5 transition-colors hover:bg-accent/60",
-        unread ? "bg-primary/[0.04]" : "",
+        "notebook-surface group mb-2 flex items-start gap-3 px-3 py-3 transition-colors hover:border-primary",
+        unread ? "border-border-green bg-chip-green/40" : "",
       )}
     >
       <span
         className={cn(
-          "mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg",
+          "mt-0.5 flex size-12 shrink-0 items-center justify-center rounded-[14px]",
           SEVERITY_CLASSES[notification.severity] ?? SEVERITY_CLASSES.info,
         )}
       >
-        <Icon className="size-4" aria-hidden />
+        <Icon className="size-5" aria-hidden />
       </span>
       <button
         type="button"
@@ -98,7 +98,7 @@ export function NotificationRow({
           </span>
           {unread ? (
             <span
-              className="size-2 shrink-0 rounded-full bg-primary"
+              className="size-2.5 shrink-0 rounded-full bg-margin-red"
               aria-label={t("notifications.unread")}
             />
           ) : null}
@@ -253,7 +253,7 @@ export function NotificationCenter() {
             <Bell className="size-5" aria-hidden />
           )}
           {count > 0 ? (
-            <span className="absolute -end-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-bold text-destructive-foreground">
+            <span className="absolute -end-0.5 -top-0.5 flex size-[18px] items-center justify-center rounded-full bg-margin-red px-1 text-[10px] font-bold text-white">
               {badgeLabel(count)}
             </span>
           ) : null}

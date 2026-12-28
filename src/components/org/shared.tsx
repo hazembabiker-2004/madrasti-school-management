@@ -18,7 +18,7 @@ export function UnitStatusBadge({ status }: { status: string }) {
   const { t } = useTranslation();
   const known = ["active", "inactive", "archived"].includes(status);
   return (
-    <Badge variant={unitStatusVariant(status)} className="rounded-md">
+    <Badge variant={unitStatusVariant(status)}>
       {known ? t(`org.unitStatus.${status}`) : status}
     </Badge>
   );

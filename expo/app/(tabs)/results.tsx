@@ -3,13 +3,20 @@ import { Text, View } from "react-native";
 
 import { DaftarHelp } from "@/components/madrasti/daftar-help";
 import {
+  AvatarInitials,
   Card,
   Chip,
   Field,
+  IconBadge,
+  KpiCard,
+  ProgressBar,
   rtl,
   Screen,
+  Stamp,
   StateView,
+  StatusChip,
   useMadrastiStyles,
+  type ChipTone,
 } from "@/components/madrasti/ui";
 import {
   fetchResults,
@@ -171,7 +178,7 @@ export default function ResultsScreen() {
         persona={persona(perms)}
         error={Boolean(base.error || results.error)}
       />
-      <Text style={[styles.muted, dir.align]}>{t(locale, "publishedOnly")}</Text>
+      <StatusChip label={t(locale, "publishedOnly")} tone="green" icon="check" />
       {base.loading && !base.data ? (
         <StateView
           locale={locale}
@@ -226,33 +233,65 @@ export default function ResultsScreen() {
       ) : null}
       {visibleStudents.map(({ student, index }) => {
         const band = gradeBand(student.average);
+        const name = stripBidiControls(
+          results.data?.names.get(student.studentId) ?? student.studentId.slice(0, 8),
+        );
+        const SUBJECT_TONES: ChipTone[] = ["blue", "green", "peach", "lavender", "amber"];
         return (
           <Card key={student.studentId}>
-            <View style={[dir.row, { justifyContent: "space-between" }]}>
-              <Text style={[styles.strong, dir.align]}>
-                {stripBidiControls(
-                  results.data?.names.get(student.studentId) ?? student.studentId.slice(0, 8),
-                )}
-              </Text>
-              <Text style={styles.muted}>
-                {t(locale, "rank")} {ranks[index] ? formatNumber(ranks[index], locale) : "—"}
-              </Text>
+            <View style={[dir.row, { alignItems: "center", gap: 12 }]}>
+              <AvatarInitials name={name} size={56} />
+              <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+                <Text style={[styles.strong, dir.align]}>{name}</Text>
+                <StatusChip
+                  label={`${t(locale, "rank")} ${ranks[index] ? formatNumber(ranks[index], locale) : "—"}`}
+                  tone="sand"
+                  icon="star"
+                />
+              </View>
+              <Stamp label={t(locale, "stampPublished")} />
             </View>
-            <Text style={[styles.figure, dir.align]}>
-              {student.average !== null ? `${formatNumber(student.average, locale)}%` : "—"}
-              {band ? ` · ${t(locale, band)}` : ""}
-            </Text>
-            {student.subjects.map((subject) => (
-              <View key={subject.subjectId} style={[dir.row, { justifyContent: "space-between" }]}>
-                <Text style={[styles.muted, dir.align]}>
-                  {base.data?.subjects.find((s) => s.id === subject.subjectId)?.name ??
-                    subject.subjectId.slice(0, 6)}
-                </Text>
-                <Text style={styles.strong}>
-                  {subject.percent !== null ? `${formatNumber(subject.percent, locale)}%` : "—"}
-                </Text>
+            {student.subjects.map((subject, subjectIndex) => (
+              <View key={subject.subjectId} style={{ gap: 6 }}>
+                <View style={[dir.row, { alignItems: "center", gap: 10 }]}>
+                  <IconBadge
+                    kind="book"
+                    tone={SUBJECT_TONES[subjectIndex % SUBJECT_TONES.length] ?? "blue"}
+                    size={44}
+                  />
+                  <Text style={[styles.strong, dir.align, { flex: 1 }]}>
+                    {stripBidiControls(
+                      base.data?.subjects.find((sub) => sub.id === subject.subjectId)?.name ??
+                        subject.subjectId.slice(0, 6),
+                    )}
+                  </Text>
+                  <Text style={styles.figure}>
+                    {subject.percent !== null ? formatNumber(subject.percent, locale) : "—"}
+                    <Text style={styles.muted}> /100</Text>
+                  </Text>
+                </View>
+                <ProgressBar
+                  ratio={(subject.percent ?? 0) / 100}
+                  label={stripBidiControls(
+                    base.data?.subjects.find((sub) => sub.id === subject.subjectId)?.name ?? "",
+                  )}
+                />
               </View>
             ))}
+            <View style={[dir.row, { gap: 10 }]}>
+              <KpiCard
+                label={t(locale, "rank")}
+                value={ranks[index] ? formatNumber(ranks[index], locale) : "—"}
+                tone="sand"
+                icon="star"
+              />
+              <KpiCard
+                label={band ? t(locale, band) : t(locale, "results")}
+                value={student.average !== null ? `${formatNumber(student.average, locale)}%` : "—"}
+                tone={band === "excellent" ? "amber" : "green"}
+                icon="star"
+              />
+            </View>
           </Card>
         );
       })}

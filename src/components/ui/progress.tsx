@@ -23,16 +23,16 @@ import { cn } from "@/lib/utils";
 export type ProgressTone = "primary" | "success" | "warning" | "destructive" | "muted";
 
 const toneTrack: Record<ProgressTone, string> = {
-  primary: "bg-primary/15",
-  success: "bg-success/15",
-  warning: "bg-brass/15",
-  destructive: "bg-stamp/15",
-  muted: "bg-muted",
+  primary: "bg-chip-green",
+  success: "bg-chip-green",
+  warning: "bg-chip-amber",
+  destructive: "bg-chip-rose",
+  muted: "bg-paper-deep",
 };
 
 const toneIndicator: Record<ProgressTone, string> = {
-  primary: "bg-primary",
-  success: "bg-success",
+  primary: "bg-primary-bright",
+  success: "bg-primary-bright",
   warning: "bg-brass",
   destructive: "bg-stamp",
   muted: "bg-muted-foreground",
@@ -60,7 +60,7 @@ const Progress = React.forwardRef<
         max={safeMax}
         data-tone={tone}
         className={cn(
-          "relative flex w-full overflow-hidden rounded-[3px] [print-color-adjust:exact]",
+          "relative flex w-full overflow-hidden rounded-full [print-color-adjust:exact]",
           size === "sm" && "h-1.5",
           size === "md" && "h-2",
           size === "lg" && "h-3",
@@ -71,7 +71,7 @@ const Progress = React.forwardRef<
       >
         <ProgressPrimitive.Indicator
           className={cn(
-            "h-full rounded-[3px] transition-[width] duration-500 ease-out [print-color-adjust:exact] motion-reduce:transition-none",
+            "h-full rounded-full transition-[width] duration-500 ease-out [print-color-adjust:exact] motion-reduce:transition-none",
             toneIndicator[tone],
             indicatorClassName,
           )}

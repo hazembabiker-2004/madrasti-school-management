@@ -192,7 +192,7 @@ export function SyncQueueStrip({ locale, view }: { locale: Locale; view: SyncQue
             style={{
               borderWidth: 1,
               borderColor: chip.color,
-              borderRadius: 4,
+              borderRadius: 999,
               paddingHorizontal: 7,
               paddingVertical: 2,
             }}
@@ -217,7 +217,7 @@ export function SyncQueueStrip({ locale, view }: { locale: Locale; view: SyncQue
           style={{
             borderWidth: 2,
             borderColor: colors.primary,
-            borderRadius: 4,
+            borderRadius: 999,
             paddingHorizontal: 8,
             paddingVertical: 2,
             transform: [{ rotate: "-6deg" }, { scale: stampScale }],

@@ -131,7 +131,7 @@ describe("design13 motion tokens on main (PR #40 port)", () => {
       expect(read(name), name).toContain("shadow-[var(--shadow-pop)]");
     }
     for (const name of ["dialog", "alert-dialog"]) {
-      expect(read(name), name).toContain("bg-foreground/50");
+      expect(read(name), name).toContain("bg-ink-navy/45");
       expect(read(name), name).not.toContain("bg-black/80");
       expect(read(name), name).toContain("double-rule");
     }

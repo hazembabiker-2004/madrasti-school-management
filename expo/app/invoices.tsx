@@ -4,11 +4,18 @@ import { Text, View } from "react-native";
 
 import { DaftarHelp } from "@/components/madrasti/daftar-help";
 import {
+  AvatarInitials,
+  Btn,
   Card,
   Field,
+  IconBadge,
+  KpiCard,
   rtl,
   Screen,
+  SectionTitle,
+  Stamp,
   StateView,
+  StatusChip,
   useMadrastiColors,
   useMadrastiStyles,
 } from "@/components/madrasti/ui";
@@ -149,43 +156,35 @@ export default function InvoicesScreen() {
       {state.error ? <StateView locale={locale} kind="error" onRetry={state.reload} /> : null}
       {state.data ? (
         <>
-          {/* دفتر الرسوم: one divided index strip, never floating KPI cards. */}
-          <Card>
-            {(
-              [
-                ["billed", totals.billed],
-                ["collected", totals.collected],
-                ["outstanding", totals.outstanding],
-                ["overdue", totals.overdueAmount],
-              ] as const
-            ).map(([key, amount], index) => (
-              <View
-                key={key}
-                style={[
-                  dir.row,
-                  {
-                    justifyContent: "space-between",
-                    alignItems: "baseline",
-                    paddingVertical: 8,
-                    borderTopWidth: index === 0 ? 0 : 1,
-                    borderTopColor: colors.border,
-                  },
-                ]}
-              >
-                <Text style={[styles.muted, dir.align]}>{t(locale, key)}</Text>
-                <Text
-                  style={[
-                    styles.strong,
-                    dir.align,
-                    { fontVariant: ["tabular-nums"] },
-                    key === "overdue" && amount > 0 ? { color: colors.stamp } : null,
-                  ]}
-                >
-                  {formatMoney(amount, currency, locale)}
-                </Text>
-              </View>
-            ))}
-          </Card>
+          {/* KPI trio of the invoices image: billed / collected / outstanding. */}
+          <View style={[dir.row, { gap: 10 }]}>
+            <KpiCard
+              label={t(locale, "billed")}
+              value={formatMoney(totals.billed, currency, locale)}
+              tone="sand"
+              icon="receipt"
+            />
+            <KpiCard
+              label={t(locale, "collected")}
+              value={formatMoney(totals.collected, currency, locale)}
+              tone="green"
+              icon="check"
+            />
+            <KpiCard
+              label={t(locale, "outstanding")}
+              value={formatMoney(totals.outstanding, currency, locale)}
+              tone={totals.overdueAmount > 0 ? "rose" : "amber"}
+              icon="wallet"
+            />
+          </View>
+          {totals.overdueAmount > 0 ? (
+            <StatusChip
+              label={`${t(locale, "overdue")}: ${formatMoney(totals.overdueAmount, currency, locale)}`}
+              tone="rose"
+              icon="clock"
+            />
+          ) : null}
+          <SectionTitle>{t(locale, "invoices")}</SectionTitle>
           {invoices.length > 8 || invoiceQuery ? (
             <Field
               label={t(locale, "searchInvoicesHint")}
@@ -205,37 +204,29 @@ export default function InvoicesScreen() {
             const statusKey = STATUS_KEYS[invoice.status];
             return (
               <Card key={invoice.id}>
-                <View style={[dir.row, { justifyContent: "space-between" }]}>
-                  <Text style={[styles.strong, dir.align]}>
-                    {stripBidiControls(
-                      state.data?.names.get(invoice.student_id) ?? invoice.student_id.slice(0, 8),
-                    )}
-                  </Text>
-                  <Text
-                    style={[
-                      {
-                        color: overdue ? colors.stamp : colors.muted,
-                        fontWeight: "700",
-                        fontFamily: styles.strong.fontFamily,
-                      },
-                      overdue
-                        ? {
-                            borderWidth: 1.5,
-                            borderColor: colors.stamp,
-                            borderRadius: 6,
-                            paddingHorizontal: 6,
-                            paddingVertical: 1,
-                            overflow: "hidden",
-                          }
-                        : null,
-                    ]}
-                  >
-                    {overdue
-                      ? t(locale, "overdue")
-                      : statusKey
-                        ? t(locale, statusKey)
-                        : invoice.status}
-                  </Text>
+                <View style={[dir.row, { alignItems: "center", gap: 12 }]}>
+                  <IconBadge kind="receipt" tone={overdue ? "rose" : "green"} size={48} />
+                  <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                    <Text style={[styles.strong, dir.align]}>
+                      {stripBidiControls(
+                        state.data?.names.get(invoice.student_id) ?? invoice.student_id.slice(0, 8),
+                      )}
+                    </Text>
+                    <AvatarInitials
+                      name={state.data?.names.get(invoice.student_id) ?? invoice.student_id}
+                      size={28}
+                    />
+                  </View>
+                  {overdue ? (
+                    <Stamp label={t(locale, "stampOverdue")} tone="rose" rect />
+                  ) : invoice.status === "paid" ? (
+                    <Stamp label={t(locale, "stampPaid")} rect />
+                  ) : (
+                    <StatusChip
+                      label={statusKey ? t(locale, statusKey) : invoice.status}
+                      tone="amber"
+                    />
+                  )}
                 </View>
                 <Text style={[styles.muted, dir.align]}>
                   {t(locale, "invoice")} {invoice.invoice_number}

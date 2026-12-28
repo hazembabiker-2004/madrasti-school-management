@@ -11,7 +11,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { MosaicProgress } from "@/components/madrasti/mosaic-welcome";
 import { SyncQueueStrip } from "@/components/madrasti/sync-queue";
-import { fontFamily, rtl, useMadrastiColors } from "@/components/madrasti/ui";
+import { chipColors, fontFamily, rtl, useMadrastiColors } from "@/components/madrasti/ui";
 import { scaledFontSize, scaledLineHeight } from "./comfort";
 import { useComfort } from "./comfort-provider";
 import { t, type MessageKey } from "./i18n";
@@ -131,11 +131,24 @@ export function OfflineBanner({ locale }: { locale: Locale }) {
     return () => clearTimeout(timer);
   }, [confirmDiscard]);
 
+  const offlineNow = offline.connectivity === "offline";
   const dotColor = offline.syncing
     ? colors.brass
-    : offline.failed > 0 || offline.corrupt > 0 || offline.connectivity === "offline"
+    : offline.failed > 0 || offline.corrupt > 0
       ? colors.stamp
-      : colors.primary;
+      : offlineNow
+        ? colors.late
+        : colors.primaryBright;
+  // Sync strip of the images: green pastel when connected, amber when
+  // offline («غير متصل — سيُزامن لاحقاً»), rose only for real failures.
+  const strip = chipColors(
+    colors,
+    offline.failed > 0 || offline.corrupt > 0
+      ? "rose"
+      : offlineNow || offline.syncing
+        ? "amber"
+        : "green",
+  );
 
   const parts: string[] = [
     offline.syncing
@@ -157,9 +170,9 @@ export function OfflineBanner({ locale }: { locale: Locale }) {
   return (
     <View
       style={{
-        backgroundColor: colors.card,
+        backgroundColor: strip.backgroundColor,
         borderBottomWidth: 1,
-        borderBottomColor: colors.border,
+        borderBottomColor: colors.borderGreen,
         paddingTop: insets.top + 6,
         paddingBottom: 6,
         paddingHorizontal: 16,
@@ -175,7 +188,7 @@ export function OfflineBanner({ locale }: { locale: Locale }) {
         <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: dotColor }} />
         <Text
           style={{
-            color: colors.muted,
+            color: strip.color,
             fontSize: bannerFont,
             lineHeight: bannerLine,
             fontFamily: fontFamily.bold,

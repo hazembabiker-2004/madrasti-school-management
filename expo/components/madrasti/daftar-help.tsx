@@ -18,7 +18,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
-import { Btn, Card, fontFamily, rtl, useMadrastiColors, useMadrastiStyles } from "./ui";
+import { DaftarMascot } from "./mosaic-welcome";
+import { Btn, Card, fontFamily, rtl, Squiggle, useMadrastiColors, useMadrastiStyles } from "./ui";
 import { HELP_STORAGE_KEY, scaledFontSize, scaledLineHeight } from "@/lib/madrasti/comfort";
 import { useComfort } from "@/lib/madrasti/comfort-provider";
 import {
@@ -144,9 +145,15 @@ export function DaftarHelp({
 
   return (
     <Card>
-      <Text style={[styles.strong, dir.align]} accessibilityRole="header">
-        {help.title}
-      </Text>
+      <View style={[dir.row, { alignItems: "center", gap: 12 }]}>
+        <DaftarMascot size={56} pose="point" />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={[styles.strong, dir.align]} accessibilityRole="header">
+            {help.title}
+          </Text>
+          <Squiggle width={90} />
+        </View>
+      </View>
       {trigger === "error" && !manualOpen ? (
         <Text style={[styles.muted, dir.align]}>{t(locale, "helpErrorIntro")}</Text>
       ) : null}

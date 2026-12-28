@@ -1,6 +1,8 @@
-import { TriangleAlert, CalendarDays, GripVertical, Plus } from "lucide-react";
+import { BookOpen, TriangleAlert, CalendarDays, GripVertical, Plus } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { TiltBadge } from "@/components/app/notebook";
+import { pastelClass, pastelFor } from "@/components/app/notebook-pastel";
 import { TableCard } from "@/components/school/shared";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -54,15 +56,39 @@ export function LessonCard({
   // Paper card, ink margin rule: one of the five notebook inks
   // (--chart-1..5), so light, «حبر ليلي» and print all read from the
   // same tokens. No pastel fill, no algorithmic hue.
+  const now = new Date();
+  const hhmm = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+  const isCurrent = Boolean(
+    entry.day_of_week === now.getDay() &&
+    entry.starts_at &&
+    entry.ends_at &&
+    entry.starts_at.slice(0, 5) <= hhmm &&
+    hhmm < entry.ends_at.slice(0, 5),
+  );
   const className = cn(
-    "group min-h-11 w-full rounded-lg border bg-card p-2.5 text-start text-card-foreground print:[print-color-adjust:exact]",
+    "group relative min-h-11 w-full rounded-xl border bg-card p-2.5 text-start text-card-foreground print:[print-color-adjust:exact]",
     SUBJECT_INK_CLASSES[subjectInkIndex(entry.subject_id)],
-    actionable && "transition-colors hover:bg-accent focus-visible:outline-2",
+    isCurrent && "border-2 border-primary bg-chip-green/50",
+    actionable && "transition-colors hover:bg-chip-green/60 focus-visible:outline-2",
     (duplicateCount ?? 0) > 1 && "border-destructive outline-2 outline-destructive",
   );
   const body = (
     <>
-      <span className="flex items-center gap-1 font-semibold">
+      {isCurrent ? (
+        <span className="absolute -top-2.5 end-2">
+          <TiltBadge>{t("timetable.now")}</TiltBadge>
+        </span>
+      ) : null}
+      <span className="flex items-center gap-2 font-semibold">
+        <span
+          aria-hidden
+          className={cn(
+            "grid size-9 shrink-0 place-items-center rounded-[10px]",
+            pastelClass(pastelFor(entry.subject_id)),
+          )}
+        >
+          <BookOpen className="size-4" aria-hidden />
+        </span>
         {draggable ? <GripVertical className="size-3.5 shrink-0 opacity-50 print:hidden" /> : null}
         <span className="truncate">{lookups.subjectName.get(entry.subject_id) ?? "—"}</span>
       </span>
@@ -203,7 +229,7 @@ export function WeekGrid({
                   aria-current={day === todayDay ? "date" : undefined}
                   className={cn(
                     "min-w-36 text-center font-semibold",
-                    day === todayDay && "bg-primary/10 text-primary",
+                    day === todayDay && "bg-primary text-white",
                   )}
                 >
                   {dayNames[day]}
@@ -233,7 +259,7 @@ export function WeekGrid({
                       key={day}
                       className={cn(
                         "p-1.5 align-top",
-                        day === todayDay && "bg-primary/5",
+                        day === todayDay && "bg-chip-green/50",
                         target === "ok" && "rounded-lg bg-primary/10 outline-2 outline-primary",
                         target === "conflict" &&
                           "rounded-lg bg-destructive/10 outline-2 outline-destructive",
@@ -308,13 +334,13 @@ export function WeekGrid({
                             period: t("timetable.period", { n: period }),
                           })}
                           onClick={() => onCell(day, period, null)}
-                          className="flex min-h-14 w-full items-center justify-center rounded-lg border border-dashed text-xs text-muted-foreground transition hover:border-primary/50 hover:bg-primary/5 hover:text-primary print:hidden"
+                          className="flex min-h-14 w-full items-center justify-center rounded-xl border border-dashed border-border-green text-xs text-muted-foreground transition hover:border-primary hover:bg-chip-green hover:text-primary print:hidden"
                         >
                           <Plus className="me-1 size-3.5" />
                           {t("timetable.emptyCell")}
                         </button>
                       ) : (
-                        <div className="min-h-14 rounded-lg bg-muted/30" />
+                        <div className="min-h-14 rounded-xl bg-chip-amber/50" />
                       )}
                     </TableCell>
                   );

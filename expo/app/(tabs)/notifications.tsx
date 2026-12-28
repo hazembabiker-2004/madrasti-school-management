@@ -3,12 +3,18 @@ import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
 import { DaftarHelp } from "@/components/madrasti/daftar-help";
+import { DaftarMascot } from "@/components/madrasti/mosaic-welcome";
 import {
   Btn,
   Card,
+  IconBadge,
   rtl,
   Screen,
+  SectionTitle,
+  Squiggle,
+  Stamp,
   StateView,
+  StatusChip,
   useMadrastiColors,
   useMadrastiStyles,
 } from "@/components/madrasti/ui";
@@ -215,18 +221,19 @@ export default function NotificationsScreen() {
           accessibilityLabel={title}
           onPress={() => openNotification(notification)}
         >
-          <View style={[dir.row, { gap: 8, alignItems: "center" }]}>
+          <View style={[dir.row, { gap: 10, alignItems: "center" }]}>
+            <IconBadge kind="bell" tone={notification.read_at ? "sand" : "lavender"} size={48} />
+            <Text style={[styles.strong, dir.align, { flex: 1 }]}>{title}</Text>
             {!notification.read_at ? (
               <View
                 style={{
                   width: 10,
                   height: 10,
                   borderRadius: 5,
-                  backgroundColor: colors.primary,
+                  backgroundColor: colors.marginRed,
                 }}
               />
             ) : null}
-            <Text style={[styles.strong, dir.align, { flex: 1 }]}>{title}</Text>
           </View>
           {body ? <Text style={[styles.muted, dir.align]}>{body}</Text> : null}
           <Text style={[styles.muted, dir.align]}>
@@ -283,6 +290,14 @@ export default function NotificationsScreen() {
         persona={persona(perms)}
         error={Boolean(state.error)}
       />
+      <View style={[dir.row, { alignItems: "center", justifyContent: "space-between" }]}>
+        <StatusChip
+          label={`${rows.filter((r) => !r.read_at).length} ${t(locale, "unread")}`}
+          tone="lavender"
+          icon="bell"
+        />
+        <DaftarMascot size={64} pose="bell" />
+      </View>
       {notice ? (
         <Text accessibilityLiveRegion="polite" style={[styles.strong, dir.align]}>
           {notice}
@@ -322,9 +337,7 @@ export default function NotificationsScreen() {
       ) : null}
       {plan.immediate.length > 0 ? (
         <View style={{ gap: 14 }}>
-          <Text style={[styles.strong, dir.align]} accessibilityRole="header">
-            {t(locale, "notifImportantNow")}
-          </Text>
+          <SectionTitle>{t(locale, "notifImportantNow")}</SectionTitle>
           {plan.immediate.map((item) => row(item.notification))}
         </View>
       ) : null}
@@ -332,10 +345,15 @@ export default function NotificationsScreen() {
       {plan.scheduled.map(bundleSection)}
       {readRows.length > 0 ? (
         <View style={{ gap: 14 }}>
-          <Text style={[styles.strong, dir.align]} accessibilityRole="header">
-            {t(locale, "notifReadBefore")}
-          </Text>
+          <SectionTitle>{t(locale, "notifReadBefore")}</SectionTitle>
           {readRows.map(row)}
+        </View>
+      ) : null}
+      {!state.loading && !state.error && rows.length > 0 ? (
+        <View style={{ alignItems: "center", gap: 8, paddingVertical: 8 }}>
+          <Squiggle width={140} />
+          <Text style={styles.muted}>— {t(locale, "noMoreNotifications")} —</Text>
+          <Stamp label={t(locale, "stampSudan")} />
         </View>
       ) : null}
     </Screen>

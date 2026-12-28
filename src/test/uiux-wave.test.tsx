@@ -196,8 +196,17 @@ describe("public pages: register identity, distinct layouts", () => {
 
     const Developer = pageComponent(DeveloperRoute);
     const { container: developer } = render(<Developer />);
-    expect(developer.querySelector('[data-pose="carry"]')).not.toBeNull();
+    // Image 1 / SPEC §8.1: دفتر with the code laptop, identity card
+    // («ح ب» disc + «مطور مدرستي» chip), Sudan/version cards, filled
+    // contact button and the round Sudan stamp — not the old carry pose.
+    expect(developer.querySelectorAll('[data-pose="code"]').length).toBeGreaterThanOrEqual(2);
     expect(developer.querySelectorAll(".sticker").length).toBeGreaterThanOrEqual(3);
+    expect(screen.getByText("ح ب")).toBeInTheDocument();
+    expect(screen.getByText("مطور مدرستي")).toBeInTheDocument();
+    expect(screen.getAllByText("صُنع في السودان").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText("الإصدار").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByRole("link", { name: /تواصل معنا/ })).toBeInTheDocument();
+    expect(screen.getAllByText("مدرستي — السودان").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("توقيع المطوّر")).toBeInTheDocument();
   });
 

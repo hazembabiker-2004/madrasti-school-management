@@ -145,10 +145,16 @@ describe("MyDaySection", () => {
     // Fees card: no finance.view, so unavailable -- not a fake zero.
     expect(screen.getByText("غير متاح لحسابك بعد")).toBeInTheDocument();
     expect(screen.queryByText(/المتبقي/)).not.toBeInTheDocument();
-    // Exactly one primary action in the section.
-    const primaries = container.querySelectorAll("a.bg-primary, button.bg-primary");
+    // Exactly one primary action in the section: the pictured
+    // chalkboard-green filled button (light primary→primary-deep
+    // settle, SPEC §5) opening «أبنائي»; notifications stays outline.
+    const primaries = container.querySelectorAll("a.from-primary, button.from-primary");
     expect(primaries).toHaveLength(1);
-    expect(screen.getByRole("link", { name: /عرض إشعاراتي/ })).toBeInTheDocument();
+    expect(primaries[0]).toHaveClass("bg-gradient-to-b", "to-primary-deep");
+    expect(primaries[0]).toHaveTextContent("افتح أبنائي");
+    const notifications = screen.getByRole("link", { name: /عرض إشعاراتي/ });
+    expect(notifications).toBeInTheDocument();
+    expect(notifications).not.toHaveClass("from-primary");
   });
 
   it("staff member without a self/child link sees no family section", async () => {

@@ -12,7 +12,7 @@ const TabsList = React.forwardRef<
   <TabsPrimitive.List
     ref={ref}
     className={cn(
-      "no-scrollbar inline-flex min-h-11 max-w-full items-center justify-start gap-1 overflow-x-auto rounded-none border-b bg-transparent p-0 text-muted-foreground",
+      "no-scrollbar inline-flex min-h-12 max-w-full items-center justify-start gap-1 overflow-x-auto rounded-full border border-border bg-card p-1 text-muted-foreground",
       className,
     )}
     {...props}
@@ -27,7 +27,7 @@ const TabsTrigger = React.forwardRef<
   <TabsPrimitive.Trigger
     ref={ref}
     className={cn(
-      "inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-t-lg border border-b-0 border-transparent px-4 py-2 text-sm font-medium cursor-pointer transition-[background-color,color,border-color,scale] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:text-foreground active:scale-[0.98] focus-visible:outline-hidden motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 disabled:cursor-not-allowed data-[state=active]:border-border data-[state=active]:bg-card data-[state=active]:font-semibold data-[state=active]:text-foreground",
+      "inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-full border border-transparent px-4 py-2 text-sm font-semibold cursor-pointer transition-[background-color,color,border-color,scale] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:bg-chip-sand hover:text-foreground active:scale-[0.98] focus-visible:outline-hidden motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:ring-[3px] focus-visible:ring-chip-green disabled:pointer-events-none disabled:opacity-50 disabled:cursor-not-allowed data-[state=active]:border-primary data-[state=active]:bg-primary data-[state=active]:font-bold data-[state=active]:text-primary-foreground",
       className,
     )}
     {...props}

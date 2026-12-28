@@ -52,7 +52,7 @@ function Card({
   return (
     <section className="notebook-surface p-6">
       <h2 className="mb-4 flex items-center gap-2 font-bold">
-        <span className="stamp-outline grid size-9 place-items-center text-primary">
+        <span className="stamp-outline grid size-9 place-items-center bg-chip-green text-primary">
           <Icon className="size-4" aria-hidden />
         </span>
         {title}
@@ -234,7 +234,7 @@ function DashboardPage() {
                     >
                       <div className="flex items-center gap-3">
                         <span
-                          className="stamp-outline grid size-10 shrink-0 place-items-center text-sm font-bold text-primary"
+                          className="grid size-11 shrink-0 place-items-center rounded-full bg-chip-green text-sm font-bold text-chip-green-foreground"
                           aria-hidden
                         >
                           {initials(orgName(m, lang))}

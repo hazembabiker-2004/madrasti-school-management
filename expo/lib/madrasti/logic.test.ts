@@ -515,11 +515,13 @@ describe("unified direction (final UI gate blocker 4)", () => {
     const ui = readFileSync(join(import.meta.dir, "../../components/madrasti/ui.tsx"), "utf8");
     expect(ui).not.toContain("row-reverse");
     expect(ui).not.toContain("borderStartWidth");
-    expect(ui).toContain("borderRightWidth");
-    expect(ui).toContain("borderLeftWidth");
+    // Redesign-16: the red margin rule lives on RuledPaper, placed by
+    // the app locale's physical margin edge (right in Arabic).
+    expect(ui).toContain("export function RuledPaper");
+    expect(ui).toContain('dir.marginEdge === "right" ? { right: 18 } : { left: 18 }');
     const layout = readFileSync(join(import.meta.dir, "../../app/_layout.tsx"), "utf8");
     expect(layout).toContain("direction: dir.direction");
-    // Root provider: Card margin edge follows the app locale even on
+    // Root provider: direction follows the app locale even on
     // screens that do not render through Screen (login/set-password).
     expect(layout).toContain("<DirectionProvider locale={locale}>");
     const setPassword = readFileSync(join(import.meta.dir, "../../app/set-password.tsx"), "utf8");

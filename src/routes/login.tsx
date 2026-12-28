@@ -1,12 +1,25 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { Eye, EyeOff, KeyRound, ScrollText, ShieldCheck } from "lucide-react";
+import {
+  ArrowLeft,
+  Download,
+  Eye,
+  EyeOff,
+  Info,
+  KeyRound,
+  Lock,
+  Mail,
+  ScrollText,
+  ShieldCheck,
+  Code2,
+} from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Brand } from "@/components/app/Brand";
 import { ConnectionRetryButton } from "@/components/app/ConnectionState";
 import { DaftarMascot } from "@/components/app/MosaicWelcome";
+import { SpeechBubble, Squiggle, StampCircle } from "@/components/app/notebook";
 import { useCaptchaField } from "@/components/app/CaptchaField";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -135,18 +148,20 @@ function LoginPage() {
 
   return (
     <main className="grid min-h-screen lg:grid-cols-[1.05fr_1fr]">
-      <section className="relative hidden overflow-hidden bg-sidebar text-sidebar-foreground lg:flex lg:flex-col lg:justify-between lg:p-12">
+      <section className="relative hidden overflow-hidden bg-primary-deep text-white lg:flex lg:flex-col lg:justify-between lg:p-12">
         <div className="flex items-center gap-4">
           <Brand />
           <DaftarMascot className="size-20" />
         </div>
         <div className="max-w-lg">
-          <h2 className="text-4xl font-bold leading-snug">{t("auth.panelTitle")}</h2>
+          <h2 className="text-4xl font-extrabold leading-snug text-white">
+            {t("auth.panelTitle")}
+          </h2>
           <p className="mt-4 text-lg leading-9 opacity-90">{t("auth.panelBody")}</p>
           <ul className="mt-8 space-y-3">
             {features.map((f) => (
               <li key={f.label} className="flex items-center gap-3 text-base">
-                <span className="stamp-outline grid size-9 place-items-center text-sidebar-primary">
+                <span className="grid size-11 place-items-center rounded-[14px] bg-chip-green text-primary">
                   <f.icon className="size-4" aria-hidden />
                 </span>
                 {f.label}
@@ -159,14 +174,24 @@ function LoginPage() {
 
       <section className="flex items-center justify-center px-4 py-10 sm:px-8">
         <div className="w-full max-w-md">
-          <div className="mb-8 flex items-center justify-between lg:hidden">
-            <Brand />
-            <DaftarMascot className="size-14" />
-          </div>
-          <div className="mb-6 flex items-start justify-between gap-4">
-            <div>
-              <h1 className="text-3xl font-bold leading-tight">{t("auth.title")}</h1>
+          <div className="mb-4 flex items-start justify-between gap-4">
+            <div className="relative mx-auto text-center lg:mx-0 lg:text-start">
+              <div className="relative inline-block">
+                <DaftarMascot className="size-24" />
+                <SpeechBubble className="absolute -top-2 start-full ms-1 whitespace-nowrap">
+                  {t("auth.welcomeBubble")}
+                </SpeechBubble>
+              </div>
+              <StampCircle className="absolute -end-24 top-6 hidden sm:grid lg:hidden">
+                {t("common.sudanStamp")}
+              </StampCircle>
+              <h1 className="mt-2 font-display text-5xl font-extrabold leading-tight text-ink-navy">
+                {t("common.appName")}
+              </h1>
+              <p className="mt-1 text-lg font-semibold text-primary">{t("common.tagline")}</p>
+              <Squiggle tone="red" className="mx-auto mt-2 lg:mx-0" />
               <p className="mt-2 text-base leading-7 text-muted-foreground">{t("auth.subtitle")}</p>
+              <span className="sr-only">{t("auth.title")}</span>
             </div>
             <Button
               variant="ghost"
@@ -190,18 +215,26 @@ function LoginPage() {
             ) : null}
             <div className="space-y-2">
               <Label htmlFor="email">{t("auth.email")}</Label>
-              <Input
-                id="email"
-                type="email"
-                autoComplete="email"
-                dir="ltr"
-                className="h-11 rounded-xl text-start"
-                placeholder={t("auth.emailPlaceholder")}
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                aria-invalid={Boolean(fieldErrors.email)}
-                aria-describedby={fieldErrors.email ? "email-error" : undefined}
-              />
+              <div className="relative">
+                <span
+                  aria-hidden
+                  className="pointer-events-none absolute start-2.5 top-1/2 z-10 grid size-9 -translate-y-1/2 place-items-center rounded-full bg-chip-green text-primary"
+                >
+                  <Mail className="size-4" aria-hidden />
+                </span>
+                <Input
+                  id="email"
+                  type="email"
+                  autoComplete="email"
+                  dir="ltr"
+                  className="ps-14 text-start"
+                  placeholder={t("auth.emailPlaceholder")}
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  aria-invalid={Boolean(fieldErrors.email)}
+                  aria-describedby={fieldErrors.email ? "email-error" : undefined}
+                />
+              </div>
               {fieldErrors.email ? (
                 <p id="email-error" className="text-sm text-destructive">
                   {t(`auth.${fieldErrors.email}`)}
@@ -211,12 +244,18 @@ function LoginPage() {
             <div className="space-y-2">
               <Label htmlFor="password">{t("auth.password")}</Label>
               <div className="relative">
+                <span
+                  aria-hidden
+                  className="pointer-events-none absolute start-2.5 top-1/2 z-10 grid size-9 -translate-y-1/2 place-items-center rounded-full bg-chip-amber text-chip-amber-foreground"
+                >
+                  <Lock className="size-4" aria-hidden />
+                </span>
                 <Input
                   id="password"
                   type={showPassword ? "text" : "password"}
                   autoComplete="current-password"
                   dir="ltr"
-                  className="h-11 rounded-xl pe-11 text-start"
+                  className="pe-12 ps-14 text-start"
                   placeholder={t("auth.passwordPlaceholder")}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -225,7 +264,7 @@ function LoginPage() {
                 />
                 <button
                   type="button"
-                  className="absolute end-1 top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="absolute end-1.5 top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-chip-sand focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-chip-green"
                   aria-label={showPassword ? t("auth.hidePassword") : t("auth.showPassword")}
                   onClick={() => setShowPassword((v) => !v)}
                 >
@@ -267,16 +306,17 @@ function LoginPage() {
             <Button
               type="submit"
               size="lg"
-              className="min-h-12 w-full rounded-xl text-base"
+              className="min-h-[54px] w-full text-[17px]"
               disabled={submitting || connectionDown}
               aria-busy={submitting || undefined}
             >
               {submitting ? t("auth.signingIn") : t("auth.signIn")}
+              <ArrowLeft className="size-5 rtl:rotate-0 ltr:rotate-180" aria-hidden />
             </Button>
-            <p className="text-center text-sm">
+            <p className="text-start text-sm">
               <Link
                 to="/set-password"
-                className="inline-flex min-h-11 items-center px-2 text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                className="inline-flex min-h-11 items-center px-2 font-semibold text-primary underline-offset-4 hover:underline"
               >
                 {t("auth.forgotPassword")}
               </Link>
@@ -288,17 +328,18 @@ function LoginPage() {
           >
             {(
               [
-                ["/download", "public.nav.download"],
-                ["/about", "public.nav.about"],
-                ["/privacy", "public.nav.privacy"],
-                ["/developer", "public.nav.developer"],
+                ["/download", "public.nav.download", Download],
+                ["/about", "public.nav.about", Info],
+                ["/privacy", "public.nav.privacy", ShieldCheck],
+                ["/developer", "public.nav.developer", Code2],
               ] as const
-            ).map(([to, key]) => (
+            ).map(([to, key, Icon]) => (
               <Link
                 key={to}
                 to={to}
-                className="inline-flex min-h-11 items-center py-1 underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="inline-flex min-h-11 flex-col items-center gap-1 rounded-[14px] px-3 py-2 font-semibold text-primary transition-colors hover:bg-chip-green focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-chip-green"
               >
+                <Icon className="size-5" aria-hidden />
                 {t(key)}
               </Link>
             ))}

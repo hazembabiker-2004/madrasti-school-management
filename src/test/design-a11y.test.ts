@@ -23,11 +23,11 @@ describe("mobile / accessibility / dark / print / motion (notebook skin)", () =>
   it("uses AA foregrounds on primary and stamp surfaces in both themes", () => {
     // Light: sheet on chalkboard green 7.86:1, sheet on stamp red 6.26:1.
     // Dark: night-ink text on the lightened green 7.67:1, on stamp 6.78:1.
-    expect(styles).toContain("--primary-foreground: oklch(0.994 0.007 88.6)");
+    expect(styles).toContain("--primary-foreground: oklch(1 0 0)"); // white on chalkboard green
     expect(styles).toContain("--primary-foreground: oklch(0.236 0.031 162.3)");
     expect(styles).toContain("--destructive-foreground: oklch(0.216 0.042 35)");
     // Field boundaries stay identifiable (>= 3:1) in both themes.
-    expect(styles).toContain("--input: oklch(0.544 0.03 87.9)");
+    expect(styles).toContain("--input: oklch(0.593 0.05 89)");
     expect(styles).toContain("--input: oklch(0.663 0.021 152.6)");
   });
 
@@ -58,10 +58,10 @@ describe("mobile / accessibility / dark / print / motion (notebook skin)", () =>
     expect(shell).not.toContain("tracking-wide");
   });
 
-  it("keeps select text at 16px on mobile and icon buttons at 44px", () => {
+  it("keeps select text at 16px on mobile and pictured 48px buttons", () => {
     expect(read("components/ui/select.tsx")).toContain("text-base");
-    expect(read("components/ui/button-variants.ts")).toContain('icon: "size-11"');
-    expect(read("components/ui/button-variants.ts")).toContain('default: "h-11 px-4 py-2"');
+    expect(read("components/ui/button-variants.ts")).toContain('icon: "size-12"');
+    expect(read("components/ui/button-variants.ts")).toContain('default: "h-12 px-5 py-2"');
   });
 
   it("makes wide register tables a labelled, focusable scroll region", () => {

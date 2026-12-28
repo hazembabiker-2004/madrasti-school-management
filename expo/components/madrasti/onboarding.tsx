@@ -4,7 +4,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { MosaicName, WavingDaftar } from "./mosaic-welcome";
 import { fontFamily, useMadrastiColors } from "./theme";
-import { Btn } from "./ui";
+import { Btn, RuledPaper, Squiggle } from "./ui";
 import { resolveDirection } from "@/lib/madrasti/direction";
 import { t } from "@/lib/madrasti/i18n";
 import type { Locale } from "@/lib/madrasti/logic";
@@ -69,27 +69,20 @@ export function FirstRunWelcome({ locale }: { locale: Locale }) {
   const page = ONBOARDING_PAGES[index] ?? ONBOARDING_PAGES[0];
   if (!page) return null;
   const last = isLastOnboardingPage(index);
-  const margin =
-    dir.marginEdge === "right"
-      ? { borderRightWidth: 4, borderRightColor: colors.margin }
-      : { borderLeftWidth: 4, borderLeftColor: colors.margin };
-
   return (
     <View
-      style={[
-        {
-          position: "absolute",
-          top: 0,
-          right: 0,
-          bottom: 0,
-          left: 0,
-          backgroundColor: colors.bg,
-          direction: dir.direction,
-          zIndex: 30,
-        },
-        margin,
-      ]}
+      style={{
+        position: "absolute",
+        top: 0,
+        right: 0,
+        bottom: 0,
+        left: 0,
+        backgroundColor: colors.bg,
+        direction: dir.direction,
+        zIndex: 30,
+      }}
     >
+      <RuledPaper holes />
       <SafeAreaView style={{ flex: 1 }} edges={["top", "bottom", "left", "right"]}>
         {/* Ledger index tabs: one tab per section, the open section
             raised on the paper like a thumb index in a bound register. */}
@@ -111,8 +104,8 @@ export function FirstRunWelcome({ locale }: { locale: Locale }) {
                 minHeight: 44,
                 justifyContent: "center",
                 alignItems: "center",
-                borderTopLeftRadius: 8,
-                borderTopRightRadius: 8,
+                borderTopLeftRadius: 14,
+                borderTopRightRadius: 14,
                 borderWidth: 1,
                 borderBottomWidth: i === index ? 0 : 1,
                 borderColor: colors.border,
@@ -151,8 +144,8 @@ export function FirstRunWelcome({ locale }: { locale: Locale }) {
           <Text
             accessibilityRole="header"
             style={{
-              color: colors.ink,
-              fontSize: 24,
+              color: colors.inkNavy,
+              fontSize: 28,
               lineHeight: 38,
               fontWeight: "800",
               fontFamily: fontFamily.bold,
@@ -161,10 +154,7 @@ export function FirstRunWelcome({ locale }: { locale: Locale }) {
           >
             {t(locale, page.titleKey)}
           </Text>
-          <View style={{ alignSelf: "stretch", gap: 3 }}>
-            <View style={{ height: 3, backgroundColor: colors.primary }} />
-            <View style={{ height: 1, backgroundColor: colors.brass }} />
-          </View>
+          <Squiggle width={150} />
           <Text
             style={{
               color: colors.muted,
@@ -185,6 +175,22 @@ export function FirstRunWelcome({ locale }: { locale: Locale }) {
         </ScrollView>
 
         <View style={{ paddingHorizontal: 20, paddingBottom: 16, gap: 10 }}>
+          <View
+            accessibilityElementsHidden
+            style={{ flexDirection: "row", gap: 8, justifyContent: "center" }}
+          >
+            {ONBOARDING_PAGES.map((entry, i) => (
+              <View
+                key={entry.id}
+                style={{
+                  width: i === index ? 26 : 10,
+                  height: 10,
+                  borderRadius: 999,
+                  backgroundColor: i === index ? colors.primary : colors.border,
+                }}
+              />
+            ))}
+          </View>
           <Btn
             label={last ? t(locale, "onboardingStart") : t(locale, "continue")}
             onPress={() => (last ? finish() : setIndex(nextOnboardingIndex(index)))}

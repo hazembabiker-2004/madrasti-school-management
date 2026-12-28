@@ -1,9 +1,11 @@
 import { Redirect, Tabs } from "expo-router";
+import type { BottomTabBarProps } from "expo-router/js-tabs";
 import { useEffect, useState } from "react";
-import type { ColorValue } from "react-native";
+import { Pressable, Text, View, type ColorValue } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle, Path, Rect } from "react-native-svg";
 
-import { useMadrastiColors, fontFamily } from "@/components/madrasti/ui";
+import { chipColors, fontFamily, useMadrastiColors } from "@/components/madrasti/ui";
 import { fetchUnreadCount } from "@/lib/madrasti/api";
 import { scaledFontSize, scaledLineHeight } from "@/lib/madrasti/comfort";
 import { useComfort } from "@/lib/madrasti/comfort-provider";
@@ -66,6 +68,147 @@ function TabIcon({ kind, color }: { kind: TabKind; color: ColorValue }) {
   );
 }
 
+/**
+ * Bottom navigation of the 16 images (SPEC §5): cream card bar with
+ * rounded top corners, the active tab inside a green pastel pill with
+ * a small red margin line under it, red count badge on notices.
+ * Role-hidden tabs stay hidden (visibleTabs is the same authority the
+ * hrefs use); every tab keeps its title/icon/accessibility label.
+ */
+function NotebookTabBar({
+  state,
+  descriptors,
+  emitter,
+  navigateToTab,
+  visible,
+  locale,
+}: BottomTabBarProps & { visible: readonly string[]; locale: "ar" | "en" }) {
+  const colors = useMadrastiColors();
+  const { effective } = useComfort();
+  const insets = useSafeAreaInsets();
+  const active = chipColors(colors, "green");
+  const routes = state.routes.filter(
+    (route) =>
+      route.name === "index" ||
+      route.name === "notifications" ||
+      route.name === "more" ||
+      visible.includes(route.name),
+  );
+  return (
+    <View
+      style={{
+        direction: resolveDirection(locale).direction,
+        flexDirection: "row",
+        backgroundColor: colors.card,
+        borderTopWidth: 1,
+        borderTopColor: colors.border,
+        borderTopLeftRadius: 20,
+        borderTopRightRadius: 20,
+        paddingTop: 8,
+        paddingHorizontal: 6,
+        paddingBottom: Math.max(insets.bottom, 8),
+        shadowColor: colors.inkNavy,
+        shadowOffset: { width: 0, height: -2 },
+        shadowOpacity: 0.07,
+        shadowRadius: 10,
+        elevation: 4,
+      }}
+    >
+      {routes.map((route) => {
+        const options = descriptors[route.key]?.options;
+        const focused = state.index === state.routes.indexOf(route);
+        const label = typeof options?.title === "string" ? options.title : route.name;
+        const badge = options?.tabBarBadge;
+        const onPress = () => {
+          const event = emitter.emit({
+            type: "tabPress",
+            target: route.key,
+            canPreventDefault: true,
+          });
+          if (!focused && !event.defaultPrevented) navigateToTab(route.key);
+        };
+        return (
+          <Pressable
+            key={route.key}
+            accessibilityRole="tab"
+            accessibilityLabel={label}
+            accessibilityState={{ selected: focused }}
+            onPress={onPress}
+            style={{ flex: 1, alignItems: "center", minHeight: effective.simpleMode ? 64 : 56 }}
+          >
+            <View
+              style={{
+                alignItems: "center",
+                gap: 2,
+                borderRadius: 16,
+                paddingHorizontal: 10,
+                paddingVertical: 5,
+                backgroundColor: focused ? active.backgroundColor : "transparent",
+              }}
+            >
+              <View>
+                {options?.tabBarIcon?.({
+                  focused,
+                  color: focused ? colors.primary : colors.muted,
+                  size: 24,
+                })}
+                {badge !== undefined && badge !== null && Number(badge) > 0 ? (
+                  <View
+                    style={{
+                      position: "absolute",
+                      top: -5,
+                      insetInlineEnd: -10,
+                      minWidth: 18,
+                      height: 18,
+                      borderRadius: 9,
+                      backgroundColor: colors.marginRed,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      paddingHorizontal: 4,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        color: colors.onPrimary,
+                        fontSize: scaledFontSize(11, effective),
+                        lineHeight: scaledLineHeight(11, effective),
+                        fontWeight: "800",
+                        fontFamily: fontFamily.bold,
+                      }}
+                    >
+                      {badge}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+              <Text
+                numberOfLines={1}
+                style={{
+                  color: focused ? colors.primary : colors.muted,
+                  fontSize: scaledFontSize(11, effective),
+                  lineHeight: scaledLineHeight(11, effective),
+                  fontWeight: "700",
+                  fontFamily: fontFamily.bold,
+                }}
+              >
+                {label}
+              </Text>
+              <View
+                style={{
+                  width: 18,
+                  height: 3,
+                  borderRadius: 999,
+                  backgroundColor: focused ? colors.marginRed : "transparent",
+                }}
+              />
+            </View>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 export default function TabsLayout() {
   const { ready, session, org, locale, perms } = useSession();
   const colors = useMadrastiColors();
@@ -106,17 +249,12 @@ export default function TabsLayout() {
 
   return (
     <Tabs
+      tabBar={(props) => <NotebookTabBar {...props} visible={tabs} locale={locale} />}
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: colors.primary,
         tabBarInactiveTintColor: colors.muted,
-        tabBarStyle: {
-          direction: resolveDirection(locale).direction,
-          minHeight: effective.simpleMode ? 76 : 64,
-          paddingBottom: 6,
-          backgroundColor: colors.card,
-          borderTopColor: colors.border,
-        },
+        tabBarStyle: { backgroundColor: colors.card, borderTopColor: colors.border },
         tabBarLabelStyle: {
           // In-app font step; the OS scale applies on top, and the
           // bar grows (minHeight) instead of clipping the label.

@@ -24,6 +24,8 @@ import appCss from "../styles.css?url";
 import { ConnectionCheckingPage, ConnectionErrorPage } from "@/components/app/ConnectionState";
 import { ConnectionContext, type ConnectionReason } from "@/lib/connection-context";
 import { DaftarMascot, OpeningSplash } from "@/components/app/MosaicWelcome";
+import { Squiggle, StampCircle } from "@/components/app/notebook";
+import { Home, Search } from "lucide-react";
 import { FirstRunWelcome } from "@/components/app/WelcomeFlow";
 import { Button } from "@/components/ui/button";
 import {
@@ -51,15 +53,33 @@ function NotFoundComponent() {
     scrubCredentialUrlAnyPath();
   }, []);
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4">
-      <div className="notebook-surface ledger-margin max-w-md px-8 py-8 text-center">
-        <DaftarMascot className="mx-auto size-20" />
-        <h1 className="mt-2 text-5xl font-bold text-foreground">404</h1>
-        <h2 className="mt-4 text-xl font-semibold text-foreground">{t("errors.notFoundTitle")}</h2>
-        <p className="mt-2 text-sm leading-6 text-muted-foreground">{t("errors.notFoundBody")}</p>
-        <Button asChild className="mt-6">
-          <Link to="/">{t("common.goHome")}</Link>
+    <div className="spiral-holes flex min-h-screen items-center justify-center px-4 pe-6">
+      <div className="relative w-full max-w-md px-4 py-8 text-center">
+        <h1 className="font-display text-[96px] font-extrabold leading-none text-ink-navy">404</h1>
+        <Squiggle className="mx-auto mt-2 w-44" />
+        <div className="relative mx-auto mt-4 w-fit">
+          <DaftarMascot pose="search" className="size-36" />
+          <StampCircle tone="red" className="absolute -start-16 bottom-0 size-20">
+            {t("errors.notFoundStamp")}
+          </StampCircle>
+        </div>
+        <h2 className="mt-4 text-2xl font-extrabold">{t("errors.notFoundTitle")}</h2>
+        <p className="mt-2 text-base leading-7 text-muted-foreground">{t("errors.notFoundBody")}</p>
+        <Button asChild size="lg" className="mt-6 min-h-[54px] px-8 text-[17px]">
+          <Link to="/">
+            <Home className="size-5" aria-hidden />
+            {t("common.goHome")}
+          </Link>
         </Button>
+        <p className="mt-4">
+          <Link
+            to="/developer"
+            className="inline-flex min-h-11 items-center gap-2 font-semibold text-primary underline-offset-4 hover:underline"
+          >
+            <Search className="size-4" aria-hidden />
+            {t("errors.notFoundSupport")}
+          </Link>
+        </p>
       </div>
     </div>
   );
@@ -107,8 +127,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
       { name: "color-scheme", content: "light dark" },
       // Browser chrome matches the paper / night-ink grounds in styles.css.
-      { name: "theme-color", media: "(prefers-color-scheme: light)", content: "#f6f1e7" },
-      { name: "theme-color", media: "(prefers-color-scheme: dark)", content: "#141a17" },
+      { name: "theme-color", media: "(prefers-color-scheme: light)", content: "#fbf3df" },
+      { name: "theme-color", media: "(prefers-color-scheme: dark)", content: "#15211b" },
       { title: "مدرستي | Madrasti" },
       { name: "description", content: "منصة عربية لإدارة المدارس والمؤسسات التعليمية." },
       { property: "og:title", content: "مدرستي | Madrasti" },
@@ -124,9 +144,26 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
       { rel: "manifest", href: "/manifest.webmanifest" },
       { rel: "apple-touch-icon", href: "/icons/apple-touch-icon.png" },
-      // No third-party fonts: Google Fonts disclosed visitor IPs on
-      // sign-in/recovery pages. Local/system stack in styles.css
-      // until self-hosted woff2 files land with pinned hashes.
+      // Self-hosted subset fonts only (public/fonts/, assembled from
+      // fonts-src/ text parts, OFL-1.1): no
+      // third-party font host sees visitor IPs on sign-in/recovery
+      // pages. Preload the two weights every page paints first —
+      // Plex 400 body and Kufi 800 headings; 500/600/700 load on use
+      // via @font-face in styles.css.
+      {
+        rel: "preload",
+        href: "/fonts/ibm-plex-sans-arabic-400.woff2",
+        as: "font",
+        type: "font/woff2",
+        crossOrigin: "anonymous",
+      },
+      {
+        rel: "preload",
+        href: "/fonts/noto-kufi-arabic-800.woff2",
+        as: "font",
+        type: "font/woff2",
+        crossOrigin: "anonymous",
+      },
     ],
   }),
   shellComponent: RootShell,

@@ -8,6 +8,7 @@ import {
   SPLASH_MAX_MS,
   useKnownOrgName,
 } from "@/lib/mosaic";
+import { SpeechBubble, Squiggle } from "@/components/app/notebook";
 import { cn } from "@/lib/utils";
 
 /**
@@ -21,7 +22,18 @@ import { cn } from "@/lib/utils";
  * 40px on a weak phone and costs one inline SVG, so it works offline
  * and adds nothing to the bundle but its own paths.
  */
-export type DaftarPose = "wave" | "point" | "stamp" | "carry" | "trip";
+export type DaftarPose =
+  | "wave"
+  | "point"
+  | "stamp"
+  | "carry"
+  | "trip"
+  | "search"
+  | "key"
+  | "bell"
+  | "code"
+  | "shield"
+  | "sleep";
 
 export function DaftarMascot({
   className,
@@ -74,6 +86,11 @@ export function DaftarMascot({
         pathLength={1}
         className="fill-card stroke-foreground"
       />
+      {/* Green spiral cover edge on the end leaf, as pictured. */}
+      <path
+        d="M70 18c-6.5-1.2-14.5 0-22 4v52c7.5-4 15.5-5.2 22-4z"
+        className="fill-chip-green opacity-70"
+      />
       <path
         d="M48 22v52"
         strokeWidth="3"
@@ -97,8 +114,20 @@ export function DaftarMascot({
         className="stroke-muted-foreground/60"
       />
       {/* Eyes and smile: the دفتر is pleased to see you. */}
-      <circle cx="39" cy="40" r="3.2" className="fill-foreground" />
-      <circle cx="57" cy="40" r="3.2" className="fill-foreground" />
+      {pose === "sleep" ? (
+        <path
+          d="M34 40c2 2 8 2 10 0M52 40c2 2 8 2 10 0"
+          fill="none"
+          strokeWidth="3"
+          strokeLinecap="round"
+          className="stroke-foreground"
+        />
+      ) : (
+        <>
+          <circle cx="39" cy="40" r="3.2" className="fill-foreground" />
+          <circle cx="57" cy="40" r="3.2" className="fill-foreground" />
+        </>
+      )}
       {pose === "trip" ? null : (
         <path
           d="M42 50c2 2.4 10 2.4 12 0"
@@ -199,6 +228,92 @@ export function DaftarMascot({
           />
         </g>
       ) : null}
+      {pose === "search" ? (
+        <g>
+          <circle
+            cx="66"
+            cy="52"
+            r="11"
+            fill="none"
+            strokeWidth="3.5"
+            className="stroke-ink-navy"
+          />
+          <path d="M74 60l10 10" strokeWidth="5" strokeLinecap="round" className="stroke-brass" />
+        </g>
+      ) : null}
+      {pose === "key" ? (
+        <g>
+          <circle cx="14" cy="34" r="7" fill="none" strokeWidth="3.5" className="stroke-brass" />
+          <path
+            d="M19 40l10 12M25 47l6-2M28 51l6-2"
+            fill="none"
+            strokeWidth="3.5"
+            strokeLinecap="round"
+            className="stroke-brass"
+          />
+        </g>
+      ) : null}
+      {pose === "bell" ? (
+        <g>
+          <path
+            d="M14 58c0-10 4-16 10-16s10 6 10 16l3 6H11z"
+            strokeWidth="3"
+            strokeLinejoin="round"
+            className="fill-chip-amber stroke-brass"
+          />
+          <circle cx="24" cy="69" r="3.5" className="fill-brass" />
+          <circle cx="34" cy="40" r="4" className="fill-margin-red" />
+        </g>
+      ) : null}
+      {pose === "code" ? (
+        <g>
+          <rect
+            x="60"
+            y="52"
+            width="30"
+            height="22"
+            rx="3"
+            strokeWidth="3"
+            className="fill-primary-deep stroke-primary-deep"
+          />
+          <path
+            d="M70 58l-6 5 6 5M80 58l6 5-6 5"
+            fill="none"
+            strokeWidth="2.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="stroke-card"
+          />
+        </g>
+      ) : null}
+      {pose === "shield" ? (
+        <g>
+          <path
+            d="M75 44l13 4v12c0 10-6 16-13 20-7-4-13-10-13-20V48z"
+            strokeWidth="3"
+            strokeLinejoin="round"
+            className="fill-primary stroke-primary-deep"
+          />
+          <rect x="68" y="60" width="14" height="11" rx="2" className="fill-card" />
+          <path
+            d="M71 60v-4a4 4 0 0 1 8 0v4"
+            fill="none"
+            strokeWidth="2.8"
+            className="stroke-card"
+          />
+          <circle cx="75" cy="65.5" r="2" className="fill-primary-deep" />
+        </g>
+      ) : null}
+      {pose === "sleep" ? (
+        <path
+          d="M70 22h10l-10 10h10"
+          fill="none"
+          strokeWidth="3"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="stroke-chip-lavender-foreground"
+        />
+      ) : null}
       {/* Feet: two register tabs. */}
       <path
         d="M36 76v6M60 76v6"
@@ -277,7 +392,14 @@ export function WelcomeMosaic({
         className,
       )}
     >
-      <DaftarMascot className={cn(compact ? "size-11" : "size-20", draw && "daftar-draw")} />
+      <div className="relative shrink-0">
+        <DaftarMascot className={cn(compact ? "size-11" : "size-20", draw && "daftar-draw")} />
+        {compact ? null : (
+          <SpeechBubble className="absolute -top-3 start-full ms-1 whitespace-nowrap">
+            {t("common.daftarHello")}
+          </SpeechBubble>
+        )}
+      </div>
       <div className="min-w-0">
         {greeting ? (
           <p className={cn("text-muted-foreground", compact ? "text-sm" : "text-base")}>
@@ -286,12 +408,13 @@ export function WelcomeMosaic({
         ) : null}
         <p
           className={cn(
-            "truncate font-bold leading-snug text-primary",
+            "truncate font-display font-extrabold leading-snug text-ink-navy",
             compact ? "text-lg" : "text-3xl",
           )}
         >
           <MosaicName name={name} />
         </p>
+        {compact ? null : <Squiggle className="mt-1" />}
         {hint ? (
           <p className={cn("text-muted-foreground", compact ? "text-sm" : "mt-1 text-base")}>
             {hint}
@@ -335,9 +458,9 @@ export function MosaicProgress({
           key={i}
           aria-hidden
           className={cn(
-            "h-2.5 w-4 rounded-[2px] border border-border transition-colors duration-300 motion-reduce:transition-none",
+            "h-2.5 w-4 rounded-full border border-border-green transition-colors duration-300 motion-reduce:transition-none",
             percent === undefined
-              ? "animate-pulse bg-primary/40 motion-reduce:animate-none"
+              ? "animate-pulse bg-primary-bright motion-reduce:animate-none"
               : i < filled
                 ? "bg-primary"
                 : "bg-muted",
@@ -396,13 +519,21 @@ export function OpeningSplash({ ready, onDone }: { ready: boolean; onDone?: () =
         phase === "leaving" && "opacity-0",
       )}
     >
-      <div className="w-full max-w-md">
+      <div className="spiral-holes w-full max-w-md pe-5">
         <WelcomeMosaic
           greeting={t("common.welcomeMosaic")}
-          hint={t("common.tagline")}
+          hint={t("common.preparingData")}
           draw
           className="justify-center"
         />
+        <div className="mt-5 px-2">
+          <MosaicProgress label={t("common.preparingData")} className="justify-center" />
+          <ol className="mt-3 flex items-center justify-center gap-4 text-xs font-semibold text-muted-foreground">
+            <li className="text-primary">✓ {t("auth.signIn")}</li>
+            <li>{t("common.stageSchoolData")}</li>
+            <li>{t("common.stageHome")}</li>
+          </ol>
+        </div>
         <div className="mt-4 text-center">
           <button
             type="button"

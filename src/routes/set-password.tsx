@@ -3,7 +3,11 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 
+import { ArrowRight, Check, Eye, EyeOff, Info, Lock } from "lucide-react";
+
 import { Brand } from "@/components/app/Brand";
+import { DaftarMascot } from "@/components/app/MosaicWelcome";
+import { Squiggle } from "@/components/app/notebook";
 import { useCaptchaField } from "@/components/app/CaptchaField";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -82,6 +86,8 @@ function SetPasswordPage() {
   const [reauthNeeded, setReauthNeeded] = useState(false);
   const [reauthError, setReauthError] = useState(false);
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
   const [confirm, setConfirm] = useState("");
   const [fieldErrors, setFieldErrors] = useState<NewPasswordErrors>({});
   const [emailError, setEmailError] = useState(false);
@@ -264,8 +270,20 @@ function SetPasswordPage() {
     }
   }
 
+  const strengthScore =
+    (password.length >= 10 ? 1 : 0) +
+    (password.length >= 14 ? 1 : 0) +
+    (/[0-9]/.test(password) && /[^0-9A-Za-z]/.test(password) ? 1 : 0) +
+    (/[a-z]/.test(password) && /[A-Z]/.test(password) ? 1 : 0);
+  const strengthLabel =
+    strengthScore >= 3
+      ? t("auth.strengthStrong")
+      : strengthScore >= 2
+        ? t("auth.strengthMedium")
+        : t("auth.strengthWeak");
+
   return (
-    <main className="flex min-h-screen items-center justify-center px-4 py-10 sm:px-8">
+    <main className="spiral-holes flex min-h-screen items-center justify-center px-4 py-10 pe-6 sm:px-8">
       <div className="w-full max-w-md">
         <div className="mb-8 flex items-center justify-between">
           <Brand />
@@ -279,7 +297,13 @@ function SetPasswordPage() {
           </Button>
         </div>
         <div className="mb-6">
-          <h1 className="text-3xl font-bold leading-tight">
+          <div className="relative mb-5 flex items-center justify-center gap-3 rounded-[22px] bg-primary-deep px-5 py-4 text-white">
+            <DaftarMascot pose="key" className="size-20 shrink-0" />
+            <span className="font-display text-3xl font-extrabold text-white">
+              {t("common.daftarName")}
+            </span>
+          </div>
+          <h1 className="text-[28px] font-extrabold leading-[34px]">
             {t(
               phase === "confirm"
                 ? "auth.setPasswordConfirmTitle"
@@ -288,7 +312,8 @@ function SetPasswordPage() {
                   : "auth.resetLinkTitle",
             )}
           </h1>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">
+          <Squiggle className="mt-1.5" />
+          <p className="mt-2 text-base leading-7 text-muted-foreground">
             {phase === "confirm" && pending
               ? pending.hasExistingUser
                 ? pending.currentEmail
@@ -325,7 +350,7 @@ function SetPasswordPage() {
             <Button
               type="button"
               size="lg"
-              className="h-11 w-full rounded-xl"
+              className="min-h-[54px] w-full text-[17px]"
               disabled={submitting}
               onClick={() => {
                 setSubmitting(true);
@@ -338,7 +363,7 @@ function SetPasswordPage() {
               type="button"
               variant="ghost"
               size="lg"
-              className="h-11 w-full rounded-xl"
+              className="min-h-[54px] w-full text-[17px]"
               disabled={submitting}
               onClick={() => {
                 setPending(null);
@@ -366,18 +391,26 @@ function SetPasswordPage() {
             {source === "session" ? (
               <div className="space-y-2">
                 <Label htmlFor="current-password">{t("auth.currentPassword")}</Label>
-                <Input
-                  id="current-password"
-                  type="password"
-                  autoComplete="current-password"
-                  dir="ltr"
-                  className="h-11 rounded-xl text-start"
-                  placeholder={t("auth.passwordPlaceholder")}
-                  value={currentPassword}
-                  onChange={(e) => setCurrentPassword(e.target.value)}
-                  aria-invalid={currentPasswordError}
-                  aria-describedby={currentPasswordError ? "current-password-error" : undefined}
-                />
+                <div className="relative">
+                  <span
+                    aria-hidden
+                    className="pointer-events-none absolute start-2.5 top-1/2 z-10 grid size-9 -translate-y-1/2 place-items-center rounded-full bg-chip-amber text-chip-amber-foreground"
+                  >
+                    <Lock className="size-4" aria-hidden />
+                  </span>
+                  <Input
+                    id="current-password"
+                    type="password"
+                    autoComplete="current-password"
+                    dir="ltr"
+                    className="ps-14 text-start"
+                    placeholder={t("auth.passwordPlaceholder")}
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    aria-invalid={currentPasswordError}
+                    aria-describedby={currentPasswordError ? "current-password-error" : undefined}
+                  />
+                </div>
                 {currentPasswordError ? (
                   <p id="current-password-error" className="text-sm text-destructive">
                     {t("auth.currentPasswordRequired")}
@@ -394,7 +427,7 @@ function SetPasswordPage() {
                   inputMode="numeric"
                   autoComplete="one-time-code"
                   dir="ltr"
-                  className="h-11 rounded-xl text-start"
+                  className="text-start"
                   value={reauthCode}
                   onChange={(e) => setReauthCode(e.target.value)}
                   aria-invalid={reauthError}
@@ -409,38 +442,100 @@ function SetPasswordPage() {
             ) : null}
             <div className="space-y-2">
               <Label htmlFor="new-password">{t("auth.newPassword")}</Label>
-              <Input
-                id="new-password"
-                type="password"
-                autoComplete="new-password"
-                dir="ltr"
-                className="h-11 rounded-xl text-start"
-                placeholder={t("auth.passwordPlaceholder")}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                aria-invalid={Boolean(fieldErrors.password)}
-                aria-describedby={fieldErrors.password ? "new-password-error" : undefined}
-              />
+              <div className="relative">
+                <span
+                  aria-hidden
+                  className="pointer-events-none absolute start-2.5 top-1/2 z-10 grid size-9 -translate-y-1/2 place-items-center rounded-full bg-chip-amber text-chip-amber-foreground"
+                >
+                  <Lock className="size-4" aria-hidden />
+                </span>
+                <Input
+                  id="new-password"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete="new-password"
+                  dir="ltr"
+                  className="pe-12 ps-14 text-start"
+                  placeholder={t("auth.passwordPlaceholder")}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  aria-invalid={Boolean(fieldErrors.password)}
+                  aria-describedby={fieldErrors.password ? "new-password-error" : undefined}
+                />
+                <button
+                  type="button"
+                  className="absolute end-1.5 top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-full text-muted-foreground hover:bg-chip-sand focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-chip-green"
+                  aria-label={showPassword ? t("auth.hidePassword") : t("auth.showPassword")}
+                  onClick={() => setShowPassword((v) => !v)}
+                >
+                  {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                </button>
+              </div>
               {fieldErrors.password ? (
                 <p id="new-password-error" className="text-sm text-destructive">
                   {t(`auth.${fieldErrors.password}`)}
                 </p>
               ) : null}
             </div>
+            <div>
+              <div className="flex items-center justify-between text-sm">
+                <span className="font-semibold">{t("auth.passwordStrength")}</span>
+                <span className="font-bold text-primary">{strengthLabel}</span>
+              </div>
+              <div
+                role="progressbar"
+                aria-label={t("auth.passwordStrength")}
+                aria-valuemin={0}
+                aria-valuemax={4}
+                aria-valuenow={strengthScore}
+                className="mt-2 flex gap-1.5"
+              >
+                {[0, 1, 2, 3].map((i) => (
+                  <span
+                    key={i}
+                    aria-hidden
+                    className={
+                      i < strengthScore
+                        ? "h-2 flex-1 rounded-full bg-primary-bright"
+                        : "h-2 flex-1 rounded-full bg-paper-deep"
+                    }
+                  />
+                ))}
+              </div>
+              <p className="mt-2 flex items-center gap-1.5 text-sm text-muted-foreground">
+                <Info className="size-4" aria-hidden />
+                {t("auth.passwordRule")}
+              </p>
+            </div>
             <div className="space-y-2">
               <Label htmlFor="confirm-password">{t("auth.confirmPassword")}</Label>
-              <Input
-                id="confirm-password"
-                type="password"
-                autoComplete="new-password"
-                dir="ltr"
-                className="h-11 rounded-xl text-start"
-                placeholder={t("auth.passwordPlaceholder")}
-                value={confirm}
-                onChange={(e) => setConfirm(e.target.value)}
-                aria-invalid={Boolean(fieldErrors.confirm)}
-                aria-describedby={fieldErrors.confirm ? "confirm-password-error" : undefined}
-              />
+              <div className="relative">
+                <span
+                  aria-hidden
+                  className="pointer-events-none absolute start-2.5 top-1/2 z-10 grid size-9 -translate-y-1/2 place-items-center rounded-full bg-chip-amber text-chip-amber-foreground"
+                >
+                  <Lock className="size-4" aria-hidden />
+                </span>
+                <Input
+                  id="confirm-password"
+                  type={showConfirm ? "text" : "password"}
+                  autoComplete="new-password"
+                  dir="ltr"
+                  className="pe-12 ps-14 text-start"
+                  placeholder={t("auth.passwordPlaceholder")}
+                  value={confirm}
+                  onChange={(e) => setConfirm(e.target.value)}
+                  aria-invalid={Boolean(fieldErrors.confirm)}
+                  aria-describedby={fieldErrors.confirm ? "confirm-password-error" : undefined}
+                />
+                <button
+                  type="button"
+                  className="absolute end-1.5 top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-full text-muted-foreground hover:bg-chip-sand focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-chip-green"
+                  aria-label={showConfirm ? t("auth.hidePassword") : t("auth.showPassword")}
+                  onClick={() => setShowConfirm((v) => !v)}
+                >
+                  {showConfirm ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                </button>
+              </div>
               {fieldErrors.confirm ? (
                 <p id="confirm-password-error" className="text-sm text-destructive">
                   {t(`auth.${fieldErrors.confirm}`)}
@@ -450,9 +545,10 @@ function SetPasswordPage() {
             <Button
               type="submit"
               size="lg"
-              className="h-11 w-full rounded-xl"
+              className="min-h-[54px] w-full text-[17px]"
               disabled={submitting}
             >
+              <Check className="size-5" aria-hidden />
               {submitting ? t("auth.savingPassword") : t("auth.savePassword")}
             </Button>
           </form>
@@ -469,7 +565,7 @@ function SetPasswordPage() {
                 type="email"
                 autoComplete="email"
                 dir="ltr"
-                className="h-11 rounded-xl text-start"
+                className="text-start"
                 placeholder={t("auth.emailPlaceholder")}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -486,7 +582,7 @@ function SetPasswordPage() {
             <Button
               type="submit"
               size="lg"
-              className="h-11 w-full rounded-xl"
+              className="min-h-[54px] w-full text-[17px]"
               disabled={submitting}
             >
               {submitting ? t("auth.sendingResetLink") : t("auth.sendResetLink")}
@@ -497,8 +593,9 @@ function SetPasswordPage() {
         <p className="mt-5 text-center text-sm">
           <Link
             to="/login"
-            className="text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+            className="inline-flex min-h-11 items-center gap-2 font-semibold text-primary underline-offset-4 hover:underline"
           >
+            <ArrowRight className="size-4 rtl:rotate-0 ltr:rotate-180" aria-hidden />
             {t("auth.backToLogin")}
           </Link>
         </p>
