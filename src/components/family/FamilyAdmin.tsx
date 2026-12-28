@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 
+import { InviteShareButtons } from "@/components/app/InviteShareButtons";
 import { EmptyState, ErrorState } from "@/components/app/states";
 import { SelectField } from "@/components/school/shared";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -145,6 +146,17 @@ export function FamilyAdmin({
       ? buildInviteUrl(window.location.origin, created.code)
       : null;
   const qr = inviteUrl ? encodeQrMatrix(inviteUrl) : null;
+  // Sharing is the admin's own act (their WhatsApp / their mailbox);
+  // the one-time code travels only inside the message they review
+  // and send themselves -- never to a server, a log, or storage.
+  const shareMessage =
+    created && inviteUrl
+      ? t("family.adminShareMessage", {
+          link: inviteUrl,
+          code: formatInviteCode(created.code),
+          date: fmtDate(created.expiresAt, lang),
+        })
+      : null;
 
   async function copy(text: string, key: string) {
     try {
@@ -282,14 +294,31 @@ export function FamilyAdmin({
                   <p className="break-all leading-7" dir="ltr">
                     {inviteUrl}
                   </p>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="mt-1 min-h-11"
-                    onClick={() => void copy(inviteUrl, "link")}
-                  >
-                    {copied === "link" ? t("family.adminCopied") : t("family.adminCopy")}
-                  </Button>
+                  <div className="mt-1 flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="min-h-12"
+                      onClick={() => void copy(inviteUrl, "link")}
+                    >
+                      {copied === "link" ? t("family.adminCopied") : t("family.adminCopy")}
+                    </Button>
+                    {shareMessage ? (
+                      <InviteShareButtons
+                        message={shareMessage}
+                        emailSubject={t("family.adminShareSubject")}
+                        whatsappLabel={t("family.adminShareWhatsApp")}
+                        emailLabel={t("family.adminShareEmail")}
+                        whatsappAriaLabel={t("family.adminShareWhatsAppAria")}
+                        emailAriaLabel={t("family.adminShareEmailAria")}
+                      />
+                    ) : null}
+                  </div>
+                  {shareMessage ? (
+                    <p className="mt-2 max-w-md text-sm leading-6 text-muted-foreground">
+                      {t("family.adminShareHint")}
+                    </p>
+                  ) : null}
                 </div>
               ) : null}
               <p className="leading-7 text-muted-foreground">

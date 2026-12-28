@@ -71,3 +71,9 @@ public/icons/*.png
 
 # APKs are assembled at build time from downloads-src/ parts (scripts/assemble-downloads.mjs)
 public/downloads/*.apk
+
+# Fonts are assembled at build/run time from fonts-src/ parts
+# (scripts/assemble-fonts.mjs); the OFL licence texts beside them
+# stay committed
+public/fonts/*.woff2
+expo/assets/fonts/*.ttf

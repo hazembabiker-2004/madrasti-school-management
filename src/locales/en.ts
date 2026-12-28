@@ -388,6 +388,17 @@ export const en = {
     adminLinkLabel: "Invitation link",
     adminCopy: "Copy",
     adminCopied: "Copied",
+    adminShareWhatsApp: "Send via WhatsApp",
+    adminShareEmail: "Send by email",
+    adminShareWhatsAppAria:
+      "Send the family invitation via WhatsApp: opens WhatsApp so you pick the recipient and review the message before sending it yourself",
+    adminShareEmailAria:
+      "Send the family invitation by email: opens your mailbox so you pick the recipient and review the message before sending it yourself",
+    adminShareHint:
+      "The button opens your own WhatsApp or mailbox so you pick the recipient and review the message before sending; Madrasti sends nothing automatically.",
+    adminShareSubject: "Your Madrasti invitation from the school office",
+    adminShareMessage:
+      "Hello,\nThe school office invites you to follow your data in Madrasti.\nInvitation link: {{link}}\nInvitation code: {{code}}\nThe invitation expires on {{date}}.\nSign in with your confirmed-email account, then accept the invitation. This link and code are yours alone, so do not share them with anyone.",
     adminQrAlt: "QR code for the invitation link",
     adminQrUnavailable:
       "The link is too long to draw as a QR here; use the link or the short code.",
@@ -923,6 +934,17 @@ export const en = {
     confirm: "Yes, continue",
     invited:
       "Invited membership created. No e-mail was sent and no sign-in account was created by the app; tell the invitee to sign in with the same confirmed e-mail and accept the invitation from their dashboard.",
+    shareWhatsApp: "Send via WhatsApp",
+    shareEmail: "Send by email",
+    shareWhatsAppAria:
+      "Send {{name}}'s invitation via WhatsApp: opens WhatsApp so you pick the recipient and review the message before sending it yourself",
+    shareEmailAria:
+      "Send {{name}}'s invitation by email to {{email}}: opens your mailbox so you review the message before sending it yourself",
+    shareHint:
+      "The send buttons beside invited members open your own WhatsApp or mailbox so you review and send the message yourself; Madrasti sends nothing automatically.",
+    shareSubject: "Your invitation to join your organization in Madrasti",
+    shareMessage:
+      "Hello {{name}},\nYour organization's office has invited you to join it in Madrasti.\nSign in from this link with the same confirmed invitation email ({{email}}): {{link}}\nThen explicitly accept the organization's invitation from your dashboard; signing in never accepts automatically.\nThe invitation expires on {{date}}. If you do not have an account with this email yet, contact the organization's office before the invitation expires. Never share your password with anyone.",
     reissued:
       "The expired invitation was archived and a new 30-day invitation created. No e-mail was sent and no sign-in account was created by the app.",
     reissueCreate: "Archive expired & re-invite",

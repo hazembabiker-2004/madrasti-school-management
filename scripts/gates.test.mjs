@@ -1533,6 +1533,14 @@ describe("check-build PLUGIN_TIMINGS classification", () => {
     assert.match(problems[1], /larger than expected/);
   });
 
+  it("rejects an unresolved public asset instead of shipping a live 404", () => {
+    const { problems } = classifyBuildOutput(
+      "/fonts/noto-kufi-arabic-800.woff2 referenced in /fonts/noto-kufi-arabic-800.woff2 didn't resolve at build time, it will remain unchanged to be resolved at runtime\n",
+    );
+    assert.equal(problems.length, 1);
+    assert.match(problems[0], /unresolved build asset: \/fonts\/noto-kufi-arabic-800\.woff2/);
+  });
+
   it("accepts a build with no notices at all", () => {
     const { notices, problems } = classifyBuildOutput("built in 3s\n");
     assert.deepEqual(notices, []);
@@ -1840,7 +1848,10 @@ describe("pre-commit hook and CI pins (secret-scan stage 1)", () => {
     // is an exact pin, never a floating range.
     const pkg = JSON.parse(readFileSync(join(here, "..", "package.json"), "utf8"));
     assert.match(pkg.scripts.quality, /bun run audit$/);
-    assert.equal(pkg.scripts["test:expo"], "cd expo && bun test");
+    assert.equal(
+      pkg.scripts["test:expo"],
+      "node scripts/assemble-fonts.mjs && cd expo && bun test",
+    );
     assert.deepEqual(pkg.trustedDependencies, []);
     assert.equal(pkg.packageManager, "bun@1.4.4");
     for (const [name, spec] of Object.entries(pkg.devDependencies))

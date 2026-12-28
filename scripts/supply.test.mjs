@@ -54,10 +54,14 @@ describe("supply-2 sweep destination guard", () => {
 describe("supply-4/5 APK guard and eas pins", () => {
   const badging = parseBadging(
     [
-      "package: name='app.madrasti.school' versionCode='7' versionName='1.2.0'",
-      "sdkVersion:'26'",
-      "targetSdkVersion:'35'",
+      "package: name='app.madrasti.school' versionCode='7' versionName='1.3.0'",
+      "minSdkVersion:'26'",
+      "targetSdkVersion:'37'",
       "uses-permission: name='android.permission.INTERNET'",
+      "uses-permission: name='android.permission.VIBRATE'",
+      "uses-permission: name='android.permission.USE_BIOMETRIC'",
+      "uses-permission: name='android.permission.USE_FINGERPRINT'",
+      "uses-permission: name='app.madrasti.school.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'",
       "launchable-activity: name='app.madrasti.school.MainActivity'  label='' icon=''",
       "native-code: 'arm64-v8a' 'armeabi-v7a'",
     ].join("\n"),
@@ -77,11 +81,11 @@ describe("supply-4/5 APK guard and eas pins", () => {
     );
     const ok = {
       variant: "lite",
-      fileName: "madrasti-lite-1.2.0.apk",
+      fileName: "madrasti-lite-1.3.0.apk",
       badging,
       certSha256: cert,
       signerInfo,
-      version: "1.2.0",
+      version: "1.3.0",
       versionCode: 7,
       expectedCert: cert,
     };
@@ -95,6 +99,23 @@ describe("supply-4/5 APK guard and eas pins", () => {
       verifyApk({ ...ok, badging: { ...badging, debuggable: true } }).some((p) =>
         p.includes("debuggable"),
       ),
+    );
+    assert.ok(
+      verifyApk({
+        ...ok,
+        badging: { ...badging, permissions: [...badging.permissions, "android.permission.CAMERA"] },
+      }).some((p) => p.includes("permissions")),
+    );
+    assert.ok(
+      verifyApk({ ...ok, badging: { ...badging, targetSdk: 35 } }).some((p) =>
+        p.includes("targetSdk"),
+      ),
+    );
+    assert.ok(
+      verifyApk({
+        ...ok,
+        signerInfo: { ...signerInfo, schemes: { ...signerInfo.schemes, v3: false } },
+      }).some((p) => p.includes("v3")),
     );
   });
   it("parses the apksigner certificate digest", () => {
@@ -381,9 +402,13 @@ describe("pentest5-7 apk completion", () => {
   const badging = parseBadging(
     [
       "package: name='app.madrasti.school' versionCode='9' versionName='1.0.0'",
-      "sdkVersion:'30'",
-      "targetSdkVersion:'35'",
+      "minSdkVersion:'30'",
+      "targetSdkVersion:'37'",
       "uses-permission: name='android.permission.INTERNET'",
+      "uses-permission: name='android.permission.VIBRATE'",
+      "uses-permission: name='android.permission.USE_BIOMETRIC'",
+      "uses-permission: name='android.permission.USE_FINGERPRINT'",
+      "uses-permission: name='app.madrasti.school.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'",
       "launchable-activity: name='app.madrasti.school.MainActivity'",
       "native-code: 'arm64-v8a'",
     ].join("\n"),
@@ -589,6 +614,7 @@ describe("pentest5-12 gate discovery", () => {
       "check-supply.mjs",
       "audit-deps.mjs",
       "assemble-downloads.test.mjs",
+      "assemble-fonts.test.mjs",
       "gates.test.mjs",
       "page-requests.test.mjs",
       "supply.test.mjs",

@@ -14,6 +14,7 @@ src/integrations/supabase/auth-attacher.ts
 expo/app/oauth-callback.tsx
 expo/integrations/supabase/types.ts
 downloads-src/**/*.b64
+fonts-src/**/*.b64
 
 # Apple Universal Links association file: JSON without an extension,
 # served verbatim from /.well-known/ (no prettier parser exists).

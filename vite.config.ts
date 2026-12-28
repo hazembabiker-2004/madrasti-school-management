@@ -7,6 +7,7 @@ import { nitro } from "nitro/vite";
 import { defineConfig } from "vite";
 
 import { apiContractPlugin } from "./scripts/api-contract.ts";
+import { assembleFonts } from "./scripts/assemble-fonts.mjs";
 
 // Native Vite/TanStack Start configuration: tsconfig paths are built
 // into Vite, and Nitro options are set explicitly here. Nitro
@@ -19,6 +20,18 @@ import { apiContractPlugin } from "./scripts/api-contract.ts";
 // its fetchable dev environment otherwise tries to boot a worker entry the
 // CLI does not need and logs a load error on every run.
 const contractCli = Boolean(process.env["MADRASTI_API_CONTRACT_CLI"]);
+
+// Assemble the self-hosted fonts (fonts-src/ text parts, fingerprinted,
+// fail-closed) at config load, not only from package.json scripts.
+// PR #128 shipped to Vercel with a build script that lacked the
+// assemble-fonts step, so `bun run build` succeeded while every
+// /fonts/*.woff2 404'd live; the package.json wiring stays, but any
+// entry point that loads this config (vite build/dev/preview, whatever
+// command or preset the host runs) now guarantees the generated
+// public/fonts/ files exist before Vite copies publicDir or resolves
+// the @font-face URLs in styles.css. The contract CLI only reads route
+// declarations and must stay side-effect free, so it is exempt.
+if (!contractCli) assembleFonts(fileURLToPath(new URL(".", import.meta.url)));
 
 export default defineConfig(({ command }) => {
   const apiContract = apiContractPlugin();

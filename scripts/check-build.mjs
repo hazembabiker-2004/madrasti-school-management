@@ -153,6 +153,15 @@ export function classifyBuildOutput(rawOutput) {
       else problems.push(`unclassified build notice: ${line.trim()}`);
       continue;
     }
+    // Vite leaves a public/ asset URL that does not exist on disk
+    // "unchanged to be resolved at runtime" without the word warning;
+    // that is exactly how PR #128 shipped /fonts/*.woff2 as live 404s
+    // behind a green build. An unresolved asset is a defect, never a
+    // notice.
+    if (line.includes("didn't resolve at build time")) {
+      problems.push(`unresolved build asset: ${line.trim()}`);
+      continue;
+    }
     const code = line.match(/\[([A-Z][A-Z0-9_]{2,})\]/);
     if (code) problems.push(`build warning [${code[1]}]: ${line.trim()}`);
     else if (

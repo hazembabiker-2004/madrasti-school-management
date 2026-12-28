@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { Archive, Pencil, Plus, Power, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { InviteShareButtons } from "@/components/app/InviteShareButtons";
 import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
 import { RequireOrg } from "@/components/org/RequireOrg";
 import { ConfirmAction } from "@/components/org/shared";
@@ -26,7 +27,13 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { errorKey } from "@/lib/errors";
-import { classifyExistingInvite, inviteSubmitMode } from "@/lib/invitations";
+import {
+  classifyExistingInvite,
+  invitationExpiresAt,
+  inviteSubmitMode,
+  isInvitationExpired,
+} from "@/lib/invitations";
+import { fmtDate } from "@/lib/prefs";
 import { ORG_PERMS } from "@/lib/org";
 import { branchesOptions, departmentsOptions } from "@/lib/org-api";
 import { PAGE_SIZE, useCtx, useOrgPerms, type Membership } from "@/lib/session";
@@ -145,6 +152,33 @@ function Users({ orgId, membership }: { orgId: string; membership: Membership })
       rolePermissions,
     });
 
+  // Sharing a staff invitation is the admin's own act (their
+  // WhatsApp / their mailbox to invite_email): the message carries
+  // only the sign-in link and honest instructions -- no code, no
+  // password, nothing Madrasti sends itself. Only a live (invited,
+  // unexpired) invitation is shareable, and only for an admin who
+  // may invite; an expired one goes through re-issue instead.
+  const loginUrl =
+    typeof window !== "undefined" &&
+    (window.location.protocol === "https:" || window.location.hostname === "localhost")
+      ? `${window.location.origin}/login`
+      : null;
+  const shareableInvite = (member: MemberRow) =>
+    loginUrl !== null &&
+    canInvite(perms.rows) &&
+    member.status === "invited" &&
+    !isInvitationExpired(member.invited_at);
+  const inviteShareMessage = (member: MemberRow) =>
+    t("users.shareMessage", {
+      name: member.name,
+      email: member.invite_email,
+      link: loginUrl ?? "",
+      date: fmtDate(
+        invitationExpiresAt(member.invited_at)?.toISOString(),
+        i18n.language === "en" ? "en" : "ar",
+      ),
+    });
+
   const loading =
     members.isLoading || rolesData.isLoading || branches.isLoading || departments.isLoading;
   const loadError = members.isError || rolesData.isError || branches.isError || departments.isError;
@@ -242,6 +276,9 @@ function Users({ orgId, membership }: { orgId: string; membership: Membership })
           <p className="text-sm text-muted-foreground">
             {t("users.resultsCount", { count: filtered.length })}
           </p>
+          {rows.some(shareableInvite) ? (
+            <p className="text-sm leading-6 text-muted-foreground">{t("users.shareHint")}</p>
+          ) : null}
           <div className="overflow-x-auto notebook-surface">
             <Table>
               <TableHeader>
@@ -312,6 +349,23 @@ function Users({ orgId, membership }: { orgId: string; membership: Membership })
                       </TableCell>
                       <TableCell>
                         <div className="flex flex-wrap gap-1">
+                          {shareableInvite(member) ? (
+                            <InviteShareButtons
+                              size="sm"
+                              message={inviteShareMessage(member)}
+                              emailSubject={t("users.shareSubject")}
+                              emailTo={member.invite_email}
+                              whatsappLabel={t("users.shareWhatsApp")}
+                              emailLabel={t("users.shareEmail")}
+                              whatsappAriaLabel={t("users.shareWhatsAppAria", {
+                                name: member.name,
+                              })}
+                              emailAriaLabel={t("users.shareEmailAria", {
+                                name: member.name,
+                                email: member.invite_email,
+                              })}
+                            />
+                          ) : null}
                           <Button variant="ghost" size="sm" onClick={() => setManaging(member)}>
                             <Pencil className="size-4" aria-hidden />
                             {t("users.manage")}
