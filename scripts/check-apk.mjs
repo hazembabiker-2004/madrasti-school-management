@@ -74,7 +74,11 @@ export function parseBadging(text) {
 }
 
 export function parseCertSha256(text) {
-  const match = text.match(/Signer #1 certificate SHA-256 digest: ([0-9a-fA-F:]+)/);
+  // build-tools <=36: "Signer #1 certificate SHA-256 digest: …";
+  // build-tools 37: "V3.0 Signer: certificate SHA-256 digest: …".
+  const match =
+    text.match(/Signer #1 certificate SHA-256 digest: ([0-9a-fA-F:]+)/) ??
+    text.match(/V3\.0 Signer: certificate SHA-256 digest: ([0-9a-fA-F:]+)/);
   return match ? match[1].replaceAll(":", "").toLowerCase() : null;
 }
 
@@ -92,6 +96,11 @@ export function parseSignerInfo(text) {
   const certLines = [...text.matchAll(/Signer #(\d+) certificate SHA-256 digest:/g)].map((m) =>
     Number(m[1]),
   );
+  // build-tools 37 names the single v3 signer "V3.0 Signer:" instead
+  // of "Signer #1"; it is signer 1 (the signer count line above is
+  // still required and checked separately).
+  if (certLines.length === 0 && /V3\.0 Signer: certificate SHA-256 digest:/.test(text))
+    certLines.push(1);
   return {
     schemes: {
       v1: scheme("v1"),
@@ -194,8 +203,19 @@ function main(argv) {
     process.exit(2);
   }
   const badging = parseBadging(run(flag("--aapt2") ?? "aapt2", ["dump", "badging", apk]));
+  // --min-sdk-version 24 forces apksigner to actually verify the v2
+  // block: with the modern variant's manifest minSdk 30 it reports
+  // "v2: false" (not needed at that level) even though the v2 block
+  // is present and valid, which would fail this gate on a good APK.
   const signerInfo = parseSignerInfo(
-    run(flag("--apksigner") ?? "apksigner", ["verify", "--verbose", "--print-certs", apk]),
+    run(flag("--apksigner") ?? "apksigner", [
+      "verify",
+      "--verbose",
+      "--print-certs",
+      "--min-sdk-version",
+      "24",
+      apk,
+    ]),
   );
   const problems = verifyApk({
     variant,

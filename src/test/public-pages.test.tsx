@@ -3,7 +3,7 @@
 // router stand-in as routes-render.test.tsx, proves the ar/en `public`
 // locale keys mirror each other exactly, and checks the manifest,
 // service worker and build-generated icons on disk. Both Android
-// variants are published (1.2.0), so the download page must show the
+// variants are published (1.3.0), so the download page must show the
 // two download buttons and present-tense published copy, never the
 // pre-publication "no download button yet" wording.
 import { execFileSync } from "node:child_process";
@@ -103,8 +103,8 @@ describe("public pages render in Arabic, signed out", () => {
     expect(screen.getByRole("button", { name: "نزّل نسخة الهاتف الحديث" })).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: /رابط مباشر/ })).toHaveLength(2);
     expect(container.querySelectorAll("a[download]")).toHaveLength(2);
-    expect(container.innerHTML).toMatch(/madrasti-lite-1\.2\.0\.apk/);
-    expect(container.innerHTML).toMatch(/madrasti-modern-1\.2\.0\.apk/);
+    expect(container.innerHTML).toMatch(/madrasti-lite-1\.3\.0\.apk/);
+    expect(container.innerHTML).toMatch(/madrasti-modern-1\.3\.0\.apk/);
     expect(container.innerHTML).not.toMatch(/\.ipa/i);
   });
 
@@ -200,8 +200,8 @@ describe("public pages render in Arabic, signed out", () => {
     ).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: /Direct link/ })).toHaveLength(2);
     expect(container.querySelectorAll("a[download]")).toHaveLength(2);
-    expect(container.innerHTML).toMatch(/madrasti-lite-1\.2\.0\.apk/);
-    expect(container.innerHTML).toMatch(/madrasti-modern-1\.2\.0\.apk/);
+    expect(container.innerHTML).toMatch(/madrasti-lite-1\.3\.0\.apk/);
+    expect(container.innerHTML).toMatch(/madrasti-modern-1\.3\.0\.apk/);
     expect(container.innerHTML).not.toMatch(/\.ipa/i);
     expect(screen.getByRole("heading", { name: "Install steps" })).toBeInTheDocument();
     expect(screen.getByText(/Both versions are published now/)).toBeInTheDocument();
@@ -226,16 +226,16 @@ describe("public locale keys mirror between Arabic and English", () => {
     }
   });
 
-  it("both Android variants are published from the verified 1.2.0 build", () => {
+  it("both Android variants are published from the verified 1.3.0 build", () => {
     expect(ANDROID_DOWNLOADS.map((d) => d.variant)).toEqual(["lite", "modern"]);
     for (const download of ANDROID_DOWNLOADS) {
       expect(download.url).toBe(
-        `https://madrasti-azure.vercel.app/downloads/madrasti-${download.variant}-1.2.0.apk`,
+        `https://madrasti-azure.vercel.app/downloads/madrasti-${download.variant}-1.3.0.apk`,
       );
       expect(download.sizeMiB).not.toBeNull();
       expect(download.sha256).toMatch(/^[0-9a-f]{64}$/);
       expect(download.signingCertSha256).toMatch(/^[0-9a-f]{64}$/);
-      expect(download.version).toBe("1.2.0");
+      expect(download.version).toBe("1.3.0");
     }
   });
 });
